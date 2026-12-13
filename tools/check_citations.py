@@ -30,6 +30,39 @@ MD_HTTP_LINK_RE = re.compile(r"\[[^\]]+\]\((https?://(?:\([^)\s]*\)|[^)\s])+)\)"
 BARE_DOI_URL_RE = re.compile(r"https?://doi\.org/(?:\([^)\s\]\"'`]*\)|[^)\s\]\"'`])+")
 DOI_VALUE_RE = re.compile(r"^(?:https?://(?:dx\.)?doi\.org/)?10\.\d{4,9}/\S+$", re.IGNORECASE)
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$", re.MULTILINE)
+CROSSREF_STOPWORDS = frozenset(
+    {
+        "the",
+        "and",
+        "for",
+        "with",
+        "from",
+        "using",
+        "via",
+        "into",
+        "over",
+        "under",
+        "about",
+        "international",
+        "conference",
+        "journal",
+        "proceedings",
+        "ieee",
+        "acm",
+    }
+)
+
+
+def _normalize_doi(raw: str) -> str | None:
+    cleaned = raw.strip().rstrip(".,;:)")
+    m = re.match(r"^(?:https?://(?:dx\.)?doi\.org/)?(10\.\d{4,9}/\S+)$", cleaned, re.IGNORECASE)
+    return m.group(1) if m else None
+
+
+def _significant_tokens(text: str) -> set[str]:
+    cleaned = re.sub(r"[{}]", " ", text.lower())
+    tokens = set(re.findall(r"[a-z0-9]{3,}", cleaned))
+    return tokens - CROSSREF_STOPWORDS
 
 
 def extract_citation_keys(text: str) -> set[str]:
@@ -170,19 +203,92 @@ def check_url_liveness(
     return errors, warnings
 
 
+def check_doi_titles(
+    doi_expectations: list[tuple[str, str, str]],
+    cache_path: Path,
+    ttl_seconds: int = 30 * 86400,
+    timeout: float = 12.0,
+    session: requests.Session | None = None,
+    crossref_base_url: str = "https://api.crossref.org/works",
+) -> tuple[list[str], list[str]]:
+    """Verify DOI Crossref metadata titles/authors match cited text. Returns (errors, warnings)."""
+    cache = _load_url_cache(cache_path)
+    now = time.time()
+    errors: list[str] = []
+    warnings: list[str] = []
+    owns_session = session is None
+    sess = session or requests.Session()
+    headers = {"User-Agent": "compression-book-link-checker/1.0 (+https://github.com/schwehr/compression-book)"}
+
+    try:
+        for location, doi, context_text in doi_expectations:
+            cache_key = f"crossref:{doi.lower()}"
+            cached = cache.get(cache_key)
+            meta_title = ""
+            meta_authors: list[str] = []
+            fetch_ok = False
+            if cached and (now - cached.get("checked_at", 0)) < ttl_seconds:
+                meta_title = str(cached.get("title", ""))
+                meta_authors = list(cached.get("authors", []))
+                fetch_ok = bool(cached.get("ok", False))
+            else:
+                url = f"{crossref_base_url.rstrip('/')}/{doi}"
+                try:
+                    resp = sess.get(url, timeout=timeout, headers=headers)
+                    if resp.status_code == 200:
+                        msg = resp.json().get("message", {})
+                        titles = msg.get("title") or []
+                        meta_title = str(titles[0]) if titles else ""
+                        meta_authors = [
+                            str(a.get("family", "")).strip()
+                            for a in (msg.get("author") or [])
+                            if a.get("family")
+                        ]
+                        fetch_ok = bool(meta_title)
+                    else:
+                        warnings.append(f"Crossref lookup status={resp.status_code} for {doi} ({location})")
+                except (requests.RequestException, ValueError) as exc:
+                    warnings.append(f"Crossref lookup failed for {doi} ({location}): {exc}")
+                cache[cache_key] = {
+                    "ok": fetch_ok,
+                    "title": meta_title,
+                    "authors": meta_authors,
+                    "checked_at": now,
+                }
+
+            if not fetch_ok or not meta_title:
+                continue
+
+            expected_tokens = _significant_tokens(meta_title) | _significant_tokens(" ".join(meta_authors))
+            ctx_tokens = _significant_tokens(context_text)
+            if expected_tokens and ctx_tokens and not (expected_tokens & ctx_tokens):
+                errors.append(
+                    f"{location}: DOI '{doi}' resolves to unrelated Crossref title '{meta_title}'"
+                )
+    finally:
+        if owns_session:
+            sess.close()
+        _save_url_cache(cache_path, cache)
+
+    return errors, warnings
+
+
 def run_citation_checks(
     root: Path,
     require_primary_links: bool = False,
     check_urls: bool = False,
+    check_doi_titles_flag: bool = False,
     allow_verify: bool = False,
     cache_file: Path | None = None,
     session: requests.Session | None = None,
     scope: str = "all",
+    crossref_base_url: str = "https://api.crossref.org/works",
 ) -> tuple[list[str], list[str], dict[str, int]]:
     """Run all citation, BibTeX parity, primary-link, and (verify) checks."""
     errors: list[str] = []
     warnings: list[str] = []
     urls_to_check: set[str] = set()
+    doi_expectations: list[tuple[str, str, str]] = []
 
     qmds = discover_book_qmds(root)
     all_qmds = [p for group in qmds.values() for p in group] if scope in ("all", "book") else []
@@ -227,6 +333,11 @@ def run_citation_checks(
                     errors.append(f"{rel_bib}: entry '@{entry.key}' has non-HTTP link '{link}'")
             if link and link.startswith(("http://", "https://")):
                 urls_to_check.add(link)
+            doi_val = _normalize_doi(entry.fields.get("doi", "") or entry.fields.get("url", ""))
+            if doi_val:
+                ctx = f"{entry.fields.get('title', '')} {entry.fields.get('author', '')}".strip()
+                if ctx:
+                    doi_expectations.append((f"{rel_bib}:@{entry.key}", doi_val, ctx))
 
     # Check QMD paired .bibtex and [@key] parity
     qmd_targets = (qmds["chapters"] + qmds["appendices"]) if scope in ("all", "book") else []
@@ -248,6 +359,7 @@ def run_citation_checks(
 
     # Check research dossiers
     for doc in research_files:
+        rel_doc = doc.relative_to(root).as_posix()
         if require_primary_links:
             errors.extend(_check_primary_source_section(doc, root))
         text = strip_code_blocks(doc.read_text(encoding="utf-8"))
@@ -255,12 +367,28 @@ def run_citation_checks(
             urls_to_check.add(m.group(1).rstrip(".,;:"))
         for m in BARE_DOI_URL_RE.finditer(text):
             urls_to_check.add(m.group(0).rstrip(".,;:"))
+        for lineno, raw_line in enumerate(text.splitlines(), start=1):
+            for m in BARE_DOI_URL_RE.finditer(raw_line):
+                doi_val = _normalize_doi(m.group(0))
+                if doi_val:
+                    line_ctx = re.sub(r"https?://\S+", " ", raw_line)
+                    doi_expectations.append((f"{rel_doc}:{lineno}", doi_val, line_ctx))
 
+    cache_path = cache_file or (root / ".url_cache.json")
     if check_urls and urls_to_check:
-        cache_path = cache_file or (root / ".url_cache.json")
         url_errs, url_warns = check_url_liveness(urls_to_check, cache_path=cache_path, session=session)
         errors.extend(url_errs)
         warnings.extend(url_warns)
+
+    if check_doi_titles_flag and doi_expectations:
+        doi_errs, doi_warns = check_doi_titles(
+            doi_expectations,
+            cache_path=cache_path,
+            session=session,
+            crossref_base_url=crossref_base_url,
+        )
+        errors.extend(doi_errs)
+        warnings.extend(doi_warns)
 
     return errors, warnings, verify_counts
 
@@ -277,6 +405,11 @@ def main(argv: list[str] | None = None) -> int:
         "--check-urls",
         action="store_true",
         help="Verify HTTP/DOI reachability with local JSON caching.",
+    )
+    parser.add_argument(
+        "--check-doi-titles",
+        action="store_true",
+        help="Verify DOI Crossref metadata titles/authors match the citing context.",
     )
     parser.add_argument(
         "--allow-verify",
@@ -297,6 +430,7 @@ def main(argv: list[str] | None = None) -> int:
         root,
         require_primary_links=args.require_primary_links,
         check_urls=args.check_urls,
+        check_doi_titles_flag=args.check_doi_titles,
         allow_verify=args.allow_verify,
         cache_file=args.cache_file,
         scope=args.scope,

@@ -13,6 +13,7 @@ from tools.build_bibliography import main as bib_main
 from tools.check_bench_consistency import main as bench_main
 from tools.check_book import main as book_main
 from tools.check_citations import main as cite_main
+from tools.check_citations import run_citation_checks
 from tools.check_xrefs import main as xref_main
 from tools.generate_reviews import main as review_main
 
@@ -284,3 +285,75 @@ def test_generate_reviews(tmp_path: Path) -> None:
     content = rev.read_text(encoding="utf-8")
     assert "claude-opus" in content
     assert "count = 1" in content
+
+
+def test_check_doi_titles_catches_mismatch(tmp_path: Path) -> None:
+    _write_minimal_repo(tmp_path)
+    (tmp_path / "book" / "chapters" / "ch01-test.bibtex").write_text(
+        """@article{shannon1948,
+  author = {Shannon, Claude E.},
+  title = {A Mathematical Theory of Communication},
+  year = {1948},
+  doi = {10.1000/right}
+}
+""",
+        encoding="utf-8",
+    )
+    assert bib_main(["--root", str(tmp_path)]) == 0
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            if self.path.endswith("/10.1000/right"):
+                payload = {
+                    "message": {
+                        "title": ["A Mathematical Theory of Communication"],
+                        "author": [{"family": "Shannon"}],
+                    }
+                }
+            else:
+                payload = {
+                    "message": {
+                        "title": ["Unrelated Cheese Ripening Study"],
+                        "author": [{"family": "Dairy"}],
+                    }
+                }
+            body = json.dumps(payload).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format: str, *args: object) -> None:
+            return
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        cache_file = tmp_path / ".url_cache.json"
+        errs, _, _ = run_citation_checks(
+            tmp_path,
+            require_primary_links=True,
+            check_doi_titles_flag=True,
+            cache_file=cache_file,
+            crossref_base_url=f"http://127.0.0.1:{port}/works",
+        )
+        assert errs == []
+
+        (tmp_path / "research" / "r-sample.md").write_text(
+            "## Primary Sources Catalog\n\n- [Chimp Lossless Floating-Point](https://doi.org/10.1000/wrong)\n",
+            encoding="utf-8",
+        )
+        errs_bad, _, _ = run_citation_checks(
+            tmp_path,
+            require_primary_links=True,
+            check_doi_titles_flag=True,
+            cache_file=cache_file,
+            crossref_base_url=f"http://127.0.0.1:{port}/works",
+        )
+        assert len(errs_bad) == 1
+        assert "Unrelated Cheese Ripening Study" in errs_bad[0]
+    finally:
+        server.shutdown()
