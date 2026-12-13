@@ -1,0 +1,30 @@
+# Virtual environments & caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+dist/
+build/
+
+# Quarto build outputs & caches
+_book/
+_site/
+.quarto/
+/.quarto/
+*_files/
+
+# Benchmark large datasets & intermediate caches
+bench/cache/
+bench/results/full_tmp/
+data/raw/
+*.tmp
+*.bak
+.url_cache.json
+
+**/*.quarto_ipynb

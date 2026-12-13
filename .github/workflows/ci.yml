@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  qa-and-render:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install system GDAL and LaTeX packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gdal-bin python3-gdal texlive-latex-recommended texlive-latex-extra lmodern
+
+      - name: Install Python dependencies
+        run: |
+          python -m venv --system-site-packages .venv
+          .venv/bin/pip install --upgrade pip
+          .venv/bin/pip install -r requirements.txt
+
+      - name: Lint with ruff
+        run: .venv/bin/ruff check tools tests
+
+      - name: Run unit tests
+        run: .venv/bin/pytest tests/
+
+      - name: Run QA checkers
+        run: |
+          .venv/bin/python tools/build_bibliography.py --check
+          .venv/bin/python tools/check_book.py
+          .venv/bin/python tools/check_xrefs.py
+          .venv/bin/python tools/check_citations.py --require-primary-links
+          .venv/bin/python tools/check_bench_consistency.py
+
+      - name: Set up Quarto
+        uses: quarto-dev/quarto-actions/setup@v2
+
+      - name: Render Quarto book (HTML + PDF)
+        uses: quarto-dev/quarto-actions/render@v2

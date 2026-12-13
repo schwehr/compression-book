@@ -1,0 +1,35 @@
+# Multi-License Notice
+
+This repository uses three standard open licenses matched to each artifact class
+(Decision D2, `PRD.md §8.2`):
+
+1. **Book Prose, Diagrams, and Figures (`book/`, `figures/`, `research/`, `*.md`)**:
+   Licensed under **Creative Commons Attribution 4.0 International (CC-BY-4.0)**.
+   Full text: https://creativecommons.org/licenses/by/4.0/legalcode
+
+2. **Software, Benchmark Harness, Tools, and Companion Code (`bench/`, `code/`, `tools/`, `tests/`)**:
+   Licensed under **Apache License, Version 2.0**.
+   Full text: https://www.apache.org/licenses/LICENSE-2.0
+
+3. **Synthetic Test Grids and Generated Diagnostic Arrays (`bench/corpus/make_synthetic_grid.py` outputs)**:
+   Dedicated to the public domain under **CC0 1.0 Universal (CC0 1.0)**.
+   Full text: https://creativecommons.org/publicdomain/zero/1.0/
+
+Third-party sample datasets in `data/` retain their respective upstream public-domain
+or open licenses as documented in `data/PROVENANCE.md` and `figures/LICENSES.md`.
+
+---
+
+## Apache License, Version 2.0 (Summary for Code)
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use software files in this repository except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.

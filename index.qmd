@@ -1,0 +1,30 @@
+# Preface {.unnumbered}
+
+**Compression for Raster Images and Multidimensional Matrices: From Information Theory and Analog Foundations to Cloud-Native, Scientific, and Hardware-Accelerated Systems** is an open, reproducible, novice-to-expert handbook and empirical benchmark suite.
+
+## Why This Book Exists
+
+Raster and $N$-dimensional ($N$D) array compression spans isolated communities:
+
+- **Information theorists** analyze Shannon entropy $H(X)$ and rate-distortion bounds $R(D)$ without connecting them to IEEE-754 mantissas, GeoTIFF predictors, or Zarr chunk boundaries.
+- **Photography and web engineers** optimize for the Human Visual System (HVS), where chroma subsampling and perceptual smoothing are beneficial—yet silently corrupt scientific measurements.
+- **Geospatial, remote-sensing, and HPC engineers** navigate `libtiff`, GDAL, COGs, `LERC`, `szip`/`libaec`, JPEG 2000, HTJ2K, CCSDS spaceborne standards, HDF5, Zarr, ZFP, SZ3, and MGARD without unified cross-domain empirical comparisons.
+- **Systems, security, and preservation engineers** deal with SIMD/GPU/FPGA/ASIC tradeoffs, storage-medium physics, parser CVEs and decompression bombs, blind lossy forensics, steganography, and format obsolescence.
+
+This book unifies those domains onto one four-stage conceptual model (*Preconditioner/Predictor → Transform → Quantizer → Entropy Coder*) backed by reproducible benchmarks in `bench/` and primary-source research dossiers in `research/`.
+
+## Five Reading Paths
+
+1. **Track A — Zero-to-Practitioner**: `FM-1` → `FM-3` → Ch 1–5 (skipping starred `[*]` derivations on first pass) → Ch 6–15 → Ch 40 → Appendix E & I.
+2. **Track B — Geospatial & Remote Sensing Mastery**: Ch 4–5 → Ch 8, 10, 12 → Ch 14, 16–18 → Ch 24–26, 29, 31 → Ch 35, 37, 40–41.
+3. **Track C — Scientific Computing & Multidimensional Arrays**: Ch 2, 4, 5 → Ch 8–10, 12 → Ch 20–23 → Ch 25–26, 28–33 → Ch 42–44.
+4. **Track D — Security, Forensics, Resilience & Preservation**: Ch 4–7 → Ch 13–16 → Ch 27–28 → Ch 35–39 → Appendix A, F, G.
+5. **Track E — Full Expert / Graduate Reference**: Sequential Parts I–XI + Appendices A–J.
+
+## Licenses & Reproducibility
+
+- **Prose & Figures**: [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/)
+- **Software, Benchmarks & Tools**: [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0)
+- **Synthetic Diagnostic Grids**: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
+
+See `README.md` for local environment setup, Quarto rendering (`quarto render`), and running the deterministic benchmark harness.

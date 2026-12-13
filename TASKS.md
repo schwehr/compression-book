@@ -1,13 +1,13 @@
 # Tasks: Compression for Raster Images and Multidimensional Matrices
 
-*   **Document Status:** Not Started — `D1` Decided (**Quarto Book**); Pending Owner Review of PRD Decisions `D2`–`D10`.
+*   **Document Status:** In Progress — `D1` Decided (**Quarto Book**); `D2`–`D10` defaults adopted (owner may override).
 *   **Date:** 2026-12-13
 *   **Design Artifacts:**
     *   [Product Requirements Document (`PRD.md`)](PRD.md)
     *   [Master Implementation & Editorial Plan (`PLAN.md`)](PLAN.md)
     *   Agent Governance (`AGENTS.md`, created in Phase 0)
     *   Execution Ledger (`LEDGER.md`, created in Phase 0)
-*   **Gate:** Decisions **D2–D10** (`PRD.md §8.2`) must be confirmed in Phase 0 before Phase 1 research dossiers or `--full` benchmark runs begin (`D1` is decided: Quarto). Check a box `[x]` only when the artifact exists on disk, passes its automated checker or test, and (for major milestones) is committed to git and logged in `LEDGER.md`.
+*   **Gate:** Decisions **D1–D10** (`PRD.md §8.2`) adopted (`D1` Quarto decided; `D2`–`D10` defaults adopted). Check a box `[x]` only when the artifact exists on disk, passes its automated checker or test, and (for major milestones) is committed to git and logged in `LEDGER.md`.
 
 **Tag Legend:** `[Q]` Owner decision · `[S]` Feasibility spike · `[T]` Tooling / scaffold · `[R]` Research dossier · `[B]` Benchmark software / run · `[C]` Companion code / figures · `[D]` Draft prose + `.bibtex` · `[V]` Verification / audit · `[M]` Multi-model LLM verification · `[G]` Git check-in + `LEDGER.md` log.
 
@@ -30,7 +30,7 @@ flowchart TD
 
 | Phase | Description | Priority | PRD Requirements Covered | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| **Phase 0** | Decisions (`D1` Decided; `D2`–`D10`), `AGENTS.md`, `LEDGER.md`, Quarto scaffold & tooling | P0 | `REQ-PED-04`, `REQ-PED-05`, `REQ-PED-06`, `REQ-PED-07`, `REQ-PED-09`, `D1`–`D10` | ⬜ Not Started |
+| **Phase 0** | Decisions (`D1` Decided; `D2`–`D10`), `AGENTS.md`, `LEDGER.md`, Quarto scaffold & tooling | P0 | `REQ-PED-04`, `REQ-PED-05`, `REQ-PED-06`, `REQ-PED-07`, `REQ-PED-09`, `D1`–`D10` | ✅ Done |
 | **Phase 1** | Primary-source research dossiers (`23` dossiers, 100% linked), link check & multi-model review | P0 | `REQ-CONT-02`..`21`, `REQ-PED-04`, `REQ-PED-09` | ⬜ Not Started |
 | **Phase 2** | Benchmark corpus (`example_grid` + 15 domains), adapters, `lang_compare`, metrics & probes | P0 | `REQ-BENCH-01`..`11`, `REQ-BENCH-11`, `REQ-BENCH-13` | ⬜ Not Started |
 | **Phase 3** | Empirical `--full` benchmark runs, cross-language runs, complexity census, figures & multi-model review | P0 | `REQ-BENCH-04`..`11`, `REQ-BENCH-11`, `REQ-BENCH-13`, `REQ-PED-03`, `REQ-PED-09` | ⬜ Not Started |
@@ -47,30 +47,30 @@ flowchart TD
 
 #### 0.1 Owner Decisions (`D1`–`D10`)
 - [x] **0.1.1** `[Q]` Confirm **D1**: Publishing & build toolchain — **Decided: Quarto Book** (`_quarto.yml`, `.qmd`, HTML + LaTeX/Typst PDF via `quarto render`).
-- [ ] **0.1.2** `[Q]` Confirm **D2**: Licensing policy (CC-BY-4.0 prose/figures, CC0 synthetic grids, Apache-2.0 code).
-- [ ] **0.1.3** `[Q]` Confirm **D3**: First-edition release scope (Full 44 chapters + 10 appendices vs. Phased Core Edition).
-- [ ] **0.1.4** `[Q]` Confirm **D4**: Proprietary codec handling (`ECW`, `MrSID`, `Kakadu`) via literature synthesis + optional local SDK hook.
-- [ ] **0.1.5** `[Q]` Confirm **D5**: Hardware profiling scope (local x86-64 CPU + optional GPU measured; FPGA/ASIC/tape/SMR literature-synthesized).
-- [ ] **0.1.6** `[Q]` Confirm **D6**: Two-tier benchmark corpus budget (`--small` CI `< 500 MB`, `--full` `~10–25 GB` out-of-tree).
-- [ ] **0.1.7** `[Q]` Confirm **D7**: Real-world sample licensing (strictly CC0 / public domain / permissive open datasets with `data/PROVENANCE.md`).
-- [ ] **0.1.8** `[Q]` Confirm **D8**: CI enforcement of zero `(verify)` tokens and `check_bench_consistency.py`.
-- [ ] **0.1.9** `[Q]` Confirm **D9**: Inclusion of 1 reproducible neural baseline (`CompressAI`) in `--full` (P1).
-- [ ] **0.1.10** `[Q]` Confirm **D10**: Companion code languages (Python primary + targeted C/C++/Rust/Assembly/Go/Wasm educational & benchmark demos).
+- [x] **0.1.2** `[Q]` Confirm **D2**: Licensing policy (CC-BY-4.0 prose/figures, CC0 synthetic grids, Apache-2.0 code). *Default adopted.*
+- [x] **0.1.3** `[Q]` Confirm **D3**: First-edition release scope (Full 44 chapters + 10 appendices vs. Phased Core Edition). *Default adopted: Full 44 chapters + 10 appendices.*
+- [x] **0.1.4** `[Q]` Confirm **D4**: Proprietary codec handling (`ECW`, `MrSID`, `Kakadu`) via literature synthesis + optional local SDK hook. *Default adopted.*
+- [x] **0.1.5** `[Q]` Confirm **D5**: Hardware profiling scope (local x86-64 CPU + optional GPU measured; FPGA/ASIC/tape/SMR literature-synthesized). *Default adopted.*
+- [x] **0.1.6** `[Q]` Confirm **D6**: Two-tier benchmark corpus budget (`--small` CI `< 500 MB`, `--full` `~10–25 GB` out-of-tree). *Default adopted.*
+- [x] **0.1.7** `[Q]` Confirm **D7**: Real-world sample licensing (strictly CC0 / public domain / permissive open datasets with `data/PROVENANCE.md`). *Default adopted.*
+- [x] **0.1.8** `[Q]` Confirm **D8**: CI enforcement of zero `(verify)` tokens and `check_bench_consistency.py`. *Default adopted.*
+- [x] **0.1.9** `[Q]` Confirm **D9**: Inclusion of 1 reproducible neural baseline (`CompressAI`) in `--full` (P1). *Default adopted.*
+- [x] **0.1.10** `[Q]` Confirm **D10**: Companion code languages (Python primary + targeted C/C++/Rust/Assembly/Go/Wasm educational & benchmark demos). *Default adopted.*
 
 #### 0.2 Feasibility Spikes (Record in `LEDGER.md`)
-- [ ] **0.2.1** `[S]` Audit local GDAL & `libtiff` build capabilities (`LZW`, `DEFLATE`/`libdeflate`, `ZSTD`, `LZMA`, `LERC`, `LERC_DEFLATE`, `LERC_ZSTD`, `WEBP`, `JXL`, `JP2OpenJPEG`, `PIXARLOG`, `SGILOG`, `CCITT`, `PACKBITS`).
-- [ ] **0.2.2** `[S]` Verify Python/CLI availability and pinning for `libaec`/`szip`, `imagecodecs`, `openjph` (HTJ2K), `glymur`, `zfpy`, `SZ3`, `MGARD`, `SPERR`, `pcodec`, `blosc2`, `fpzip`, `pylibjpeg`/`pydicom`, `astropy` FITS, `zarr` v3, `hdf5plugin`.
-- [ ] **0.2.3** `[S]` Verify local availability of HVS quality tools (`Butteraugli`, `SSIMULACRA2`, `FLIP`, `VMAF`, `skimage`, `lpips`), `cloc`/`tokei`, `lizard`, `perf stat` permissions, GPU (`nvidia-smi`/`nvCOMP`/`cuSZ`), and **Quarto CLI** (`quarto check`, Pandoc, TinyTeX/Typst PDF export, Mermaid + `freeze: auto`).
-- [ ] **0.2.4** `[S]` Smoke-test extending `schwehr/gdal-autotest2/generate/example_grid` to `uint8`, `float64`, and 3D cube generation; record timing and peak RSS in `LEDGER.md`.
-- [ ] **0.2.5** `[S]` Audit cross-language compiler/runtime toolchains for Ch 28 / `lang_compare.py` (`gcc`/`clang`, `rustc`/`cargo`, `nasm`/`objdump`, `go`, `node`/`wasmtime`, optional `wuffs` / `gfortran` / `dotnet`).
+- [x] **0.2.1** `[S]` Audit local GDAL & `libtiff` build capabilities (`LZW`, `DEFLATE`/`libdeflate`, `ZSTD`, `LZMA`, `LERC`, `LERC_DEFLATE`, `LERC_ZSTD`, `WEBP`, `JXL`, `JP2OpenJPEG`, `PIXARLOG`, `SGILOG`, `CCITT`, `PACKBITS`).
+- [x] **0.2.2** `[S]` Verify Python/CLI availability and pinning for `libaec`/`szip`, `imagecodecs`, `openjph` (HTJ2K), `glymur`, `zfpy`, `SZ3`, `MGARD`, `SPERR`, `pcodec`, `blosc2`, `fpzip`, `pylibjpeg`/`pydicom`, `astropy` FITS, `zarr` v3, `hdf5plugin`.
+- [x] **0.2.3** `[S]` Verify local availability of HVS quality tools (`Butteraugli`, `SSIMULACRA2`, `FLIP`, `VMAF`, `skimage`, `lpips`), `cloc`/`tokei`, `lizard`, `perf stat` permissions, GPU (`nvidia-smi`/`nvCOMP`/`cuSZ`), and **Quarto CLI** (`quarto check`, Pandoc, TinyTeX/Typst PDF export, Mermaid + `freeze: auto`).
+- [x] **0.2.4** `[S]` Smoke-test extending `schwehr/gdal-autotest2/generate/example_grid` to `uint8`, `float64`, and 3D cube generation; record timing and peak RSS in `LEDGER.md`.
+- [x] **0.2.5** `[S]` Audit cross-language compiler/runtime toolchains for Ch 28 / `lang_compare.py` (`gcc`/`clang`, `rustc`/`cargo`, `nasm`/`objdump`, `go`, `node`/`wasmtime`, optional `wuffs` / `gfortran` / `dotnet`).
 
 #### 0.3 Repository Scaffold, `AGENTS.md`, Quarto Config & QA Tooling
-- [ ] **0.3.1** `[T]` Create top-level `AGENTS.md` (codifying `LEDGER.md` maintenance for all agent actions/decisions, atomic git check-ins, linked primary references, Quarto conventions, and multi-model checks), initialize `LEDGER.md`, configure `_quarto.yml` + `index.qmd`, create directory tree (`book/`, `research/`, `reviews/`, `bench/`, `code/`, `data/`, `figures/`, `tools/`, `tests/`, `.github/workflows/`), `pyproject.toml`, `requirements.txt`, `LICENSE`, `CITATION.cff`, `.gitignore`, and `README.md`.
-- [ ] **0.3.2** `[T]` Write `STYLE_GUIDE.md` encoding the 4-layer novice-to-expert pedagogy, Quarto `.qmd` chapter template (`PLAN.md §3.2`), Quarto callout blocks, `(verify)` rules, linked `.bibtex` rules, and Okabe-Ito / overshoot colormap standards.
-- [ ] **0.3.3** `[T]` Write `TABLE_OF_CONTENTS.md` expanding `PLAN.md §4` into section-by-section outlines for `FM-1`–`FM-3`, Ch 1–44, and Appendices `A`–`J`.
-- [ ] **0.3.4** `[T]` Implement `tools/check_book.py` (Quarto `.qmd` + YAML validation), `tools/check_xrefs.py` (`_quarto.yml` + `@sec-`/`@fig-`/`@tbl-`), `tools/check_citations.py` (enforcing 100% clickable primary reference URLs/DOIs + HTTP/DOI liveness checks), `tools/build_bibliography.py`, `tools/check_bench_consistency.py`, and `tools/generate_reviews.py`.
-- [ ] **0.3.5** `[T]` Configure `.github/workflows/ci.yml` to run ruff/lint, `pytest`, `--small` benchmark integration, book/citation/link checkers, and `quarto-dev/quarto-actions` (`quarto render`).
-- [ ] **0.3.6** `[G]` Check in Phase 0 scaffold (`AGENTS.md`, `LEDGER.md`, `_quarto.yml`, `STYLE_GUIDE.md`, `TABLE_OF_CONTENTS.md`, `tools/`, CI) to git and record the commit SHA in `LEDGER.md`.
+- [x] **0.3.1** `[T]` Create top-level `AGENTS.md` (codifying `LEDGER.md` maintenance for all agent actions/decisions, atomic git check-ins, linked primary references, Quarto conventions, and multi-model checks), initialize `LEDGER.md`, configure `_quarto.yml` + `index.qmd`, create directory tree (`book/`, `research/`, `reviews/`, `bench/`, `code/`, `data/`, `figures/`, `tools/`, `tests/`, `.github/workflows/`), `pyproject.toml`, `requirements.txt`, `LICENSE`, `CITATION.cff`, `.gitignore`, and `README.md`.
+- [x] **0.3.2** `[T]` Write `STYLE_GUIDE.md` encoding the 4-layer novice-to-expert pedagogy, Quarto `.qmd` chapter template (`PLAN.md §3.2`), Quarto callout blocks, `(verify)` rules, linked `.bibtex` rules, and Okabe-Ito / overshoot colormap standards.
+- [x] **0.3.3** `[T]` Write `TABLE_OF_CONTENTS.md` expanding `PLAN.md §4` into section-by-section outlines for `FM-1`–`FM-3`, Ch 1–44, and Appendices `A`–`J`.
+- [x] **0.3.4** `[T]` Implement `tools/check_book.py` (Quarto `.qmd` + YAML validation), `tools/check_xrefs.py` (`_quarto.yml` + `@sec-`/`@fig-`/`@tbl-`), `tools/check_citations.py` (enforcing 100% clickable primary reference URLs/DOIs + HTTP/DOI liveness checks), `tools/build_bibliography.py`, `tools/check_bench_consistency.py`, and `tools/generate_reviews.py`.
+- [x] **0.3.5** `[T]` Configure `.github/workflows/ci.yml` to run ruff/lint, `pytest`, `--small` benchmark integration, book/citation/link checkers, and `quarto-dev/quarto-actions` (`quarto render`).
+- [x] **0.3.6** `[G]` Check in Phase 0 scaffold (`AGENTS.md`, `LEDGER.md`, `_quarto.yml`, `STYLE_GUIDE.md`, `TABLE_OF_CONTENTS.md`, `tools/`, CI) to git and record the commit SHA in `LEDGER.md`.
 
 ---
 

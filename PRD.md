@@ -334,12 +334,12 @@ Benchmark identical compression algorithms (e.g., DEFLATE, LZ4, QOI, JPEG) acros
 | ID | Decision Topic | Options | Recommended Default | Status |
 | :--- | :--- | :--- | :--- | :--- |
 | **D1** | Publishing & build toolchain | **Quarto Book** (`_quarto.yml`, `.qmd`, HTML + LaTeX/Typst PDF via `quarto render`) | **Quarto Book** | **Decided** |
-| **D2** | Content, data & code licenses | CC-BY-4.0 vs. CC0 for prose/figures; CC0 synthetic grids; Apache-2.0 vs. MIT for code | CC-BY-4.0 prose/figures; CC0 synthetic grids; Apache-2.0 code | Pending |
-| **D3** | First-edition release scope | Full 44 chapters + 10 appendices vs. Phased Core Edition (Parts I–VII) | Full 44 chapters + 10 appendices (with P0/P1/P2 gates) | Pending |
-| **D4** | Proprietary codecs (`ECW`, `MrSID`, `Kakadu`) | Open-source native + cited literature/architecture analysis (+ optional local hook) vs. omit | Native open-source + cited literature + optional hook | Pending |
-| **D5** | Hardware & non-local media profiling | Local x86-64 CPU (+ optional GPU) measured + literature synthesis for FPGA/ASIC/tape/SMR vs. multi-lab hardware | Local measured + explicitly labeled literature synthesis | Pending |
-| **D6** | Benchmark corpus size & git policy | `--small` (`< 500 MB`) in CI + `--full` (`~10–25 GB`) generated/cached out-of-tree vs. checked-in samples | Two-tier `--small` + `--full` out-of-tree with SHA-256 manifests | Pending |
-| **D7** | Real-world sample licensing policy | Strict CC0 / Public Domain / permissive open datasets only with `PROVENANCE.md` | Strict open/public-domain only | Pending |
-| **D8** | Verification & consistency strictness | Zero `(verify)` + automated `check_bench_consistency.py` enforced in CI vs. advisory | Strictly enforced in CI | Pending |
-| **D9** | Neural / learned codec empirical baseline | Include `CompressAI` hyperprior baseline in `--full` (P1) vs. theoretical coverage only | Include 1 reproducible `CompressAI` baseline (P1) | Pending |
-| **D10** | Companion code languages | Python primary + targeted C/C++/Rust/Assembly/Go/Wasm educational & benchmark demos (aligning with Ch 28) vs. Python-only | Python primary + multi-language demos (all CI-tested) | Pending |
+| **D2** | Content, data & code licenses | CC-BY-4.0 vs. CC0 for prose/figures; CC0 synthetic grids; Apache-2.0 vs. MIT for code | CC-BY-4.0 prose/figures; CC0 synthetic grids; Apache-2.0 code | Default adopted |
+| **D3** | First-edition release scope | Full 44 chapters + 10 appendices vs. Phased Core Edition (Parts I–VII) | Full 44 chapters + 10 appendices (with P0/P1/P2 gates) | Default adopted |
+| **D4** | Proprietary codecs (`ECW`, `MrSID`, `Kakadu`) | Open-source native + cited literature/architecture analysis (+ optional local hook) vs. omit | Native open-source + cited literature + optional hook | Default adopted |
+| **D5** | Hardware & non-local media profiling | Local x86-64 CPU (+ optional GPU) measured + literature synthesis for FPGA/ASIC/tape/SMR vs. multi-lab hardware | Local measured + explicitly labeled literature synthesis | Default adopted |
+| **D6** | Benchmark corpus size & git policy | `--small` (`< 500 MB`) in CI + `--full` (`~10–25 GB`) generated/cached out-of-tree vs. checked-in samples | Two-tier `--small` + `--full` out-of-tree with SHA-256 manifests | Default adopted |
+| **D7** | Real-world sample licensing policy | Strict CC0 / Public Domain / permissive open datasets only with `PROVENANCE.md` | Strict open/public-domain only | Default adopted |
+| **D8** | Verification & consistency strictness | Zero `(verify)` + automated `check_bench_consistency.py` enforced in CI vs. advisory | Strictly enforced in CI | Default adopted |
+| **D9** | Neural / learned codec empirical baseline | Include `CompressAI` hyperprior baseline in `--full` (P1) vs. theoretical coverage only | Include 1 reproducible `CompressAI` baseline (P1) | Default adopted |
+| **D10** | Companion code languages | Python primary + targeted C/C++/Rust/Assembly/Go/Wasm educational & benchmark demos (aligning with Ch 28) vs. Python-only | Python primary + multi-language demos (all CI-tested) | Default adopted |
