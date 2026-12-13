@@ -1,0 +1,237 @@
+---
+title: "Chapter 1: Why Compression Works — From Everyday Intuition to Redundancy"
+subtitle: "Part I — Foundations: Information, Signals, and Analog Origins"
+---
+
+**In this chapter.** Compression is often mistaken for a clever trick that squeezes arbitrary files into smaller boxes, as though bits were elastic foam. In truth, compression is the art of removing *redundancy*—predictable patterns, repeated values, skewed symbol frequencies, and details that a receiver or scientific instrument cannot distinguish. Starting from everyday analogies and zero mathematical prerequisites, you will build a mental model for why structured images shrink by factors of $10\times$ to $1000\times$ while uniformly random noise refuses to shrink by even a single byte. You will hand-compress an $8 \times 8$ binary checkerboard and a smooth elevation ramp, classify the four forms of redundancy across 2D rasters and $N$-dimensional ($N$D) matrices, prove the pigeonhole incompressibility theorem in a starred `[*]` derivation, and separate lossless preservation from lossy approximation. Relevant to **Track A (Zero-to-Practitioner)** and **Track E (Full Reference)**.
+
+## 1.1 Core Intuition: Pattern, Surprise, and Description Length {#sec-ch01-intuition}
+
+Imagine you are trying to dictate two very different $8 \times 8$ grid drawings to a friend over the telephone, reading out one square at a time from top-left to bottom-right.
+
+The first drawing is a crisp black-and-white checkerboard of 64 squares. If you read every square individually—"black, white, black, white, black, white..."—your message takes 64 words. Yet nobody in real life would ever dictate a checkerboard that way. You would simply say: *"Draw an $8 \times 8$ checkerboard starting with black in the top-left corner."* Eleven words replace sixty-four, and your friend reconstructs every single square without error.
+
+Now imagine the second drawing: your friend tossed a fair coin 64 times, painting black for heads and white for tails, and handed you the resulting confetti grid. You look for rows of all black, diagonal stripes, repeating $2 \times 2$ blocks, or simple rules, and find none. Over the phone, you have no choice except to read out all 64 outcomes one by one. Even worse, if you invent a shorthand that happens to make *this* one random pattern shorter, there will be some other coin-flip pattern that becomes *longer*.
+
+This simple telephone game captures the deepest truth in data compression: **compression is not about squeezing raw bytes; it is about finding a shorter, unambiguous description of the process that generated the data.** Whenever a grid, satellite scene, medical scan, or ocean simulation exhibits *pattern* or *predictability*, its true information content is smaller than its naive storage footprint. Conversely, pure unpatterned surprise—whether thermal sensor noise in a telescope exposure, white noise in a test grid, or properly encrypted ciphertext—carries maximum surprise per sample and resists every lossless compressor ever built.
+
+::: {.callout-note title="Intuition Check"}
+A compression algorithm never "shrinks" information itself. Instead, it eliminates **waste in how the information is represented**. Two files can occupy the exact same number of raw bytes on disk—one storing a smooth coastal elevation map, the other storing 8-bit uniform random static—yet the elevation map may compress $20\times$ while the random static expands slightly due to header overhead.
+:::
+
+To make this concrete for rasters and multidimensional matrices, consider what a digital image or scientific array actually looks like in memory. A single $1024 \times 1024$ 8-bit grayscale raster contains $1{,}048{,}576$ numbers, each stored in 1 byte (`uint8`, `0..255`), consuming $1{,}048{,}576\text{ B}$ ($1\text{ MiB}$, or $8\text{ bits per pixel}$, abbreviated `bpp`). A 224-band hyperspectral cube of size $512 \times 512 \times 224$ stored as 16-bit integers (`uint16`) occupies $117{,}440{,}512\text{ B}$ ($\approx 112\text{ MiB}$). A global 4D ocean reanalysis matrix of size $32 \times 40 \times 512 \times 512$ stored as 32-bit IEEE-754 floating-point numbers (`float32`) consumes $1.34\text{ GB}$ per variable.
+
+In almost every real-world raster or scientific field, writing each number independently in a fixed-width slot of 8, 16, 32, or 64 bits is wildly wasteful for two distinct reasons:
+
+1. **Structural and statistical redundancy (lossless):** Neighboring pixels along a row, column, color channel, spectral band, or time step tend to have nearly identical or smoothly varying values. Moreover, some values (such as ocean background `0` or residual error `0`) occur thousands of times more often than others. A **lossless** compressor removes this redundancy so the original array can be reconstructed *bit-for-bit identically*.
+2. **Irrelevance and noise (lossy):** Physical sensors, analog optics, and numerical floating-point grids often record detail below the measurement noise floor or beyond what human eyes or downstream scientific models can resolve. A **lossy** (or **error-bounded lossy**) compressor discards carefully chosen information to achieve far smaller sizes—trading exact bit identity for bounded, measurable distortion.
+
+Throughout this book, we will view *every* compressor—from 19th-century Morse code to modern `JPEG XL`, `LERC`, `ZFP`, and `SZ3`—through a single conceptual lens: **modeling the structure of the data so that what remains is small, boring, and cheap to encode.**
+
+## 1.2 Worked Example: Hand-Compressing an $8 \times 8$ Binary Checkerboard and Smooth Ramp {#sec-ch01-worked}
+
+Before touching equations or software libraries, let us compress two $8 \times 8$ pixel patches entirely by hand using only arithmetic and plain rules.
+
+### Case A: The $8 \times 8$ Binary Checkerboard (`uint8`)
+
+Suppose we store an $8 \times 8$ binary checkerboard where black squares are `0` and white squares are `255`, represented naively as 1 byte (`8` bits) per pixel (`uint8`).
+
+* **Uncompressed representation:** $8 \times 8 = 64\text{ pixels} \times 8\text{ b/pixel} = 512\text{ bits} = 64\text{ B}$.
+* **Attempt 1 — Palette / Bit-Packing (Lossless):** Notice that only two distinct values appear in the entire $8 \times 8$ array (`0` and `255`). If we store a 2-entry palette (`[0, 255]`, $2\text{ B}$), image dimensions (`8, 8`, $2\text{ B}$), and 1 bit per pixel (`0` or `1`), the total size drops to $4\text{ B} + 64\text{ bits} = 12\text{ B}$ ($1.5\text{ bpp}$, a $5.33\times$ compression ratio).
+* **Attempt 2 — 1D Run-Length Encoding (RLE) Traps:** What happens if we apply simple horizontal Run-Length Encoding—writing `(count, value)` pairs along each row? Along row 0 (`0, 255, 0, 255, 0, 255, 0, 255`), every pixel differs from its horizontal neighbor! There are 8 runs of length 1 per row, or 64 runs across the image. Encoding each `(count, value)` pair in 2 bytes expands the image to $128\text{ B}$—**twice as large** as the uncompressed input!
+* **Attempt 3 — 2D XOR Predictor + RLE (Lossless):** Now apply a tiny 2D spatial prediction rule before coding: predict each pixel $\hat{x}[r, c]$ as the bitwise inverse of its left neighbor (or equivalently, predict $\hat{x}[r, c] = x[r-1, c-1]$, its diagonal neighbor!). On a checkerboard, $x[r, c] = x[r-1, c-1]$ holds at *every* interior pixel:
+  $$e[r, c] = x[r, c] - \hat{x}[r, c] = 0 \quad \text{for all } r \ge 1, c \ge 1.$$
+  Even simpler: a 1-byte rule flag (`checkerboard_mode`) plus the top-left pixel (`0`) and dimensions (`8, 8`) requires only **4 bytes** ($32\text{ bits}$, or $0.5\text{ bpp}$)—a **$16\times$ reduction** on a $64\text{ B}$ toy patch. Storing 2-byte dimensions instead (`1` flag + `1` seed + `2 x 2`-byte dimensions = `6` bytes) generalizes the exact same rule to a $1024 \times 1024$ checkerboard ($1{,}048{,}576\text{ B}$), achieving a **$174{,}763\times$ compression ratio**!
+
+::: {.callout-warning title="Trap Alert"}
+Notice how **Attempt 2 (naive 1D RLE)** doubled the file size of a perfectly regular checkerboard! Real compression failures happen the exact same way when an algorithm's model mismatches the geometry of the data—for example, applying 1D horizontal differencing to vertical stripes, or running a byte-oriented dictionary compressor (`LZ4`/`ZSTD`) on raw interleaved `float32` numbers.
+:::
+
+### Case B: The $8 \times 8$ Smooth Ramp (`uint8`)
+
+Now consider a smooth 2D linear ramp $x[r, c] = 16(r + c)$ for $r, c \in \{0, 1, \dots, 7\}$:
+
+| Row \ Col | `0` | `1` | `2` | `3` | `4` | `5` | `6` | `7` |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`0`** | `0` | `16` | `32` | `48` | `64` | `80` | `96` | `112` |
+| **`1`** | `16` | `32` | `48` | `64` | `80` | `96` | `112` | `128` |
+| **`2`** | `32` | `48` | `64` | `80` | `96` | `112` | `128` | `144` |
+| **`3`** | `48` | `64` | `80` | `96` | `112` | `128` | `144` | `160` |
+| **`4`** | `64` | `80` | `96` | `112` | `128` | `144` | `160` | `176` |
+| **`5`** | `80` | `96` | `112` | `128` | `144` | `160` | `176` | `192` |
+| **`6`** | `96` | `112` | `128` | `144` | `160` | `176` | `192` | `208` |
+| **`7`** | `112` | `128` | `144` | `160` | `176` | `192` | `208` | `224` |
+
+Look closely at the raw values: there are 15 distinct numbers (`0, 16, 32, \dots, 224`). Every pixel differs from its horizontal neighbors, so naive 1D RLE again fails completely.
+
+Now watch what happens in three steps:
+
+1. **Horizontal Difference (`Left` predictor):** Replace every pixel after column 0 with the residual $d[r, c] = x[r, c] - x[r, c-1]$. Every single column $c \ge 1$ collapses to the constant **`16`**! Only column 0 (`0, 16, 32, \dots, 112`) still changes from row to row.
+2. **2D Planar Predictor (`Left + Top - TopLeft`):** Predict $\hat{x}[r, c] = x[r, c-1] + x[r-1, c] - x[r-1, c-1]$ for $r \ge 1, c \ge 1$ (with boundary differences along row 0 and column 0). Let us test pixel $(r=2, c=3)$:
+   $$\hat{x}[2, 3] = x[2, 2] + x[1, 3] - x[1, 2] = 64 + 64 - 48 = 80 = x[2, 3] \implies e[2, 3] = 0.$$
+   Every single one of the $7 \times 7 = 49$ interior residuals becomes **strictly `0`**! Row 0 differences become `(+16, +16, ..., +16)` and column 0 differences become `(+16, +16, ..., +16)`.
+3. **Coding the Residuals:** Instead of encoding 64 numbers spanning `0..224`, we encode three tiny pieces: the top-left seed `0`, two constant edge slopes (`+16`, `+16`), and 49 zeros (one run of `49 * 0`). In 3 lines of arithmetic, we compressed 64 bytes into a handful of bytes with **zero information loss**.
+
+## 1.3 Four Forms of Redundancy (Spatial, Spectral, Temporal, Statistical) {#sec-ch01-redundancy}
+
+Real rasters and multidimensional matrices are rarely clean checkerboards or linear planes, yet almost all of their compressibility reduces to four concrete forms of redundancy (and a fifth operational category—psychophysical or numerical *irrelevance*—when lossy compression is permitted).
+
+### 1. Spatial Redundancy (2D/3D Neighborhood Continuity)
+Physical fields—terrain elevation, sea-surface temperature, CT density inside human tissue, cloud brightness, and smooth computer-generated lighting—vary continuously across space except along discrete boundaries (cliffs, coastlines, organ edges, text glyphs). Consequently, a pixel $x[r, c]$ is strongly correlated with its spatial neighbors $x[r, c-1]$, $x[r-1, c]$, and $x[r-1, c-1]$.
+
+* **How codecs exploit it:**
+  * *Lossless spatial predictors* (`PNG` `Paeth` [@boutell1997], `JPEG-LS` `MED`, `SZ3` `Lorenzo`) subtract predicted values from actual values, turning broad uniform histograms into sharp spikes near `0`.
+  * *Spatial transforms* (`DCT` in `JPEG`, wavelets in `JPEG 2000` and `SPERR`, multigrid in `MGARD`) concentrate spatial energy into a handful of low-frequency coefficients while leaving high-frequency coefficients near zero.
+
+### 2. Spectral / Inter-Channel Redundancy (Correlated Bands and Variables)
+Most sensors and models do not measure a single scalar per pixel; they record multiple aligned channels at the exact same $(r, c)$ coordinate:
+* **Color RGB:** In natural photography, red, green, and blue channels rise and fall together whenever scene brightness changes. Transforming $(R, G, B)$ into luminance plus chroma differences $(Y, C_b, C_r)$ or the integer-reversible `RCT` concentrates energy into $Y$ while driving $C_b, C_r$ near zero.
+* **Multispectral and Hyperspectral Cubes:** A 224-band imaging spectrometer such as classic `AVIRIS` samples reflectance at roughly $10\text{ nm}$ wavelength steps (while newer sensors such as `EnMAP` sample VNIR near $6.5\text{ nm}$). Adjacent bands $\lambda_k$ and $\lambda_{k+1}$ exhibit very high inter-band correlation, so exploiting spectral prediction (`CCSDS 123.0`) or Principal Component / Karhunen-Loève Transforms (`KLT`) strongly outperforms compressing each band independently.
+* **Multiphysics Variables:** In ocean or weather models (`HYCOM`), pressure, density, temperature, and salinity obey thermodynamic equations of state, creating strong cross-variable structure.
+
+### 3. Temporal Redundancy (Image Sequences and Simulation Timesteps)
+When a geostationary satellite (`GOES`) images Earth every 10 minutes, or a fluid solver saves 3D velocity fields every 50 simulation steps, most of the background scene stays static or translates smoothly along motion vectors.
+* **Intra-frame vs. Inter-frame coding:** Compressing each frame independently (*intra-frame*, e.g., Motion `JPEG 2000`, per-timestep `ZSTD`) ignores temporal redundancy completely, prioritizing fast random frame seeking. *Inter-frame* codecs (`FFV1` lossless, `H.264`/`HEVC`/`AV1` lossy, or 3D/4D `ZFP`/`SZ3`/`SPERR`) predict frame $t$ from frame $t-1$ (or apply temporal transforms), unlocking huge gains when temporal correlation $\rho$ is high—while collapsing back to intra-frame efficiency when $\rho \to 0$ (turbulent or shuffled frames).
+
+### 4. Statistical / Coding Redundancy (Skewed Symbol Probabilities and Bit Planes)
+Even if samples were completely independent of their neighbors (zero spatial, spectral, or temporal correlation), a naive fixed-width representation wastes bits whenever some symbol values or bit patterns occur more frequently than others:
+* **Skewed value histograms:** In a sparse binary blueprint or land-mask (`0` = background $95\%$, `1` = ink $5\%$), each pixel requires only $H(0.05) \approx 0.286\text{ bits}$ of Shannon entropy [@shannon1948]—not 8 bits (`uint8`) or even 1 bit (`bool`)!
+* **IEEE-754 floating-point bit-plane skew:** In a 32-bit float ocean temperature field spanning $2^\circ\text{C}$ to $30^\circ\text{C}$, the sign bit is almost always `0` and the 8 exponent bits occupy only 4 distinct exponents (`128..131`), whereas the lowest mantissa bits flicker unpredictably. Reorganizing the array by bit-plane or byte-plane (`PREDICTOR=3`, `Bitshuffle`) exposes massive statistical redundancy that raw byte streams hide.
+
+| Redundancy Type | Typical Physical / Digital Origin | Representative Exploiting Mechanisms | When It Disappears (Stressor) |
+| :--- | :--- | :--- | :--- |
+| **Spatial** | Smooth terrain, continuous fields, flat UI backgrounds | `Paeth`/`MED`/`Lorenzo` predictors, `DCT`, `DWT` wavelets, `RLE` | High-frequency white noise, uncorrelated salt-and-pepper impulses, prime-period stripes |
+| **Spectral** | RGB brightness coupling, overlapping wavelength filters | `YCbCr`, `RCT`, `XYB`, `KLT`/PCA, `CCSDS 123.0` 3D predictor | Independent noise per band, wrapped phase vs. intensity, mismatched band masks |
+| **Temporal** | Static camera backgrounds, advected clouds/ocean eddies | Motion compensation, frame differencing, 3D/4D `ZFP`/`SZ3`/`AV1` | Shuffled frames ($\rho = 0$), sudden scene cuts, strobe/turbulent spikes |
+| **Statistical** | Sparse classes, peaked residuals, narrow float exponents | Huffman, Golomb-Rice, Arithmetic/MQ, `rANS`/`FSE` (`Zstd`), `Bitshuffle` | Uniformly distributed 8-bit/32-bit random bits ($p(x) = 2^{-k}$) |
+
+## 1.4 Lossless vs. Lossy: The Incompressibility Theorem [*] {#sec-ch01-incompressibility}
+
+Every newcomer eventually asks: *"Why can't I run Zstandard twice—or run a better compressor—to shrink a file that is already random or already compressed?"*
+
+The answer is not a limitation of today's algorithms. It is an ironclad mathematical law proven by simple counting—the **Pigeonhole Principle**—long before we even introduce probability distributions.
+
+### The Counting Argument (Why No Universal Shrinker Exists)
+
+Suppose someone claims to have invented a magical lossless compressor $C$ that can shrink **every** binary file of length $n$ bits by at least $1$ bit, and a matching decompressor $D$ that always recovers the exact original $n$-bit file: $D(C(x)) = x$ for all $x \in \{0, 1\}^n$.
+
+Let us count the possible inputs and possible outputs:
+* How many distinct $n$-bit files exist? Exactly $2^n$.
+* How many distinct compressed outputs strictly shorter than $n$ bits exist (lengths $0, 1, 2, \dots, n-1$)?
+  $$\sum_{k=0}^{n-1} 2^k = 2^n - 1.$$ {#eq-ch01-pigeonhole-sum}
+
+By the Pigeonhole Principle, you cannot map $2^n$ distinct inputs one-to-one into $2^n - 1$ shorter outputs! At least two distinct inputs must collide onto the same compressed output, making lossless decompression impossible. In fact, because real file formats are **prefix-free** or self-delimiting (you know where one compressed stream stops without an external length tag), even fewer short codewords exist.
+
+Now push the counting argument one step further to ask: *what fraction of all $n$-bit files can any lossless compressor shrink by **strictly more than** $c$ bits?*
+
+The total number of binary strings of length strictly less than $n - c$ (lengths $0$ through $n - c - 1$) is:
+* Number of strings of length $< n - c$: $\sum_{k=0}^{n - c - 1} 2^k = 2^{n - c} - 1 < 2^{n - c}$.
+* Dividing by the total $2^n$ possible $n$-bit strings:
+  $$\Pr_{x \sim \mathrm{Unif}(\{0,1\}^n)}\big(|C(x)| < n - c\big) < \frac{2^{n - c}}{2^n} = 2^{-c}.$$ {#eq-ch01-incompressibility}
+
+Plug in $c = 10$ bits (less than 2 bytes!):
+$$2^{-10} = \frac{1}{1024} < 0.001 = 0.1\%.$$
+Less than one-tenth of one percent of all uniformly random $n$-bit images can be shrunk by strictly more than 10 bits by *any* lossless algorithm in the universe, no matter how much CPU time or AI sophistication it uses [@kolmogorov1965; @cover2006]! And for $c = 20$ bits (2.5 bytes), fewer than one in a million random arrays can shrink.
+
+::: {.callout-tip title="Bits on the Wire"}
+Because any valid lossless codec must be an injective (one-to-one) mapping on $\{0, 1\}^*$, if a format assigns shorter bitstrings to structured images (smooth terrain, screenshots, medical CT slices), it **must** assign equal-or-longer bitstrings to unstructured inputs. In practice, formats like `DEFLATE` or `Zstandard` [@collet2021] include a **raw / uncompressed block mode** (`STORED` block in RFC 1951, `Raw_Block` in RFC 8878) precisely to cap worst-case expansion on incompressible noise to a few bytes of framing header rather than blowing up the payload.
+:::
+
+### The Lossless–Lossy Divide
+
+This incompressibility barrier explains the fundamental fork in compression engineering:
+
+* **Lossless compression** guarantees $x = \hat{x}$ bit-for-bit ($\|x - \hat{x}\|_\infty = 0$). Its compression ratio is bounded below by the true statistical/algorithmic information content of the input—including any sensor noise recorded inside the array. If a 16-bit astronomical exposure has 5 bits of pure Poisson/readout sky noise in every pixel, *no lossless codec can shrink those 5 noisy bits per pixel*, capping compression near $16 / 5 \approx 3.2\times$.
+* **Lossy and error-bounded lossy compression** break through the noise floor by accepting controlled distortion $d(x, \hat{x}) > 0$. By quantizing away sensor noise or sub-perceptual detail, lossy codecs throw away the high-entropy unpredictable component so that only the smooth, structured signal remains. As Shannon proved in 1959 [@shannon1959], the minimum achievable rate $R(D)$ drops smoothly as allowable distortion $D$ increases.
+
+::: {.callout-important title="Security & Resilience"}
+Never confuse **lossless compression** with **semantic fidelity** when transforming data types first, and never confuse **encrypted data** with **compressible data**. Encrypting a raster before compressing destroys every spatial, spectral, and statistical pattern—turning a $100\times$-compressible satellite mask into $1\times$-incompressible ciphertext. Worse, compressing *before* encrypting can leak plaintext image structure through ciphertext length (the compression side-channel), a critical systems trade-off examined in Part IX.
+:::
+
+## 1.5 Compression as Prediction, Modeling, and Coding {#sec-ch01-modeling}
+
+If compression is removing redundancy, how do real algorithms discover and exploit it? Across all 44 chapters of this book, we decompose compression into two conceptually separate halves—often split into four concrete pipeline stages in Chapter 5:
+
+1. **Modeling (Decorrelation & Probability Estimation):** Building a mathematical or algorithmic model of the data source that predicts each element from its context and estimates the probability distribution of the remaining prediction errors (residuals) or transform coefficients.
+   * *Better models win bigger ratios:* A model that knows an input is a 2D image (`Paeth`, `DCT`, `CDF 9/7`) vastly outperforms a generic 1D byte-stream model (`LZ77`) on smooth rasters.
+2. **Coding (Bit Assignment):** Converting those residuals or transform symbols into actual binary bits whose lengths match $-\log_2 p(\text{symbol})$—using prefix codes (Huffman, Golomb-Rice), interval narrowing (Arithmetic / Range coding), or Asymmetric Numeral Systems (`rANS`/`tANS`).
+
+This separation—originally clarified by Shannon [@shannon1948] and formalized by Rissanen's Minimum Description Length principle [@rissanen1978]—explains why two very different-looking tools (`PNG` and `Zstandard`) can share an entropy stage or why swapping just the predictor in GeoTIFF (`PREDICTOR=1` vs. `PREDICTOR=2` vs. `PREDICTOR=3`) dramatically changes file size without changing the entropy coder at all.
+
+::: {.callout-note title="Historical Note"}
+Long before Shannon's 1948 paper [@shannon1948] unified modeling and coding mathematically, engineers had already discovered both halves empirically. In 1838–1840, Samuel Morse [@morse1840] and Alfred Vail assigned short dot/dash patterns to common English letters (`E`, `T`) and long patterns to rare letters (`Q`, `Z`)—an intuitive statistical coder—while in the 1950s–1980s, television engineers separated brightness (`Y`) from color (`I/Q` or `U/V`) to exploit spectral and human perceptual redundancy in analog broadcast (see Chapter 3 and Appendix A).
+:::
+
+## Benchmark Spotlight {#sec-ch01-benchmark}
+
+To ground intuition in reproducible measurements rather than folklore, the companion benchmark suite (`bench/`) evaluates every codec across Kurt Schwehr's extended 83+ panel synthetic diagnostic grid (`example_grid`, [@schwehr2026grid]) and 15 domain-authentic categories. When Phase 3 `--full` benchmark runs populate `bench/results/bench_results.parquet`, empirical tables in later chapters will report exact measured ratios, throughput (`MB/s`), and peak RSS memory across every diagnostic panel.
+
+| Diagnostic Stress Panel (`example_grid` Family) | Dominant Redundancy Mode | Expected Compression Behavior (Hypothesis; Empirical Metrics `(verify)`) |
+| :--- | :--- | :--- |
+| **Constants & Flat Masks** (`calib_constants`) | Extreme statistical & spatial ($H \approx 0$) | Collapses to header/run-length floor ($> 100\times$ across `ZSTD`, `PNG`, `LERC`) `(verify)` |
+| **Checkerboards & High-Freq Lines** (`checker_fine`, `lines_crosshatch`) | Periodic 2D spatial (adversarial to 1D RLE) | Defeats naive 1D RLE; rewards 2D context/dictionary/modular predictors `(verify)` |
+| **Smooth Terrain & Polynomial Surfaces** (`terrain_peaks`, `quant_poly_cubic`) | High-order spatial smoothness | `PREDICTOR=2/3`, `MED`, `Lorenzo`, and `LERC`/`ZFP` collapse residuals near zero `(verify)` |
+| **13-Band & 224-Band Spectral Cubes** (`spectral_sentinel2_13band_uint16`, `spectral_hyperspectral_224band_float32`) | Strong inter-band spectral correlation | 3D/spectral decorrelation (`CCSDS 123.0`, `KLT`, `SPERR`) strongly beats 2D band-by-band `(verify)` |
+| **Uniform & Gaussian White Noise** (`noise_uniform_uint8`, `noise_gaussian_float32`) | Minimal redundancy ($H \approx \text{bit width}$) | Lossless ratios $\le 1.0\times$ (incompressibility bound); only lossy quantization shrinks `(verify)` |
+
+*(Phase 3 empirical values for `bench_results.parquet` are marked `(verify)` until the full benchmark harness executes; Chapter 25 reports the complete measured matrix.)*
+
+## Media, Hardware & Access {#sec-ch01-media-hardware}
+
+Why does removing redundancy matter beyond saving disk gigabytes? Because across modern computing systems, **moving bytes costs far more time and energy than arithmetic computation**:
+
+* **Deep-Space & RF Links:** A Mars orbiter transmitting over X-band or Ka-band radio links at tens of kilobits to megabits per second during short visibility passes treats every redundant bit as lost science return. Removing spatial and spectral redundancy onboard literally multiplies mission science output.
+* **Cloud Object Storage (S3, GCS, Azure Blob):** Reading a `10 GiB` uncompressed satellite mosaic over HTTP incurs egress fees and network transfer latency, yet compressing the *entire* file as one monolithic `ZSTD` stream destroys random access! Systems must balance redundancy removal against chunked/tiled indexing (`COG`, `Zarr v3`) so a client reading a $512 \times 512$ crop does not decompress the whole planet (Part VII).
+* **CPU Caches & DRAM Bandwidth:** Modern CPUs execute dozens of SIMD arithmetic instructions in the time required to fetch one cache line from DRAM. Fast lightweight decompression (`LZ4`, `Blosc2`, `QOI`, `ZFP`) can actually run *faster* end-to-end than reading uncompressed arrays from memory or NVMe SSDs—a phenomenon called **memory-bandwidth amplification** (Part VIII).
+* **LTO Magnetic Tape Pitfall:** Modern LTO-8/LTO-9 tape drives include built-in hardware LZ compressors. Writing already-compressed archives gains nothing from the drive's hardware compressor (falling back to native tape capacity and streaming at the host's native rate), whereas feeding raw $2.5:1$-compressible data from a moderate host forces the drive's compressor to demand only $R_{\text{host}} / c$ at the write head—making **shoe-shining** (stop/rewind backhitching below the drive's minimum streaming floor) *more* likely unless transfers are staged!
+
+## Failure, Security & Lineage {#sec-ch01-failure-security}
+
+Compression sits directly at the boundary between untrusted external files and application memory, making redundancy removal a recurring source of operational disasters and security vulnerabilities:
+
+1. **Error Propagation Amplification:** Uncompressed arrays isolate bit flips—one corrupted byte corrupts exactly one pixel. By contrast, removing redundancy removes built-in error checking! In a tightly packed entropy-coded stream (Huffman, Arithmetic, `LZ77`, `ZSTD`), a **single flipped bit** can desynchronize the decoder's state or dictionary pointers and turn the rest of the image into garbage unless explicit restart/resynchronization markers (`RST`, `SOP`/`EPH`, independent tiles/chunks) are present (Chapter 35).
+2. **Decompression Bombs (`Zipbombs`):** High-redundancy inputs allow tiny compressed payloads—from classic nested `42.zip` archives to modern `46 KB` non-recursive zip bombs expanding to `4.5 PB` [@fifield2019] or kilobytes of `PNG` `IDAT` zeros expanding to gigabytes of pixel buffers—to trigger instant Out-Of-Memory (OOM) crashes in naive viewers (Chapter 36).
+3. **Lossy Hallucination & Scientific Corruption:** Applying photographic lossy codecs (`JPEG`, `WebP`, or neural generative decoders) to scientific or medical data mistakes *visual smoothness* for *physical accuracy*—inventing fake edges, breaking watershed drainage channels, or erasing subtle diagnostic lesions while keeping perceptual scores deceptively high (Chapters 12, 39, 43).
+
+## Try It Yourself {#sec-ch01-try-it}
+
+The companion script [`code/ch01/demo_redundancy.py`](../../code/ch01/demo_redundancy.py) constructs four deterministic $64 \times 64$ diagnostic arrays—a binary checkerboard, a smooth ramp, a 3-band spectrally correlated cube, and uniform `uint8` noise—and measures lossless `zlib` compression alongside a horizontal spatial difference preconditioner:
+
+```bash
+.venv/bin/python code/ch01/demo_redundancy.py
+.venv/bin/pytest -v code/ch01/test_ch01.py
+```
+
+Inspect how `smooth_ramp` drops modestly from `275 B` to `241 B` (`-12%`, because the non-integer slope `255/126` alternates horizontal differences between `2` and `3`), while `uniform_noise` never compresses below its raw $4096\text{ B}$ size—verifying the Pigeonhole Incompressibility Theorem empirically in under a second.
+
+## Key Takeaways {#sec-ch01-takeaways}
+
+* **Compression removes representation waste, not information:** Every lossless gain traces to predictable structure (spatial, spectral, temporal, or statistical redundancy).
+* **Lossless compression cannot beat randomness:** By the Pigeonhole Principle (@eq-ch01-incompressibility), fewer than $2^{-c}$ of all $n$-bit inputs can be compressed by strictly more than $c$ bits by any injective lossless algorithm.
+* **Model mismatch can expand structured data:** Applying 1D RLE to a 2D checkerboard doubles its size; pairing the right predictor (`Left+Top-TopLeft`) with simple coding achieves orders-of-magnitude gains on idealized regular patterns.
+* **Lossless vs. lossy is a noise-floor boundary:** Sensor noise and irrelevant bits cap lossless compression; only lossy/error-bounded quantization crosses that ceiling, at the cost of measurable distortion.
+* **Every compressor splits into Modeling + Coding:** Separating prediction/decorrelation from bit assignment explains why swapping a GeoTIFF predictor or interleaving scheme transforms compression ratios without changing the entropy backend.
+* **Higher compression raises operational stakes:** Tightly packed streams amplify bit-flip damage, create decompression-bomb memory risks, and trade off against random-access latency unless wrapped in tiled or chunked containers.
+
+## Exercises {#sec-ch01-exercises}
+
+### Novice (Conceptual)
+
+1. **Redundancy Classification:** For each dataset below, identify which of the four redundancy types (spatial, spectral, temporal, statistical) dominate, and explain why: (a) a 1-bit architectural CAD blueprint that is $98\%$ white background; (b) a 224-band airborne hyperspectral cube over an agricultural field; (c) a 60-frame geostationary weather satellite loop over a calm ocean; (d) a table of cryptographic AES-256 keys.
+2. **Why `zlib` Twice Fails:** Explain in plain language using the Pigeonhole Principle why running `gzip` or `zstd` a second time on an already compressed `.zst` archive will almost always produce a slightly *larger* file rather than shrinking it further.
+3. **Checkerboard vs. Stripes:** You have a $16 \times 16$ `uint8` grid consisting of alternating vertical black (`0`) and white (`255`) columns. Will row-wise horizontal RLE compress or expand this image? What happens if you apply column-wise vertical RLE instead?
+
+### Intermediate (Coding & Empirical)
+
+4. **Predictor Exploration:** Modify `code/ch01/demo_redundancy.py` to test three 2D predictors on `smooth_ramp` and a synthetic 2D Gaussian hill $z(x, y) = 200 \exp(-(x^2 + y^2)/300)$: (a) horizontal difference `x[r, c] - x[r, c-1]`, (b) vertical difference `x[r, c] - x[r-1, c]`, and (c) 2D planar predictor `x[r, c] - (x[r, c-1] + x[r-1, c] - x[r-1, c-1])`. Compare `zlib` compressed sizes and explain why (c) beats (a) and (b).
+5. **Noise Floor Crossover:** Generate a smooth $256 \times 256$ `uint8` gradient and add uniform random noise of amplitude $\pm k$ for $k \in \{0, 1, 2, 4, 8, 16, 32, 64\}$. Plot `zlib` compressed bits per pixel (`bpp`) against $\log_2(2k + 1)$. How closely does the empirical `bpp` track the added noise entropy?
+
+### Expert (Research & Mathematics)
+
+6. **Prefix-Free Incompressibility Bound:** Derive the exact upper bound on the fraction of $n$-bit strings $x \in \{0, 1\}^n$ whose prefix-free Kolmogorov complexity satisfies $K(x) \le n - c$, using Kraft's inequality ($\sum_p 2^{-|p|} \le 1$) rather than raw length counting. Compare this bound against @eq-ch01-incompressibility.
+7. **2D vs. 1D Redundancy Gap:** Prove that for a stationary 2D separable first-order Gauss-Markov random field with horizontal correlation $\rho_h$ and vertical correlation $\rho_v$ (covariance $\rho_h^{|\Delta x|}\rho_v^{|\Delta y|}$), the conditional variance of predicting from `Left`, `Top`, and `TopLeft` neighbors is $(1 - \rho_h^2)(1 - \rho_v^2)\sigma^2$ (compare against predicting from `Left` and `Top` alone, which yields $(1 - 2\rho^2/(1+\rho^2))\sigma^2 = 0.05125\sigma^2$ vs. $0.0095\sigma^2$ at $\rho = 0.95$), and calculate how many bits per sample a 1D row-only predictor wastes when $\rho_h = \rho_v = 0.95$.
+
+## References {#sec-ch01-references}
+
+::: {#refs}
+:::

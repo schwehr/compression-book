@@ -1,0 +1,250 @@
+---
+title: "Chapter 23: Sparse, Masked, Curvilinear, and Non-Euclidean Grids"
+subtitle: "Part V — Multidimensional Matrices, Scientific Arrays, and Tensor Compression"
+---
+
+**In this chapter.** You will learn why real-world scientific datasets routinely break the textbook assumption of a clean, dense, rectangular Cartesian grid—and how to compress them without corrupting boundaries or wasting storage on empty space. Moving from coastal oceanography intuition and a runnable **HYCOM** coastline-inpainting experiment through sparse tree architectures and spherical Discrete Global Grid Systems (DGGS) (`[*]`), we examine **masked geophysical grids** (`HYCOM` land masks, sentinel explosions, chunk skipping, harmonic inpainting), **sparse matrix and voxel structures** (`CSR`/`CSC`/`COO`, bitmaps, `OpenVDB`/`NanoVDB`), **curvilinear satellite swaths and rotated-pole grids**, and **non-Euclidean spherical/hexagonal tessellations** (`HEALPix`, `H3`, `S2`, icosahedral meshes). Serving Track C (Scientific Computing & Multidimensional Arrays), Track B (Geospatial & Remote Sensing), and Track E (Full Reference), this chapter completes Part V before Part VI turns to empirical corpus design and cross-domain benchmarking.
+
+## 23.1 Core Intuition: When Real Grids Are Full of Holes, Coastlines, or Spheres {#sec-ch23-intuition}
+
+Almost every compression transform we studied in Parts II, IV, and V—2D DCT blocks, CDF 5/3 and 9/7 wavelets, $4\times 4\times 4$ ZFP blocks, 3D Lorenzo predictors, and Tucker HOSVD—assumes two comfortable properties:
+
+1. **Every grid cell holds a valid numeric measurement**, and
+2. **Adjacent array indices `[i, j]` and `[i, j+1]` represent neighbors separated by a nearly uniform physical distance on a flat box**.
+
+In production Earth-system science, astronomy, and 3D engineering, **both assumptions fail constantly**:
+
+* **Coastal and Masked Grids (`HYCOM`)**: Roughly `29%` of Earth's surface is land, and below `4,000 m` depth large portions of the global ocean domain are occupied by seafloor topography. An ocean general circulation model such as the **Hybrid Coordinate Ocean Model (HYCOM)** [@bleck2002hycom; @hycomportal] stores global 4D fields `(time, depth, lat, lon)` inside rectangular arrays where land and bathymetric seafloor cells are filled with IEEE-754 `NaN` or sentinel values (`-9999`, `1e20`, `1.26765e30`). Those irregular fractal coastlines slice directly through compression blocks and chunks, introducing artificial cliffs of height $10{,}000$ or $10^{30}$ right next to smooth $18.0\text{ °C}$ water!
+* **Ultra-Sparse Volumetric Fields**: A terrestrial LiDAR scan of a forest canopy, a cosmological dark-matter simulation, or a 3D CFD smoke plume may occupy less than `1%` of its bounding box (`99%` empty air). Storing dense `float32` zeros or running dense 3D wavelets across empty space wastes memory, bandwidth, and compute.
+* **Curvilinear Swaths & Spherical Grids**: Polar-orbiting satellite Level-1B swaths curve across meridians; global weather and cosmic-microwave-background (CMB) models abandon latitude-longitude rectangles altogether (because grid columns converge to singular pinpoints at the North and South Poles!) in favor of **icosahedral, equal-area (`HEALPix`), hexagonal (`H3`), or cube-sphere (`S2`)** meshes. Flattening a sphere naively into a 1D or 2D buffer tears topological neighbors apart, destroying spatial prediction!
+
+::: {.callout-note title="Intuition Check"}
+**Three Rules for Irregular Grids.** When your data violates the clean dense-rectangle assumption, match the strategy to the irregularity:
+1. **Masked Dense Grids** (e.g., `HYCOM` land/ocean): Keep a compact 1-bit validity mask (stored *once* per static bathymetry, not repeated per variable/timestep!) and **harmonically inpaint** masked cells smoothly before running predictors or wavelets—making coastlines invisible to the compressor while leaving every valid ocean cell untouched.
+2. **Ultra-Sparse Grids** ($\lesssim 3\%$ active uncompressed break-even, or $\approx 1\%$ with compressed bitmaps): Abandon dense arrays for sparse coordinate/tree layouts (`CSR`/`CSC`, `TileDB` sparse fragments, `OpenVDB`/`NanoVDB`).
+3. **Non-Euclidean Meshes** (`HEALPix`, `H3`, `S2`, icosahedral): Order elements along **space-filling or hierarchical neighbor-preserving curves** (nested Morton/Hilbert indices) before applying 1D predictors or wavelets.
+:::
+
+---
+
+## 23.2 Worked Example: Harmonic Land-Mask Inpainting on HYCOM Boundaries {#sec-ch23-worked}
+
+Let us test directly what happens when an error-bounded scientific compressor (`SZ3`, Chapter 22 [@ch23_liang2023sz3]) meets an irregular coastline mask. In `code/ch23/hycom_mask_inpaint_demo.py`, we build a `64 × 64` `float32` ocean sea-surface temperature (SST) field (`16,384` bytes raw) spanning smooth gradients over `14.3 °C–21.7 °C` (`18.0 °C ± 3.7 °C`), split along a meandering sinusoidal coastline where `~42.6%` of cells are land. Compare two encodings at strict ocean tolerance $\epsilon = 10^{-3}\text{ °C}$:
+
+1. **Naive Sentinel (`-9999.0` on land)**: Leave `-9999.0` directly in the `float32` array and run `SZ3 (abs=1e-3)` [@ch23_liang2023sz3].
+2. **Harmonic Laplace Inpainting + Static Bitmask**: Keep the exact `1`-bit land/ocean mask separately (just $64 \times 64 / 8 = 512$ bytes uncompressed, or $< 100$ bytes compressed—and shared across *all* ocean variables and timesteps!), fill land cells iteratively via discrete Laplace smoothing $u_{i,j}^{\text{land}} \leftarrow \frac{1}{4}(u_{i-1,j} + u_{i+1,j} + u_{i,j-1} + u_{i,j+1})$ while clamping valid ocean cells bit-identical, and then run `SZ3 (abs=1e-3)`.
+
+Running `code/ch23/hycom_mask_inpaint_demo.py` yields the exact measured comparison in @tbl-ch23-demo:
+
+| Pipeline (`SZ3`, `abs=1e-3`) | Compressed Data Size (`B`) | Compression Ratio | Ocean Max Error $L_\infty$ | Failure Mode Avoided |
+| :--- | :---: | :---: | :---: | :--- |
+| **Naive Sentinel (`-9999.0` on land)** | `1,672 B` | `9.80×` | `0.000999` | Heavy coastline predictor outlier bypass; catastrophic if `NaN` or `1e20` used in `ZFP`/`SPERR` |
+| **Harmonic Land-Mask Inpainting** | **`1,151 B`** | **`14.23×`** | **`0.000996`** | **Zero coastline discontinuity**; works safely even with `ZFP`, `SPERR`, `MGARD`, and `JPEG 2000` |
+
+: Measured `SZ3` (`abs=1e-3`) compression on a `64×64` `float32` HYCOM-like coastal ocean slice (`16,384` B raw) from `code/ch23/hycom_mask_inpaint_demo.py`. {#tbl-ch23-demo}
+
+Notice *why* @tbl-ch23-demo works so cleanly:
+* First, valid ocean pixels are **never altered before compression**—only the masked land pixels (which downstream oceanographers discard anyway via the land mask!) are filled with a $C^0$-continuous harmonic extension across the coastline.
+* Second, even on a tiny `64 × 64` slice where `-9999.0` is flat constant land (`SZ3` still handles flat constants reasonably well via outlier bypass), removing the $10{,}017\text{ °C}$ coastline cliff eliminates predictor failures along the boundary and shrinks the compressed payload by **`31.2%`** (`1,672 B` $\to$ `1,151 B`). On block-transform compressors (`ZFP` [@lindstrom2014zfp], `SPERR`, `MGARD`, or `CDF 9/7` wavelets) or with `NaN`/`1e20` sentinels, naive encoding doesn't merely lose `31%`—it **explodes completely** across every coastline block!
+
+Why does iterative Laplace smoothing work cleanly without modifying valid data? Because in discrete steady-state heat conduction, every interior land pixel converges to the weighted average of surrounding coastal ocean temperatures! By the discrete maximum principle, harmonic inpainting never overshoots above $\max(u_{\text{ocean}})$ or below $\min(u_{\text{ocean}})$, keeps the gradient smooth ($C^0$ continuous across the shoreline), and turns an arbitrary fractal coastline into a gentle, low-frequency surface that `ZFP`'s $4\times 4$ lifted transform [@lindstrom2014zfp], `SZ3`'s cubic spline interpolator [@ch23_liang2023sz3], and 3D wavelets compress seamlessly. Even `20`–`50` Gauss-Seidel or Jacobi passes on boundary chunks suffice in practice because a compressor's spatial stencil only sees a handful of pixels past the coastline!
+
+::: {.callout-warning title="Trap Alert"}
+**Why Replacing `NaN` with `0.0` Still Fails.** A common quick hack is `np.nan_to_num(arr, nan=0.0)` before calling `ZFP` or `SPERR`. When ocean temperatures range from `14 °C` to `26 °C` (or salinity ranges from `33` to `37 PSU`), replacing land `NaN`s with `0.0` still creates a brutal `14..37`-unit step cliff along every coastline! That sharp edge injects high-frequency Gibbs ringing into adjacent valid ocean pixels and forces `SZ3`/`SPERR` to spend outlier bits along every coastline. Filling masked cells with the local boundary harmonic average (or nearest coastal value) eliminates the step discontinuity completely.
+:::
+
+---
+
+## 23.3 Masked Geophysical Grids and Sentinel Engineering {#sec-ch23-masked-geophysical}
+
+Let us generalize the HYCOM lesson across Earth-system and geospatial archives:
+
+### 23.3.1 Three Masked-Grid Strategies
+
+1. **All-Masked Chunk / Tile Skipping**: In deep-ocean layers of a 4D `(T, Z, Y, X)` HYCOM simulation (`Z = 4000 m`), a substantial fraction of horizontal `(Y, X)` tiles lie wholly beneath continents or mid-ocean ridges. Container formats that skip empty/all-fill chunks—`Zarr v3` `sharding_indexed` (`0xFFFFFFFFFFFFFFFF` sentinel, Chapter 20), `HDF5` unallocated B-tree chunks, or `COG` `TileOffsets[i] == 0`—store **zero payload bytes** for wholly masked blocks.
+2. **Internal Per-Band Validity Bitmasks (`LERC`, `GRIB2` Section 6)**: Esri's `LERC` format [@esrilerc] (Chapter 17) writes a compact run-length-compressed 1-bit validity mask (`WriteMask`) once per band/image so invalid (`NoData` / `NaN`) pixels never participate in each block's `min`/`max` quantization range calculation—preserving full precision on valid pixels next to coastlines without modifying numeric values. Similarly, `WMO GRIB2` Section 6 encodes a 1-bit bitmap so Section 7 packs only valid sea/land points (eliminating sentinel distortion completely, though turning 2D grids into 1D packed vectors).
+3. **Mask-Aware Preconditioning (Harmonic / PDE Inpainting)**: When using general 2D/3D transforms (`ZFP`, `SPERR`, `MGARD`, `SZ3` spline) that lack native per-pixel validity masks, combine:
+   * One **shared static 1-bit mask** compressed with `CCITT4`, `JBIG2` (lossless), or `Zstd` (`< 0.05 bpp`), plus
+   * Smooth inpainting (`Laplace` relaxation or iterative nearest-neighbor diffusion) over masked cells inside boundary chunks before running the lossy transform.
+
+### 23.3.2 Sentinel Hazards in Mixed Pipelines
+
+Watch carefully for two common sentinel traps when passing masked arrays through standard compression stacks:
+
+* **Non-Canonical `NaN` vs. Sentinel Collision**: A `float32` array may mix `NaN` land masks with valid ocean data, or encode missing observations as `-9999.0`, `1.26765e30` ($2^{100}$, the `HYCOM` data-void value), or `9.96921e36` (`NetCDF` default `NC_FILL_FLOAT`). If a `1.26765e30` or `9.97e36` sentinel survives into `ZFP`'s block exponent alignment ($e_{\max} \approx 100$ or $122$!), all normal `float32` values around `15.0` ($e \approx 3$) lose $97$–$119$ bits of precision—literally **quantizing every valid ocean pixel in that $4\times 4\times 4$ block to zero**!
+* **Lossy Compression Moving Valid Pixels onto the Sentinel Value**: If valid terrain elevations span `[-10, +4000]` and `NoData` is `-11`, aggressive lossy quantization overshoot can accidentally push a coastal `-10` pixel to `-11`, falsely turning valid pixels into `NoData` (or vice versa, as highlighted in `example_grid` Row 13 `nodata_coastline`). Always separate validity masks from numeric payloads or reserve a sentinel far outside $\text{range} \pm \epsilon$ when using explicit bitmasks is impossible.
+
+### 23.3.3 Quantifying Static Mask Overhead on 4D Ocean Models
+
+How much storage does an explicit static 3D mask actually cost on a production global ocean archive? Consider a `365`-day daily reanalysis of shape `(365, 40, 2048, 4096)` storing 5 prognostic variables (`u`, `v`, `temp`, `salinity`, `ssh`—with `ssh` 2D and the rest 3D). Total uncompressed data across 365 days is:
+
+$$
+365 \times (4 \times 40 + 1) \times 2048 \times 4096 \times 4\text{ bytes} \approx 1.97 \times 10^{12}\text{ bytes} \approx 1.97\text{ TB}.
+$$
+
+Because continents and seafloor bathymetry remain static over the 1-year simulation, storing the entire 3D `(40, 2048, 4096)` `1`-bit land/bathymetry validity mask **once** requires only $40 \times 2048 \times 4096 / 8 = 41.94\text{ MB}$ uncompressed—and less than **`~2–4 MB`** once compressed with `Zstd` (`0.0002%` of the archive!). Meanwhile, omitting wholly-land deep-ocean chunks inside `Zarr v3` `sharding_indexed` (`0xFFFFFFFFFFFFFFFF` index sentinels) eliminates payload bytes and HTTP reads across continental interiors and deep bathymetry, while harmonic inpainting inside coastal boundary chunks eliminates sentinel cliffs across all five variables!
+
+---
+
+## 23.4 Sparse Matrices and Hierarchical Sparse Voxel Trees (`OpenVDB` / `NanoVDB`) {#sec-ch23-theory}
+
+When valid/non-zero elements drop below roughly `3%` of the tensor volume (or `~1%` when bitmaps are compressed), dense array storage—even with `Zstd` or `Bitshuffle`—loses to **coordinate-explicit sparse formats** that store only active elements plus their locations.
+
+### 23.4.1 Classical Sparse Matrix Formats (`COO`, `CSR`, `CSC`, `Bitmask`)
+
+For 2D or $N$D matrices with $k$ non-zeros (`nnz`) out of $M \times N$ entries:
+
+| Sparse Format | Stored Arrays | Memory Cost ($32$-bit indices, `float32` vals) | Random Row / Slice Access | Compression Strategy |
+| :--- | :--- | :--- | :--- | :--- |
+| **`COO`** (Coordinate) | `row[k]`, `col[k]`, `val[k]` | $12 k$ bytes | Slow ($O(k)$ scan unless sorted) | Sort by `(row, col)` or Morton code $\to$ `delta` + `Pcodec`/`Zstd` on indices |
+| **`CSR` / `CSC`** (Compressed Sparse Row/Col) | `indptr[M+1]`, `indices[k]`, `val[k]` | $4(M+1) + 8k$ bytes | **$O(1)$ row slice** (`CSR`) | Delta-encode sorted `indices` per row + `Pcodec`/`Bitpacking`; `val` via `Pcodec`/`ZFP` |
+| **Dense + 1-Bit Bitmap** | `bitmap[M*N/8]`, `packed_vals[k]` | $MN/8 + 4k$ bytes | Popcount prefix-sum | Compress `bitmap` with `RLE`/`Roaring`/`Zstd`; `packed_vals` with `Pcodec` |
+
+When sparsity is moderate (`10%–40%` active, such as `GRIB2` ocean masks), the **1-bit bitmap + packed active values** representation costs $1/p = 2.5\text{--}10$ bits per active element, beating `CSR`'s `32-bit` column index per active element by **`3.2×–12.8×`** on index overhead! Conversely, when sparsity is extreme (`< 1%` active), `1` bit per zero cell across a billion-cell grid still wastes megabytes, so **`CSR` / `COO` / `VDB`** wins cleanly.
+
+Let us compute the exact **uncompressed break-even density** $p^*$ between a `1`-bit bitmap + packed `float32` values versus `CSR` with `uint32` column indices (`M` rows, `N` columns, `k = p M N` active entries):
+* Bitmap + packed values: $S_{\text{bit}} = \frac{MN}{8} + 4 k = MN\left(\frac{1}{8} + 4p\right)$ bytes.
+* `CSR` (`indptr` + `indices` + `val`): $S_{\text{CSR}} = 4(M+1) + 8k \approx MN\left(\frac{4}{N} + 8p\right)$ bytes.
+Equating $S_{\text{bit}} = S_{\text{CSR}}$ (for large $N \gg 32$) gives:
+$$
+\frac{1}{8} + 4p^* = 8p^* \implies p^* = \frac{1}{32} = \mathbf{3.125\%}.
+$$ {#eq-ch23-sparse-breakeven}
+That simple identity explains why ocean/land masks (`~60%` active) belong in **bitmaps or skipped chunks**, whereas `0.1%`-dense LiDAR point-voxel fields or finite-element stiffness matrices belong in **sparse indices or `OpenVDB` trees**! Even if you compress the `1`-bit bitmap with `Zstd` or `Roaring` bitmaps, bitmaps remain compact down to roughly $0.5\%$–$1\%$ density before `CSR`/`VDB` wins decisively.
+
+Moreover, do not leave raw `CSR` `indices[]` and `indptr[]` arrays uncompressed! Because `CSR` column indices inside each row are strictly sorted (`c_0 < c_1 < ... < c_{m-1}`) and `indptr` is monotonically non-decreasing, computing within-row column deltas $\Delta c_j = c_j - c_{j-1}$ turns 32-bit integers (`0..1,000,000`) into tiny positive gaps (`1..16` on banded PDE stencils or clustered LiDAR tiles). Encoding sorted gaps with **Frame-of-Reference bit-packing** or **`Pcodec` (`Consecutive` delta)** shrinks `CSR` index storage by $5\times\text{--}10\times$ while leaving row offsets directly decodable row-by-row.
+
+### 23.4.2 `OpenVDB` and `NanoVDB`: `5-4-3` Sparse Hierarchical Voxel Trees
+
+In 3D rendering, fluid simulation, robotics occupancy mapping, and airborne LiDAR voxelization, grids easily reach effective resolutions of $4096^3$ to $65536^3$ while remaining $>99\%$ empty. Storing a dense $4096^3$ `float32` cube would require **$274.9\text{ GB}$**, yet **OpenVDB** [@museth2013openvdb] represents the active surface/volume in tens of megabytes using a fixed 4-level **$B^+$ tree (`5-4-3` configuration)**:
+
+1. **Root Node**: Hash table mapping coarse $(x, y, z)$ coordinates to `InternalNode2` pointers (unbounded spatial domain!).
+2. **InternalNode2 (`32 × 32 × 32` child slots, $2^5$ per axis)**: Holds a `32,768`-bit (`4 KiB`) active-tile/child bitmask so wholly constant or empty $(16 \cdot 8)^3 = 128^3$ child subvolumes terminate immediately as single constant/empty tiles.
+3. **InternalNode1 (`16 × 16 × 16` child slots, $2^4$ per axis)**: Holds a `4,096`-bit (`512 B`) child/value bitmask pointing to leaf nodes.
+4. **LeafNode (`8 × 8 × 8 = 512` voxels, $2^3$ per axis)**: Stores a `64`-byte (`512`-bit) active-voxel bitmask plus `512` scalar/vector values (optionally quantized to `fp16`, `uint8`, or `Zstd`/`Blosc`-compressed on disk).
+
+Because tree depth is **strictly fixed at 4 levels**, random voxel lookup runs in deterministic $O(1)$ time without balancing overhead. **NanoVDB** [@museth2021nanovdb] goes one step further for hardware acceleration: it compiles the entire pointer-linked OpenVDB tree into a **single flat, pointer-free byte buffer** using relative offsets, allowing CUDA, Vulkan, and Metal GPU shaders to ray-march and sample sparse compressed 3D volumes directly in VRAM.
+
+::: {.callout-tip title="Bits on the Wire"}
+**Decoding a `5-4-3` OpenVDB Voxel Coordinate.** Given an integer 3D voxel coordinate $(x, y, z)$:
+* Bottom `3` bits (`coord & 7`) index the `8³` **LeafNode** (`512` voxels);
+* Next `4` bits (`(coord >> 3) & 15`) index the `16³` **InternalNode1**;
+* Next `5` bits (`(coord >> 7) & 31`) index the `32³` **InternalNode2** (each `InternalNode2` spans $8 \times 16 \times 32 = 4{,}096$ voxels per axis, i.e., $4{,}096^3$ voxels per single root entry, using $3 + 4 + 5 = 12$ coordinate bits per axis).
+Because `5-4-3` aligns to bit shifts of `3`, `4`, and `5`, tree traversal uses zero integer division—just bitmasks and shifts!
+:::
+
+---
+
+## 23.5 Curvilinear Swaths and Non-Euclidean / Discrete Global Grids [*] {#sec-ch23-non-euclidean}
+
+### 23.5.1 Curvilinear Satellite Swaths and Rotated-Pole Atmospheric Grids
+
+Level-1B satellite instruments (VIIRS, MODIS, Sentinel-3 SLSTR, SWOT) do not observe Earth on a neat geographic latitude-longitude grid; they scan along an inclined orbital ground track, generating a **2D curvilinear swath** `(scanline, pixel)` accompanied by two auxiliary `float32`/`float64` coordinate arrays `latitude(scanline, pixel)` and `longitude(scanline, pixel)`.
+
+Three key compression behaviors govern curvilinear and rotated-pole grids:
+* **Data variables compress cleanly in native swath order—with bow-tie awareness**: Along-scan and across-scan neighbors in `(scanline, pixel)` space *are* physically adjacent on Earth, so predictors (`Lorenzo`, `LOCO-I`, `Pcodec`) and transforms (`SZ3`, `ZFP`, `SPERR`) work well in raw swath coordinates. However, broad-swath instruments experience **bow-tie overlap** near swath edges (`MODIS`), and **VIIRS** performs onboard **bow-tie deletion** writing periodic bands of dedicated SDR fill values (`65535` or `NaN`) every 16 or 32 scanlines. Leaving those cyclic deletion bands inside lossy transforms triggers periodic ringing artifacts across valid swath edges, so apply the same mask-aware inpainting strategy from @sec-ch23-worked before lossy compression!
+* **Auxiliary `lat`/`lon` arrays must stay high-precision**: Compressing `lat`/`lon` aggressively with lossy codecs shifts pixel geolocation non-uniformly! Because satellite scan geometry varies smoothly along each scanline, second-order finite differences $\Delta^2 \lambda_{i,j} = \lambda_{i,j+1} - 2\lambda_{i,j} + \lambda_{i,j-1}$ almost vanish everywhere along smooth trajectories. Passing `lat` and `lon` through lossless `Pcodec` (`Consecutive` order 2 or `Conv1` delta) or `Bitshuffle+Zstd` shrinks `float64` coordinates by $10\times\text{--}30\times$ *losslessly* without introducing subpixel registration drift, or stores sparse tie-point grids plus exact rational/polynomial geolocation models.
+* **Rotated-Pole Atmospheric Meshes**: Regional climate models (such as `COSMO-CLM` and rotated-pole `CORDEX` ensembles) place a rotated North Pole far outside the modeling domain so horizontal grid spacing stays nearly uniform across mid-latitudes. Although geographic `lat`/`lon` coordinates curve gently, the internal computational stencil `(y, x)` remains topologically Cartesian—so 2D/3D compressors (`ZFP`, `SZ3`, `MGARD`) apply natively to `(time, lev, y, x)` variables without reprojection!
+
+### 23.5.2 Discrete Global Grid Systems (`HEALPix`, `H3`, `S2`) and Icosahedral Meshes
+
+Latitude-longitude (`equirectangular`) grids waste huge storage near the poles (`cos(lat)` oversampling—at $89^\circ$ latitude, longitudinal grid spacing shrinks by $57\times$ relative to the equator!) and distort area and neighbor topology. Global astrophysics, climate, and spatial-indexing systems increasingly store data directly on **Discrete Global Grid Systems (DGGS)** or geodesic meshes:
+
+| Grid System | Base Polyhedron / Topology | Equal Area? | Addressing / Indexing Curve | Compression Strategy |
+| :--- | :--- | :---: | :--- | :--- |
+| **`HEALPix`** [@gorski2005healpix] | 12 equal-area curvilinear diamond base pixels ($N_{\text{pix}} = 12 N_{\text{side}}^2$) | **Yes** (exact) | **NESTED** (hierarchical **Morton/Z-order** quadtree!) or **RING** (iso-latitude) | **NESTED ordering** clusters 2D neighbors in 1D! Compress with `Pcodec`, `Zstd+Bitshuffle`, or Haar/wavelet lifting on the $12$ quadtree faces (`GRIB2` supports `HEALPix` natively!) |
+| **Uber `H3`** [@uberh3] | Icosahedron with aperture-7 hexagonal hierarchy (`res 0..15`, plus 12 pentagons) | Approx. (varies ~1.8×) | 64-bit hierarchical base-cell + 7-ary digit index | Group by parent resolution cell (`res - 3` or `res - 4`) into chunks; delta-code sparse `H3` cell IDs + `Pcodec` values |
+| **Google `S2`** [@googles2] | Cube projected onto sphere ($6$ faces) | Approx. (quadratic tangent warp) | 64-bit **Hilbert space-filling curve** cell ID | **Hilbert curve ordering** preserves 2D locality in 1D streams; ideal for delta+`Pcodec` or hierarchical quadtree lifting |
+| **Icosahedral Climate Meshes (`ICON`, `MPAS`)** | Dual triangular/Voronoi geodesic cells | Quasi-uniform | Space-filling curve (`Hilbert`/SFC) or BFS graph order | Reorder mesh vertices along Hilbert SFC before `Pcodec`/`SZ3`/`ZFP`, or use graph/spectral wavelets |
+
+Notice the unifying mathematical principle across `HEALPix`, `S2`, and `ICON`: **spatial locality in 1D serialization determines predictor and transform efficiency**. In `HEALPix` **RING** mode, consecutive indices jump all the way around a circle of latitude, separating north-south neighbors by $4 N_{\text{side}}$ elements; switching to `HEALPix` **NESTED** mode (hierarchical 2D Z-order curve across each of the 12 diamond faces, with $N_{\text{side}} = 2^k$ and $N_{\text{pix}} = 12 \cdot 4^k$ cells of angular size $\theta_{\text{pix}} = \sqrt{4\pi / N_{\text{pix}}}$) makes every $2^m \times 2^m$ tile contiguous in memory!
+
+Let us trace `HEALPix` `NESTED` bit-interleaving on a single base face of size $N_{\text{side}} = 4$ ($4\times 4 = 16$ pixels, coordinates $x, y \in \{0, 1, 2, 3\}$ in 2-bit binary $(x_1 x_0)_2$ and $(y_1 y_0)_2$). The nested pixel offset within the face simply interleaves the bits of $y$ and $x$:
+
+$$
+p_{\text{nested}}(x, y) = (y_1 x_1 y_0 x_0)_2.
+$$
+
+Thus adjacent $2 \times 2$ pixels `(0,0)`, `(1,0)`, `(0,1)`, `(1,1)` occupy sequential indices `0, 1, 2, 3` (`0000..0011`), and the next $2 \times 2$ block `(2,0)..(3,1)` occupies `4..7` (`0100..0111`). Better yet, each of the 12 `HEALPix` base faces is topologically a standard $N_{\text{side}} \times N_{\text{side}}$ 2D square array—meaning you can unpack a global `HEALPix` map into a `(12, N_side, N_side)` tensor and run standard 2D `SZ3`, `ZFP`, or `JPEG XL` directly on the 12 faces without inventing any custom spherical wavelet! Similarly, `S2`'s 6 cube faces map cleanly onto `(6, N, N)` tensors or 1D Hilbert-ordered streams [@googles2], while `H3` hexagonal hierarchies require grouping by parent hexagon or graph-neighbor predictors because hexagons lack a $2\times 2$ square subdivision [@uberh3].
+
+Finally, consider unstructured **icosahedral and finite-element meshes** (`ICON`, `MPAS`, adaptive triangular/Voronoi grids), where cell indices lack an analytical $2\times 2$ quadtree formula. Two simple rules unlock high compression on unstructured meshes:
+1. **Re-index Mesh Cells Along a Space-Filling Curve**: Partitioning and sorting mesh vertices/cells along a **Hilbert curve** or **breadth-first traversal** guarantees that most consecutively stored elements share physical edges on the sphere or manifold—boosting 1D `Pcodec` (`Consecutive`/`Conv1`) or `ZFP` ratios dramatically over arbitrary solver numbering.
+2. **Compress Connectivity Tables Like `CSR` Indices**: Unstructured grids store explicit neighbor lists (`cells_on_edge`, `vertices_on_cell`). After spatial reordering, neighbor vertex IDs cluster tightly near each cell's own ID, so storing relative signed offsets (`neighbor_id - cell_id`) followed by `Zstd` or `Pcodec` shrinks static topology tables by $4\times\text{--}8\times$.
+
+::: {.callout-note title="Historical Note"}
+**HEALPix Inside WMO GRIB2 and Climate Archives.** Originally invented by Górski et al. [@gorski2005healpix] for cosmic microwave background satellites (`WMAP`, `Planck`), `HEALPix` was later adopted by modern kilometer-scale global climate models (such as ECMWF's `IFS`/`Destination Earth` and `ICON` outputs) inside `WMO GRIB2` (`Grid Definition Template 3.150`) and `Zarr` stores precisely because `HEALPix` combines exact equal-area cells, fast spherical harmonics (`RING`), and nested multi-resolution zoom hierarchies (`NESTED`) without polar singularities.
+:::
+
+---
+
+## Benchmark Spotlight {#sec-ch23-benchmark}
+
+*Phase 3 benchmark runs (`bench/results/bench_results.parquet` and `distortion_results.parquet`) will evaluate real 4D `HYCOM` ocean reanalysis `(T, Z, Y, X)` fields (`u, v, temp, salinity, SSH` with land `NaN` masks) across lossless (`Pcodec`, `Blosc2`, `Zstd`) and lossy (`LERC`, `ZFP`, `SZ3`, `MGARD`, `SPERR`) pipelines—measuring both ratio/speed and downstream physical conservation (kinetic energy, horizontal divergence $\nabla \cdot \mathbf{u}$, and vorticity error) with and without coastline harmonic inpainting (verify).*
+
+In our executed `code/ch23/hycom_mask_inpaint_demo.py` illustration (@tbl-ch23-demo) on a `64 × 64` coastal ocean SST slice (`16,384 B` raw, `42.6%` masked land), replacing a `-9999.0` land sentinel with boundary harmonic inpainting (plus a separate static land mask) improved `SZ3` (`abs=1e-3`) payload compression ratio from **`9.80×` (`1,672 B`) to `14.23×` (`1,151 B`)** (`13.34×` even when counting the `77 B` Zstd-compressed mask once on a single slice) while maintaining strict ocean error $\le 0.000996 < 10^{-3}$ and eliminating boundary step cliffs.
+
+---
+
+## Media, Hardware & Access {#sec-ch23-media-hardware}
+
+1. **GPU Sparse Traversal (`NanoVDB`)**: Conventional pointer-based trees (`OpenVDB` on CPU) stall GPU warps via divergent DRAM pointer chasing. Linearizing sparse trees into `NanoVDB`'s contiguous offset buffer enables lock-free GPU sampling and ray casting inside `CUDA`/`WGSL` compute kernels (Chapter 33).
+2. **Cloud Object Skipping**: On S3/GCS/Azure, storing all-masked `HYCOM` deep-ocean chunks as empty `0xFFFFFFFFFFFFFFFF` entries inside `Zarr v3` `sharding_indexed` (Chapter 20) eliminates unnecessary HTTP `GET`s and decompression calls when queries sweep across continental landmasses.
+3. **DGGS Tile Addressing**: Because `HEALPix` `NESTED` and `S2` cell IDs encode quadtree zoom levels directly in bit prefixes, cloud servers can map spatial bounding-box queries onto contiguous byte ranges in a single 1D `Zarr` or `Parquet` column without 2D $XY$ chunk overhead.
+
+---
+
+## Failure, Security & Lineage {#sec-ch23-failure-security}
+
+1. **Mask-Data Desynchronization**: Separating a static land/validity mask from an inpainted numeric array creates a catastrophic failure risk if the mask file is lost, rotated, or mismatched to a different grid resolution! Always bind the mask inside the same container (`Zarr` group or `CF-NetCDF` mask variable using `ancillary_variables` with `flag_values`/`flag_meanings` and `grid_mapping`) and verify shape + SHA-256 parity on read. Furthermore, insert an explicit `assert np.all(np.isfinite(inpainted_chunk))` pre-flight check before invoking `ZFP`, `SZ3`, `MGARD`, or `SPERR`: a single stray `NaN` left behind by an edge case in a custom mask pipeline can corrupt an entire chunk's exponent alignment or prediction feedback silently.
+2. **Boundary Mask Corruption Under Lossy Mask Encoding**: *Never* apply lossy compression to a binary validity mask! Flipping even `0.1%` of mask bits along a coastline exposes inpainted land filler values as fake ocean measurements—or erases valid coastal stations. Compress masks strictly losslessly (`1`-bit packed + `Zstd`, `CCITT4`, or `PNG`).
+3. **Untrusted Sparse Index Bombs**: In `CSR`/`COO` or `OpenVDB` parsers, an attacker-crafted file can declare `nnz = 10` in a sparse matrix of claimed dimensions `10^9 × 10^9` and trick a naive `todense()` call into allocating exabytes of RAM! Always enforce memory budgets before densifying sparse structures (Chapter 36).
+4. **Tie-Point Geolocation Drift**: On curvilinear satellite swaths (`VIIRS`, `Sentinel-3`), storing sparse geolocation tie points rather than full-resolution `lat`/`lon` arrays saves substantial space, but linear interpolation across steep viewing angles near swath edges introduces tens of meters of geolocation error unless cubic or rational-polynomial tie-point interpolation is used—a subtle lineage trap whenever downstream orthorectification mixes sparse tie points with high-resolution imagery.
+
+::: {.callout-important title="Security & Resilience"}
+**Never Densify Untrusted Sparse Arrays Without Allocation Caps.** Sparse containers (`OpenVDB`, `TileDB` sparse fragments, `CSR` matrices) routinely represent logical bounding boxes covering terabytes or petabytes of virtual coordinate space. Any viewer or pipeline converting sparse chunks to dense NumPy arrays (`arr.todense()`) must check `math.prod(shape) * itemsize <= max_bytes_budget` before allocating.
+:::
+
+---
+
+## Try It Yourself {#sec-ch23-try-it}
+
+Run the Chapter 23 companion module to reproduce the coastline harmonic inpainting vs. `-9999.0` sentinel experiment and verify that valid ocean pixels remain bit-identical prior to `SZ3` encoding:
+
+```bash
+.venv/bin/python code/ch23/hycom_mask_inpaint_demo.py
+.venv/bin/pytest -v code/ch23/test_ch23.py
+```
+
+Experiment by swapping `imagecodecs.sz3_encode` in `code/ch23/hycom_mask_inpaint_demo.py` for `zfpy.compress_numpy(..., tolerance=1e-3)` or `imagecodecs.sperr_encode(..., mode="pwe", level=1e-3)` and observing how much more severely `-9999.0` hurts block-transform and wavelet codecs compared to `SZ3`!
+
+---
+
+## Key Takeaways {#sec-ch23-takeaways}
+
+1. **Masks and Sentinels Break Naive Lossy Codecs**: Leaving `NaN`, `1e20`, or `-9999` inside `ZFP`, `SPERR`, or `MGARD` blocks ruins valid neighbor precision or wastes bits on coastline cliffs.
+2. **Inpaint Masked Cells, Compress Masks Losslessly**: Store a single shared static 1-bit mask losslessly (`Zstd`/`CCITT4`), harmonically inpaint masked cells while keeping valid cells bit-exact, and never lossy-compress the mask itself.
+3. **Switch to Sparse Representations Below ~3% Density**: Use `1`-bit bitmaps + packed values down to the `3.125%` break-even density (`~1%` with compressed bitmaps), and `CSR`/`COO` or `OpenVDB`/`NanoVDB` (`5-4-3` trees) when active voxels drop below `1%–3%`.
+4. **Preserve Neighbor Locality on Curvilinear and Spherical Meshes**: Compress satellite swaths in native `(scanline, pixel)` space with lossless high-order delta (`Pcodec`) on `lat`/`lon` coordinates, and order spherical `HEALPix`/`S2` cells along `NESTED` Morton or Hilbert curves rather than `RING` scanlines.
+5. **Skip Empty Chunks in Cloud Containers**: Exploit `Zarr v3` `0xFFFFFFFFFFFFFFFF` shard sentinels and `HDF5` unallocated chunks to pay zero bytes for wholly land/empty regions.
+
+---
+
+## Exercises {#sec-ch23-exercises}
+
+### Novice (Conceptual)
+1. Why does replacing land `NaN`s with `0.0` still degrade compression of a `15 °C–25 °C` ocean temperature grid, whereas harmonic Laplace inpainting eliminates the coastline jump?
+2. Explain why `HEALPix` `NESTED` ordering compresses much better under 1D block/delta compressors than `HEALPix` `RING` ordering.
+
+### Intermediate (Coding & Empirical)
+3. Extend `code/ch23/hycom_mask_inpaint_demo.py` to test `zfpy` (`tolerance=1e-3`) and `sperr` (`pwe=1e-3`) alongside `sz3` when land is encoded as `-9999.0`, `0.0`, and harmonic inpainting. Quantify the compressed size penalty of `-9999.0` vs. inpainting for all three codecs.
+4. Implement a compact `5-4-3` coordinate-to-bit-index decoder in Python for `OpenVDB` coordinates $(x, y, z) \in [0, 4096)^3$ and verify it maps adjacent voxels `(100, 200, 300)` and `(100, 200, 301)` into the same `8³` leaf node.
+
+### Expert (Research & Mathematics)
+5. Consider a 2D coastal ocean field $u$ satisfying discrete harmonic extension $\nabla^2 u = 0$ inside the masked land domain $\Omega_{\text{land}}$ with Dirichlet boundary condition $u|_{\partial \Omega_{\text{ocean}}}$ equal to adjacent ocean pixels. Prove by the discrete maximum principle that harmonic inpainting never creates any overshoot beyond $[\min(u_{\text{ocean}}), \max(u_{\text{ocean}})]$, guaranteeing $C^0$ continuity across the mask boundary without distorting dynamic range.
+6. Design a `Zarr v3` storage layout for a global 4D `(365, 40, 2048, 4096)` `float32` ocean model (`~490 GB` raw per 4D variable, or `~1.97 TB` across 5 variables) that stores the 3D static `(40, 2048, 4096)` land/bathymetry bitmask once, skips wholly-land deep-ocean chunks via `sharding_indexed`, and preserves horizontal divergence $\nabla \cdot \mathbf{u}$ within $\tau = 10^{-5}\text{ s}^{-1}$. Specify outer shard shape, inner chunk shape, inpainting rule, and codec selection.
+
+---
+
+## References {#sec-ch23-references}
+
+::: {#refs}
+:::

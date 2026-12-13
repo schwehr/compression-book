@@ -1,0 +1,247 @@
+---
+title: "Chapter 14: The LibTIFF and GDAL Ecosystem — Lossless & General-Purpose Codecs"
+subtitle: "Part IV — Major Raster Image Compression Algorithms in Use"
+---
+
+**In this chapter.** Open almost any satellite scene, airborne lidar elevation model, nautical chart, or scientific raster archive in production today, and there is an overwhelming chance it arrives wrapped in `TIFF`, `BigTIFF`, `GeoTIFF`, or `Cloud Optimized GeoTIFF (COG)`, read and written via `libtiff` and `GDAL`. Yet practitioners routinely lose `2×–5×` in storage efficiency or `5×` in decode speed simply by picking `LZW` out of habit, omitting `PREDICTOR=2` on `int16` grids, forgetting `PREDICTOR=3` on `float32` rasters, or overlooking `libdeflate`, `ZSTD`, `PIXARLOG`, `SGILOG`, `libaec`, and `JPEG-LS`. This chapter maps the entire `libtiff` and `GDAL` compression ecosystem from the Image File Directory (IFD) tag table down to exact byte-plane predictors, compares `zlib` against `libdeflate`, `ZSTD`, and `LZMA`, dissects log-domain HDR codecs (`PIXARLOG` and `SGILOG`/`LogLuv`), and bridges `libaec` (`CCSDS 121.0` / `SZIP`), `JPEG-LS` (`LOCO-I`), and `FITS` tiled codecs. Relevant to **Track A (Zero-to-Practitioner)**, **Track B (Geospatial & Remote Sensing)**, and **Track E (Full Reference)**.
+
+## 14.1 Core Intuition: Inside a TIFF IFD and GDAL Creation Options {#sec-ch14-intuition}
+
+Beginners often ask: *"Is GeoTIFF a compression format?"* **No!** `TIFF` (and `GeoTIFF`, `BigTIFF`, and `COG`) is a **self-describing container**—an envelope holding metadata tags inside an **Image File Directory (IFD)** alongside pointers (`StripOffsets` / `TileOffsets`) to independent rectangular chunks of pixel bytes. Inside those chunks, you can plug in more than twenty completely different compression algorithms—from uncompressed raw bytes (`NONE`) to `LZW`, `DEFLATE`, `ZSTD`, `LZMA`, `LERC`, `JPEG`, `WebP`, `JPEG XL`, `PIXARLOG`, or `SGILOG`.
+
+Why does separating the *container* (`TIFF`/`BigTIFF`) from the *codec* (`Tag 259`) and the *preconditioner* (`Tag 317 Predictor`) matter so deeply?
+
+1. **Independent Strip/Tile Random Access:** Every strip or tile in a `TIFF` compresses independently using the algorithm declared in `TIFFTAG_COMPRESSION (259)`. Reading a $512 \times 512$ crop out of a `10 GiB` tiled GeoTIFF decodes *only* the overlapping tiles—provided you chose `TILED=YES` rather than `1`-row strips. By contrast, reading that same `512 × 512` window from an un-tiled striped `100,000 × 100,000` GeoTIFF with `RowsPerStrip=1` forces `512` separate strip fetches, or worse, reading a file created as `1` single giant strip forces decompressing all `10 GiB` just to inspect one neighborhood! Choosing `TILED=YES` with `BLOCKXSIZE=512, BLOCKYSIZE=512` (or `256×256` for low-latency desktop browsing) is the single highest-leverage layout setting in geospatial storage.
+2. **Breaking the 4 GiB Classic TIFF Wall (`BigTIFF`):** Classic TIFF 6.0 [@ch14_tiff6] begins with an 8-byte header (`"II"` or `"MM"` byte-order mark, version `42`, and a 4-byte `uint32` offset to the first IFD), and every 12-byte IFD directory entry (`uint16 tag`, `uint16 type`, `uint32 count`, `uint32 value/offset`) stores file byte offsets in 32 bits—capping any Classic TIFF file at exactly $2^{32} = 4\text{ GiB}$. **BigTIFF** [@ch14_libtiff_bigtiff] expands the header to 16 bytes (version `43`, pointer byte-width `8`, reserved `0`, and `uint64` first-IFD offset) and expands every IFD entry to 20 bytes (`uint16 tag`, `uint16 type`, `uint64 count`, `uint64 value/offset`), adding 64-bit types `TIFF_LONG8 (16)`, `TIFF_SLONG8 (17)`, and `TIFF_IFD8 (18)` to lift the file ceiling to $16\text{ EiB}$. In `GDAL` [@ch14_gdal_gtiff], `BIGTIFF=IF_NEEDED` (the default) only switches automatically to BigTIFF when the *uncompressed* estimate exceeds `4 GiB` **and no compression is used**—so with `COMPRESS=ZSTD` or `DEFLATE`, `IF_NEEDED` still creates a Classic TIFF (`version=42`), which fails mid-write if the compressed stream ends up exceeding `4 GiB`! Setting `BIGTIFF=IF_SAFER` or `YES` whenever raw size exceeds `4 GiB` prevents cryptic write failures.
+3. **Predictors Transform Entropy Before Entropy Coding:** `DEFLATE`, `ZSTD`, `LZW`, and `LZMA` were originally designed for 1D text and executable binaries—not 2D arrays of `16`-bit integers or `32`-bit IEEE-754 floats! Without `PREDICTOR=2` (integer horizontal difference) or `PREDICTOR=3` (floating-point byte-plane transpose + difference), a `float32` DEM looks like high-entropy gibberish to `ZSTD`.
+
+### Binary Layout of Classic `TIFF` vs. `BigTIFF` Headers and IFDs
+
+Understanding why `TIFF` handles cloud byte-range reads and multi-gigabyte rasters so cleanly starts with its exact binary header layout [@ch14_tiff6; @ch14_libtiff_bigtiff]:
+* **Classic `TIFF` 8-Byte File Header:** Bytes `0..1` declare byte order (`0x49 0x49` `"II"` little-endian Intel, or `0x4D 0x4D` `"MM"` big-endian Motorola); bytes `2..3` hold magic integer `42`; bytes `4..7` hold the `uint32` file byte offset to the first IFD. Each IFD begins with a `uint16` entry count $K$, followed by $K$ fixed **12-byte tags** (`uint16 tag`, `uint16 field_type`, `uint32 count`, `uint32 value_or_offset`—where values $\le 4\text{ B}$ sit inline without an extra seek!), and ends with a `uint32` offset to the next IFD (or `0`).
+* **`BigTIFF` 16-Byte File Header:** Bytes `0..1` declare `"II"` or `"MM"`; bytes `2..3` hold version `43`; bytes `4..5` hold offset byte-size `8`; bytes `6..7` are reserved `0`; bytes `8..15` hold a `uint64` offset to the first IFD. Each IFD begins with a `uint64` entry count $K$ and stores **20-byte tags** (`uint16 tag`, `uint16 field_type`, `uint64 count`, `uint64 value_or_offset`—inlining values up to `8 B`!).
+
+Because `TileOffsets` and `TileByteCounts` sit directly inside these IFD tag payloads, any reader—whether a C desktop viewer or a Python `/vsicurl/` cloud range reader—parses a single IFD once and then knows the exact byte `[offset, offset + count)` of every tile in the entire image without scanning intervening pixels.
+
+### Anatomy of a `TIFF` Strip/Tile Index and `SPARSE_OK`
+
+Every `TIFF` image divides its raster into either horizontal **strips** (`RowsPerStrip` rows each; TIFF 6.0 sets the spec default to $2^{32}-1$, meaning one whole-image strip, while writers like GDAL target roughly `8 KiB`-worth of rows by default) or rectangular **tiles** (`TileWidth × TileLength`, typically `256×256` or `512×512`). Two parallel arrays stored inside the IFD—`StripOffsets`/`StripByteCounts` (or `TileOffsets`/`TileByteCounts`)—map every block directly to its compressed byte slice in the file. Notice two huge operational consequences:
+* **Zero Cross-Tile State:** Every tile resets its `LZW` dictionary, `DEFLATE` Huffman tree, `ZSTD` FSE tables, and `PREDICTOR=2/3` horizontal state cleanly at tile boundaries. That gives O(1) random access and thread-level parallelism, though making tiles *too small* (e.g., `64×64` `uint8` = `4 KiB`) bloats per-tile header overhead and starves `ZSTD`/`DEFLATE` sliding windows.
+* **Empty Block Omission (`SPARSE_OK=YES`):** In `GDAL`, setting `-co SPARSE_OK=YES` skips writing all-zero or all-NoData tiles onto disk completely—setting `TileOffsets[k] = 0` and `TileByteCounts[k] = 0` so sparse coastal or lidar tiles consume zero bytes outside valid footprints! However, always check reader compatibility, as minimalist custom TIFF parsers sometimes assume non-zero tile offsets.
+
+::: {.callout-note title="Intuition Check"}
+Think of `TIFF` as a shipping warehouse of uniform cardboard boxes (tiles), `Tag 259 (Compression)` as the vacuum-sealer inside each box (`LZW`, `DEFLATE`, `ZSTD`, `LERC`), and `Tag 317 (Predictor)` as neatly stacking and folding items *before* vacuum-sealing so zero air pockets remain. Changing the predictor never alters a single reconstructed bit—it just hands the compressor far simpler numbers to pack.
+:::
+
+## 14.2 Worked Example: Dissecting `PREDICTOR=3` on Four `float32` DEM Elevations {#sec-ch14-worked}
+
+Why does `PREDICTOR=3` (`PREDICTOR_FLOATINGPOINT` in `libtiff` `tif_predict.c` [@ch14_libtiff_repo]) shrink smooth `float32` elevation models and scientific grids dramatically more than `PREDICTOR=1` (none) or `PREDICTOR=2` (which only applies raw integer horizontal differencing across the unshuffled 32-bit patterns)? Let us trace four adjacent `float32` elevations byte-for-byte, verified by [`code/ch14/tiff_predictor_demo.py`](../../code/ch14/tiff_predictor_demo.py):
+
+Suppose one row segment holds four neighboring `float32` heights (meters):
+$$x = [1222.29,\; 1222.31,\; 1222.35,\; 1222.38].$$
+
+1. **Step 1 — Big-Endian IEEE-754 Byte Layout:** `TIFF` `PREDICTOR=3` orders each `float32`'s four bytes from Most Significant Byte (`B0`, sign + upper 7 exponent bits) down to Least Significant Byte (`B3`, lowest 8 mantissa bits):
+   * `1222.29` $\to$ `44 98 c9 48`
+   * `1222.31` $\to$ `44 98 c9 ec`
+   * `1222.35` $\to$ `44 98 cb 33`
+   * `1222.38` $\to$ `44 98 cc 29`
+   Notice the raw byte stream `[0x44, 0x98, 0xc9, 0x48, 0x44, 0x98, ...]` repeats `44 98` every 4 bytes, broken up by noisy mantissa bytes (`48`, `ec`, `33`, `29`).
+2. **Step 2 — Byte-Plane Transposition (Shuffle):** Group all `B0` bytes together, then all `B1`, `B2`, and `B3` bytes across the row:
+   * **Plane 0 (Sign + Exp MSB):** `[0x44, 0x44, 0x44, 0x44]` (`[68, 68, 68, 68]`)
+   * **Plane 1 (Exp LSB + Top Mantissa):** `[0x98, 0x98, 0x98, 0x98]` (`[152, 152, 152, 152]`)
+   * **Plane 2 (Mid Mantissa):** `[0xc9, 0xc9, 0xcb, 0xcc]` (`[201, 201, 203, 204]`)
+   * **Plane 3 (Low Mantissa):** `[0x48, 0xec, 0x33, 0x29]` (`[72, 236, 51, 41]`)
+3. **Step 3 — Horizontal Modulo-256 Byte Differencing:** Take consecutive differences $(p[i] - p[i-1]) \bmod 256$ across the entire flattened `4 × 4 = 16`-byte array:
+   $$[68,\; 0,\; 0,\; 0,\; 84,\; 0,\; 0,\; 0,\; 49,\; 0,\; 2,\; 1,\; 124,\; 164,\; 71,\; 246].$$
+
+Look at what just happened: **7 of the 16 bytes collapsed to exact `0`**, and Plane 2 collapsed to tiny integers `[0, 2, 1]`! On a realistic `128×128` smooth `float32` terrain grid (`65,536 B` raw) in [`code/ch14/tiff_predictor_demo.py`](../../code/ch14/tiff_predictor_demo.py), switching from `DEFLATE + PREDICTOR=1` (`49,788 B`) to `DEFLATE + PREDICTOR=3` (`30,421 B`) saves **`38.9%` of file size** with **zero bit loss** (`L_inf = 0.0`). Even better, because `PREDICTOR=3` operates as a fast linear-time pass over each tile buffer (`O(N)` with zero branching), modern vectorized `libtiff` routines execute byte-plane transposition in microseconds, allowing `ZSTD + PREDICTOR=3` (`32,435 B` on this compact synthetic patch, and routinely winning on `512×512` real DEM tiles) to encode and decode several times faster than unpredicted `DEFLATE`.
+
+::: {.callout-tip title="Bits on the Wire"}
+Inspecting any GeoTIFF's actual TIFF tags takes one command:
+```bash
+tiffdump terrain.tif    # prints raw Tag 259 (Compression), Tag 317 (Predictor), Strip/TileOffsets
+gdalinfo terrain.tif    # prints IMAGE_STRUCTURE metadata (COMPRESSION=ZSTD, INTERLEAVE=PIXEL, ...)
+```
+Always check `tiffdump` when a downstream pipeline runs slowly: a file claiming `.tif` might be using uncompressed `NONE (1)` or legacy `COMPRESSION_DEFLATE (32946)` instead of `ADOBE_DEFLATE (8)` or `ZSTD (50000)`.
+:::
+
+## 14.3 `libtiff` Tags and General-Purpose Lossless Codecs (`LZW`, `DEFLATE`/`libdeflate`, `ZSTD`, `LZMA`) {#sec-ch14-libtiff-general}
+
+Verified directly against `libtiff` header `tiff.h` [@ch14_libtiff_docs; @ch14_libtiff_repo] and `GDAL` `GTiff`/`COG` drivers [@ch14_gdal_gtiff; @ch14_gdal_cog], @tbl-ch14-tiff-tags lists the principal `TIFFTAG_COMPRESSION (259)` values alongside `GDAL` creation options:
+
+| `libtiff` Constant | Tag ID | GDAL `COMPRESS=` | Core Algorithm & Registry Notes |
+| :--- | :---: | :--- | :--- |
+| `COMPRESSION_NONE` | `1` | `NONE` | Uncompressed raw samples |
+| `COMPRESSION_CCITTRLE` | `2` | `CCITTRLE` | 1-bit CCITT Modified Huffman RLE (byte-aligned) |
+| `COMPRESSION_CCITTFAX3` | `3` | `CCITTFAX3` | 1-bit CCITT T.4 Group 3 (`MH` / `MR`) |
+| `COMPRESSION_CCITTFAX4` | `4` | `CCITTFAX4` | 1-bit CCITT T.6 Group 4 (`MMR`) |
+| `COMPRESSION_LZW` | `5` | `LZW` | Lempel-Ziv-Welch (variable-width `9..12` bit dictionary) |
+| `COMPRESSION_OJPEG` | `6` | — | Legacy TIFF 6.0 JPEG (deprecated; read-only) |
+| `COMPRESSION_JPEG` | `7` | `JPEG` | Revised JPEG DCT (TIFF Tech Note #2; `TIFFTAG_JPEGTABLES=347`) |
+| `COMPRESSION_ADOBE_DEFLATE` | `8` | `DEFLATE` | Canonical Adobe-registered `RFC 1951` DEFLATE (`zlib`/`libdeflate`) |
+| `COMPRESSION_DEFLATE` | `32946` | — | Legacy pre-registration DEFLATE tag (deprecated in favor of `8`) |
+| `COMPRESSION_PACKBITS` | `32773` | `PACKBITS` | Macintosh byte-wise RLE |
+| `COMPRESSION_PIXARLOG` | `32909` | — | Pixar 11-bit companded log + zlib (`tif_pixarlog.c`) |
+| `COMPRESSION_JBIG` | `34661` | — | ISO/IEC 11544 bi-level JBIG |
+| `COMPRESSION_SGILOG` / `SGILOG24` | `34676`/`34677` | — | SGI 32-bit / 24-bit LogLuv HDR + RLE (`tif_luv.c`) |
+| `COMPRESSION_JP2000` | `34712` | — | Leadtools JPEG 2000 |
+| `COMPRESSION_LERC` | `34887` | `LERC*` | Esri LERC (plus `TIFFTAG_LERC_PARAMETERS=50674`, `65565..65567`) |
+| `COMPRESSION_LZMA` | `34925` | `LZMA` | LZMA2 (`liblzma`; `LZMA_PRESET=0..9`, default `6`) |
+| `COMPRESSION_ZSTD` | `50000` | `ZSTD` | Zstandard (`RFC 8878`, private tag; `ZSTD_LEVEL=1..22`, default `9`) |
+| `COMPRESSION_WEBP` | `50001` | `WEBP` | Google WebP (private tag; `WEBP_LOSSLESS`, `WEBP_LEVEL`) |
+| `COMPRESSION_JXL` / `JXL_DNG_1_7` | `50002`/`52546` | `JXL` | JPEG XL (`50002` private `libtiff`; `52546` Adobe DNG 1.7 spec) |
+
+: Principal `libtiff` `TIFFTAG_COMPRESSION (259)` registry entries and GDAL `GTiff` options. {#tbl-ch14-tiff-tags}
+
+### Comparing `LZW`, `DEFLATE` (`zlib` vs. `libdeflate`), `ZSTD`, and `LZMA`
+
+* **`LZW` (`Tag 5`):** Historically the GDAL `COG` default for maximum backwards compatibility across ancient GIS viewers. `LZW` starts with a `9`-bit code width (`256` byte literals + `256` Clear + `257` EOI) and grows up to `12` bits (`4,096` dictionary strings), resetting whenever full. That tiny `4,096`-entry dictionary cap prevents `LZW` from capturing long `256×256` or `512×512` tile patterns compared to `DEFLATE` (`32 KiB` window) or `ZSTD` (`128 KiB+` window).
+* **`DEFLATE` (`Tag 8`) with `zlib` vs. `libdeflate`:** Standard `zlib` wraps `RFC 1951` [@ch14_rfc1951] (`32 KiB` LZ77 sliding window + static/dynamic Huffman block coding) in a `2`-byte zlib header and `4`-byte `Adler-32` trailer, exposing `ZLEVEL=1..9` (default `6`). When `libtiff` is compiled against Eric Biggers' **`libdeflate`** [@ch14_libdeflate_repo], `GDAL` unlocks **`ZLEVEL=1..12`** (`10..12` perform near-optimal dynamic-programming LZ77 parsing) AND accelerates both compression and decompression by **`2×–4×`** using whole-buffer Huffman bit-packing, unrolled 64-bit word bitstreams, and wide SIMD loops—remaining **100% bitstream-compatible** with every legacy `zlib` reader on Earth! Note that in `libtiff`, `COMPRESSION_ADOBE_DEFLATE (8)` is the canonical tag; `COMPRESSION_DEFLATE (32946)` is a legacy pre-registration tag noted in `tiff.h` before Adobe officially assigned `8`.
+* **`ZSTD` (`Tag 50000`):** Standardized in `RFC 8878` [@ch14_rfc8878] and implemented in `meta/zstd` [@ch14_zstd_repo], Zstandard pairs large LZ77 windows with fast **Finite State Entropy (`tANS`)** for match offsets, match lengths, and literal lengths and Huffman for literal bytes, plus optional 32-bit `XXH64` frame checksums. At `ZSTD_LEVEL=1..3` or default `9`, `ZSTD` typically beats `DEFLATE` in ratio while decoding **`3×–5×` faster** thanks to branchless table-driven `tANS` state transitions and repeat-offset registers (`rep1, rep2, rep3` per RFC 8878) that naturally track row strides! Levels `16..22` enable optimal parsing (`ZSTD_btopt` at `16–17`, `ZSTD_btultra` at `18`, and `ZSTD_btultra2` at `19–22`) at a steep encode CPU penalty, rarely justified for hot cloud tiers (Chapter 41). Note that `Tag 50000` sits outside Adobe's 1992 registry, so pre-2018 legacy readers (`libtiff < 4.0.10`) cannot open `ZSTD` GeoTIFFs.
+* **`LZMA` (`Tag 34925`):** `LZMA2` (`tukaani.org/xz` [@ch14_xz_repo]) replaces Huffman with bit-level adaptive range coding and megabyte-scale match-finder trees (`LZMA_PRESET=0..9`, default `6`). It achieves the highest pure dictionary ratio on smooth or repetitive tiles, at **`5×–20×` slower encoding and tens of megabytes of per-thread dictionary RAM**—best reserved for cold archival storage where bytes outweigh CPU.
+
+::: {.callout-note title="Historical Note"}
+When Adobe published TIFF 6.0 in 1992 [@ch14_tiff6], `LZW` (`Tag 5`) was the flagship general-purpose lossless compressor. After Unisys enforced `LZW` patent royalties in 1994, Adobe issued the *Photoshop TIFF Technical Notes* (2002) introducing `ADOBE_DEFLATE` (`Tag 8`) and *Photoshop TIFF Technical Note 3* (2005) introducing `PREDICTOR=3` (`317`) for floating-point imagery. Over two decades later, `libtiff 4.0.10` added `ZSTD (50000)` and `WEBP (50001)`, `libtiff 4.3.0` added `LERC (34887)`, and GDAL's internal `libtiff` / Adobe DNG 1.7 added `JXL` (`50002`/`52546`)—transforming TIFF from a 1990s desktop publishing wrapper into the backbone of petabyte-scale cloud geospatial archives (`Appendix A`). Note also the `LZW` quirk: standard TIFF `LZW` increments dictionary bit-width one entry early (`EarlyChange=1`), whereas legacy non-standard writers did not. Meanwhile, `ZSTD_LEVEL=1..22` spans nine algorithmic strategies (`fast` `1–2`, `dfast` `3–4`, `greedy` `5`, `lazy` `6–7`, `lazy2` `8–12`, `btlazy2` `13–15`, `btopt` `16–17`, `btultra` `18`, and `btultra2` `19–22`) using Finite State Entropy (`tANS`) and repeat-offset registers (`rep1..rep3`).
+:::
+
+### `GDAL` `GTiff` vs. `COG` Creation Option Parity
+
+When migrating scripts from `GTiff` to `COG` (`gdal_translate -of COG`), pay careful attention to subtle option renames between the two drivers [@ch14_gdal_gtiff; @ch14_gdal_cog]:
+
+| Concept | `GTiff` Creation Option | `COG` Creation Option | Important Behavioral Difference |
+| :--- | :--- | :--- | :--- |
+| **Main / Overview Codec** | `COMPRESS=` (plus `COMPRESS_OVERVIEW` config) | `COMPRESS=` & `OVERVIEW_COMPRESS=` | `COG` defaults to `LZW` unless specified |
+| **Compression Level** | `ZLEVEL=`, `ZSTD_LEVEL=`, `LZMA_PRESET=` | Unified `LEVEL=` | `COG` maps `LEVEL` to the active codec |
+| **Predictor** | `PREDICTOR=1\|2\|3` (default `1`) | `PREDICTOR=YES\|NO\|STANDARD\|FLOATING_POINT` | `COG` `PREDICTOR=YES` auto-picks `2` (int) or `3` (float)! |
+| **Tile Dimensions** | `TILED=YES`, `BLOCKXSIZE=256`, `BLOCKYSIZE=256` | `BLOCKSIZE=512` (square, min `128`) | `COG` always tiles at `512×512` by default |
+| **Error Bound** | `MAX_Z_ERROR=` / `MAX_Z_ERROR_OVERVIEW=` | `MAX_Z_ERROR=` / `MAX_Z_ERROR_OVERVIEW=` | Enables lossy `LERC*` (`0` = lossless) |
+
+: Key `GDAL GTiff` vs. `COG` compression option mappings (`gdalinfo --format`). {#tbl-ch14-gtiff-cog}
+
+## 14.4 Log/HDR TIFF Codecs (`PIXARLOG`, `SGILOG`), Predictors, and `DISCARD_LSB` [*] {#sec-ch14-hdr-predictors}
+
+Long before `OpenEXR` or `JPEG XL`, film visual effects and physically based lighting pioneers added specialized HDR and logarithmic TIFF codecs directly into `libtiff`:
+
+* **`PIXARLOG` (`COMPRESSION_PIXARLOG = 32909`, `tif_pixarlog.c`):** Contributed by Dan McCoy at Pixar (1996), `PIXARLOG` converts `8`-bit, `16`-bit, or `32`-bit linear floating-point samples into a **companded 11-bit logarithmic representation** (`0..2047` via precomputed lookup tables mapping `1.0` to code `2048` in `PIXARLOGDATAFMT_12BITPICIO`, preserving ~`0.5%` relative step accuracy over wide film dynamic ranges via `TIFFTAG_PIXARLOGDATAFMT = 65549`: `8BIT=0`, `8BITABGR=1`, `11BITLOG=2`, `12BITPICIO=3`, `16BIT=4`, `FLOAT=5`), applies horizontal differencing over 16-bit words, and compresses with `zlib` (`TIFFTAG_PIXARLOGQUALITY = 65558`). Notice that `PIXARLOG` is **lossy** for `float32` and `16`-bit linear inputs—never treat `PIXARLOG` as a lossless archival TIFF codec for scientific `float32` measurements!
+* **`SGILOG` (`34676`) and `SGILOG24` (`34677`, `tif_luv.c`):** Invented by Greg Ward Larson (1998) [@ch14_larson1998logluv] at SGI for HDR images (such as output from his LBNL `Radiance` renderer), **LogLuv** converts CIE `XYZ` HDR pixels into logarithmic luminance $L_{16} = \lfloor 256 (\log_2 Y + 64) \rfloor$ (`16` bits: `1` sign bit + `15` log bits spanning `38` orders of magnitude from $10^{-19}$ to $10^{+19}$ at `0.3%` step precision—finer than the human `1%` Weber luminance JND!) plus CIE `(u', v')` perceptual chromaticity (`8+8` bits in `32`-bit `SGILOG`, or `10+14`-bit packed `24`-bit `SGILOG24` using a joint color lookup). `SGILOG` adds byte-plane RLE per channel (emitting `2`-byte length runs so flat synthetic renders shrink dramatically), whereas `SGILOG24` packs samples tightly into 3 bytes per pixel (`SGILOGENCODE_RANDITHER=1` adds optional random dithering before log quantization to eliminate faint banding in smooth sky gradients). Because `SGILOG` stores `XYZ` rather than bounded `sRGB`, it represents the entire visible human color gamut without gamut clipping.
+
+### `PREDICTOR=2/3`, `NBITS`, and `DISCARD_LSB`
+
+In GDAL `GTiff` and `COG` [@ch14_gdal_gtiff; @ch14_gdal_cog]:
+
+* **`PREDICTOR=2` (`PREDICTOR_HORIZONTAL`):** Horizontal sample differencing modulo $2^b$ across `8/16/32/64`-bit integers. For `INTERLEAVE=PIXEL` multi-band RGB (`R0, G0, B0, R1, G1, B1, ...`), differencing runs **with stride `samples_per_pixel`** (`R1 - R0`, `G1 - G0`, `B1 - B0`) so red never gets subtracted from green! Because arithmetic wraps modulo $2^b$, signed `int16` wraparound across `0 -> -1` or `32767 -> -32768` recovers bit-exactly on decode using the exact inverse cumulative sum modulo $2^b$.
+* **`PREDICTOR=3` (`PREDICTOR_FLOATINGPOINT`):** Transposes `16/24/32/64`-bit IEEE-754 floats into big-endian byte planes and runs horizontal byte differencing (Section 14.2). Notice that unlike integer `PREDICTOR=2`, `PREDICTOR=3` treats each byte lane independently with **no carries** between adjacent bytes—so crossing `0.99999994` (`3F 7F FF FF`) to `1.0000000` (`3F 80 00 00`) changes `B0` by `0`, `B1` by `+1`, `B2` by `+1`, and `B3` by `+1` modulo 256!
+* **`NBITS`:** Packs sub-byte integers (`1..7` bits), sub-16-bit sensor counts (`9..15` bits, e.g., `12`-bit Landsat/WorldView), `17..31`-bit integers, or truncates `float32` down to IEEE-754 `16`-bit half-float (`NBITS=16`!). Always verify whether downstream tools respect `TIFFTAG_SAMPLEFORMAT` + `NBITS` (`16`-bit half-float TIFFs are non-standard in many legacy viewers).
+* **`DISCARD_LSB`:** Zeroes the $k$ least-significant bits (`k` uniform or per-band comma-separated list) of integer or `float32`/`float64` mantissas *in place* before lossless `DEFLATE`/`ZSTD` + `PREDICTOR=2/3`. Zeroing $k$ noisy LSBs introduces deterministic bounded error without inventing a proprietary lossy codec—though note that unlike `LERC`, `DISCARD_LSB` guarantees a fixed **mantissa-bit** (relative) floor rather than an arbitrary user-chosen physical `MAX_Z_ERROR` in meters or kelvins. Furthermore, in `GDAL` `3.13.2`, `DISCARD_LSB` **rounds to nearest** before zeroing those $k$ bits rather than truncating toward zero, bounding bit-pattern error symmetrically within $|\Delta| \le 2^{k-1}$ ULPs (e.g., `[-127, +128]` for `k = 8` on `float32` and `[-7, +8]` for `k = 4` on `uint16`).
+
+::: {.callout-warning title="Trap Alert"}
+**Why `PREDICTOR=2` Is Suboptimal on `float32` Terrain and Harmful on Categorical Maps:** `libtiff`/`GDAL` *does* accept `PREDICTOR=2` on `float32` (performing lossless 32-bit integer horizontal differencing across the bit patterns), yet `PREDICTOR=3`'s byte-plane transposition handles exponent/mantissa structure far better on smooth scientific fields—use `PREDICTOR=3` for `float32`/`float64`! Conversely, never force `PREDICTOR=2` onto arbitrary categorical palette maps (`NLCD`) or high-entropy white noise: subtracting unrelated class IDs or random numbers increases variance and can *worsen* compression ratio compared to `PREDICTOR=1`.
+:::
+
+## 14.5 `libaec` / `SZIP`, `JPEG-LS` (`LOCO-I`), and `FITS` Tiled Codecs {#sec-ch14-aec-jpegls}
+
+Three specialized lossless and near-lossless codecs frequently sit alongside `libtiff`/`GDAL` in Earth observation, climate, and astronomy pipelines:
+
+### `libaec` / `SZIP` (`CCSDS 121.0-B-3`)
+
+Originally implemented by Pen-Shu Yeh and the University of New Mexico as `SZIP` for NASA HDF-EOS satellites, **Adaptive Entropy Coding (`AEC`)** implements the **CCSDS 121.0-B-3** [@ch14_ccsds121b3] Extended-Rice algorithm for `1..32`-bit signed or unsigned integers. Because early `SZIP` carried restrictive commercial-use licensing, Mathis Rosenhauer at DKRZ built **`libaec`** [@ch14_libaec_repo] under a permissive BSD license providing drop-in `libsz` ABI compatibility for `HDF5`, `NetCDF-4`, and `GRIB2`. Operating on small blocks ($J \in \{8, 16, 32, 64\}$ samples, grouped into packets with Reference Sample Interval $r \le 4{,}096$ **blocks** [CDSes], i.e., up to $4{,}096 \times J$ samples per packet, with optional nearest-neighbor preprocessing `AEC_DATA_PREPROCESS`), `libaec` evaluates every block in parallel across four winning entropy modes: **zero-block** (all mapped differences equal zero across 1 or more blocks), **second-extension** (pairs of tiny `0,1` integers packed jointly), **split-sample Golomb-Rice** (unary quotient + $k$ raw LSBs), or **unsplit** (raw $n$-bit fallback on incompressible noise, capping worst-case expansion at just a few header bits per block!). Because its inner loop contains zero variable-length dictionary lookups and no data-dependent branches beyond simple integer shifts, `libaec` achieves **`> 500 MB/s` per core** on low-entropy integer scientific arrays. Moreover, unlike `DEFLATE` or `ZSTD`—which buffer tens or hundreds of kilobytes in sliding match windows—`libaec` operates on small independent packets (`<= 4,096` blocks) with tiny memory footprint, explaining why it pairs naturally with `GRIB2` meteorological fields, `HDF5` satellite granules, and hardware spaceborne `CCSDS 121.0` pipelines (Chapter 18). Whenever you encounter `HDF5` files tagged with `SZIP` (`H5Z_FILTER_SZIP`), linking `libaec` provides seamless, royalty-free decoding and encoding at speeds rivaling `LZ4` while beating raw `LZ4` on narrow-range `16`-bit integer residuals.
+
+### `JPEG-LS` (`ISO/IEC 14495-1` / `ITU-T T.87` / `LOCO-I`)
+
+Standardized in 1999 from Weinberger, Seroussi, and Sapiro's **`LOCO-I`** algorithm [@ch14_itu_t87; @ch14_weinberger2000locoi] and implemented cleanly in C++ by **`CharLS`** [@ch14_charls_repo], **`JPEG-LS`** combines three fast pixel-domain mechanisms:
+1. **Median Edge Detection (`MED`) Predictor:** Inspects `Left` ($a$), `Top` ($b$), and `Top-Left` ($c$) neighbors:
+   $$\hat{x}_{\mathrm{MED}} = \begin{cases} \min(a, b), & c \ge \max(a, b) \text{ (horizontal/vertical edge)}, \\ \max(a, b), & c \le \min(a, b) \text{ (edge)}, \\ a + b - c, & \text{otherwise (smooth plane)}. \end{cases}$$
+2. **Context-Adaptive Bias Cancellation & Golomb-Rice Coding:** Compute three local directional gradients $D_1 = d - b$, $D_2 = b - c$, and $D_3 = c - a$ (where `d` is the top-right neighbor), quantize each gradient against thresholds $(T_1, T_2, T_3)$ (default `(3, 7, 21)` for 8-bit) into `365` symmetric contexts, track a per-context running bias variable $C[Q]$ that cancels systematic prediction skew, map signed prediction errors $e$ to non-negative integers via Rice's interleaving $M(e) = 2e$ (or $2|e|-1$), and encode with adaptive Golomb-Rice parameter $k = \lceil \log_2(A[Q]/N[Q]) \rceil$—plus an explicit **Run Mode** shortcut when $D_1 = D_2 = D_3 = 0$ on flat regions!
+3. **Strict Near-Lossless Error Bound (`NEAR`):** Setting `NEAR > 0` quantizes prediction residuals *inside* the feedback loop with step $\Delta = 2 \cdot \mathrm{NEAR} + 1$ ($q = \mathrm{sgn}(e) \lfloor (|e| + \mathrm{NEAR}) / (2\cdot \mathrm{NEAR}+1) \rfloor$) and updates the causal context using the **reconstructed** value $\hat{x}$ rather than original $x$. Because encoder and decoder stay identically synchronized, quantization error never accumulates across pixels, guaranteeing strictly $|x - \hat{x}| \le \mathrm{NEAR}$ at every pixel—serving as the integer-domain cousin of `LERC` (Chapter 17) and `CCSDS 123.0-B-2` (Chapter 18). Note that unlike `TIFF` `LERC`, `JPEG-LS` lives natively in `.jls` files, `DICOM` (`1.2.840.10008.1.2.4.80`/`.81`), and `HDF5`/`imagecodecs` rather than standard `libtiff` tags.
+
+### Comparing `JPEG-LS` (`LOCO-I`), `PNG` (`Paeth`), and `LERC`
+
+Why does `JPEG-LS` consistently beat `PNG` (`Paeth + DEFLATE`) in compression ratio across `8`-bit and `16`-bit continuous elevation models, medical radiographs, and multispectral bands? Three architectural differences explain the gap:
+1. **Non-Linear Edge Switching (`MED` vs. `Paeth`):** Both `MED` and `Paeth` look at the three causal neighbors `(a, b, c)`, yet `JPEG-LS` couples its predictor directly to a **365-context bias table** ($C[Q]$) and a **run mode** for zero-gradient flat plateaus, adapting continuously to local slope curvature rather than emitting a single row-level filter byte.
+2. **Sample-Level Golomb-Rice vs. Byte-Stream LZ77:** On `16`-bit `int16` DEMs or `12`-bit satellite counts, `PNG` filters operate byte-by-byte (splitting high and low bytes across unrelated filter passes unless shuffled explicitly), whereas `JPEG-LS` predicts full `16`-bit integer values directly and codes geometric residuals in a single pass with adaptive Golomb-Rice parameter $k$.
+3. **Closed-Loop Near-Lossless (`NEAR`) vs. Open-Loop `LERC`:** Setting `JPEG-LS` `NEAR = 1` achieves spatial prediction efficiency *plus* bounded error $|x - \hat{x}| \le 1$, whereas `LERC` avoids causal cross-pixel dependencies inside `8×8` micro-blocks (`MaxZError`) so `LERC` works seamlessly on `float32`/`float64` arrays and `NaN` bitmasks where `JPEG-LS` cannot run natively.
+
+### `FITS` Tiled Compression and `LERC` Cross-References
+
+In astronomy (`FITS` 4.0, Chapter 19), `GZIP_2` applies the exact same **MSB-to-LSB byte-plane shuffling** concept as `libtiff`'s `PREDICTOR=3` (without horizontal delta) prior to `gzip` DEFLATE, while `RICE_1` applies block-adaptive Golomb-Rice coding—demonstrating how identical core primitives reappear across `libtiff`, `HDF5`, and `FITS` under different container names. Likewise, when strict lossless `DEFLATE`/`ZSTD + PREDICTOR=3` hits the `1.3×–2.5×` noise-floor ceiling on `float32` elevation models, sea-surface temperature grids, or atmospheric forecasts, Esri's **`LERC`** (`Tag 34887`, `COMPRESS=LERC_ZSTD`, `MAX_Z_ERROR=0.01`, covered in depth in Chapter 17) drops into the exact same `GeoTIFF`/`COG` tile framework to deliver `5×–20×` compression with mathematically guaranteed pointwise $L_\infty$ error bounds and built-in `NaN` validity bitmasks.
+
+### Practical `GDAL` Creation Option Recipes for Everyday Rasters
+
+Selecting the right `GDAL` `GTiff`/`COG` flag combination turns domain knowledge directly into storage and speed wins [@ch14_gdal_gtiff; @ch14_gdal_cog]:
+* **`uint8` Aerial RGB / Orthophoto (Lossless Archival):** `-co COMPRESS=ZSTD -co PREDICTOR=2 -co INTERLEAVE=PIXEL -co TILED=YES -co NUM_THREADS=ALL_CPUS` (fast decode, `20%–40%` smaller than `DEFLATE` `PREDICTOR=1` on smooth ortho).
+* **`int16` Satellite / Elevation Grid (Lossless):** `-co COMPRESS=ZSTD -co PREDICTOR=2 -co TILED=YES -co BLOCKXSIZE=512 -co BLOCKYSIZE=512`.
+* **`float32` / `float64` DEM or Ocean Field (Strict Lossless):** `-co COMPRESS=ZSTD -co PREDICTOR=3 -co TILED=YES -co BIGTIFF=IF_SAFER`.
+* **Categorical Land Cover (`NLCD`, `uint8` / `uint16`):** `-co COMPRESS=DEFLATE -co PREDICTOR=1 -co ZLEVEL=9 -co TILED=YES` (or `ZSTD` `PREDICTOR=1`; never `PREDICTOR=2` or lossy overview resampling!).
+* **1-Bit Scanned Blueprint / Mask:** `-co COMPRESS=CCITTFAX4 -co NBITS=1 -co PHOTOMETRIC=MINISWHITE` (or `DEFLATE` if tiled random access on dense halftones is preferred).
+
+Notice also the **`ENDIANNESS`** option in `GDAL`: regardless of whether a host writes little-endian (`II`) or big-endian (`MM`) TIFF integer words, `PREDICTOR=3` inside `libtiff` (`tif_predict.c`) always canonicalizes IEEE-754 floating-point byte order from **most-significant byte to least-significant byte** before shuffling and differencing, ensuring identical compressed bitstreams and exact cross-architecture interoperability between x86-64, ARM64, and legacy big-endian SPARC/PowerPC archives!
+
+## Benchmark Spotlight {#sec-ch14-benchmark}
+
+Phase 3 (`bench/results/bench_results.parquet`) benchmarks every `libtiff` and `GDAL GTiff`/`COG` configuration (`NONE`, `LZW`, `DEFLATE` `zlib` vs `libdeflate`, `ZSTD` levels `1/9/22`, `LZMA`, `PIXARLOG`, `SGILOG`, `PREDICTOR=1/2/3`, `DISCARD_LSB`, `libaec`, `JPEG-LS`) across all `example_grid` dtypes and the 15 domain datasets—measuring both single-threaded (`1` thread) and parallel (`4` threads) encode/decode wall time, peak RSS memory, and compressed bits per pixel (`bpp`). Every configuration is verified bit-for-bit against the uncompressed input array (or bounded tolerance for `DISCARD_LSB` and `JPEG-LS NEAR`) inside `tests/test_codecs_roundtrip.py`.
+
+| Dtype / Domain | Typical Best Lossless `GTiff` Config | Key Performance Tradeoff (Phase 3 `(verify)`) |
+| :--- | :--- | :--- |
+| **`uint8` Maps / Masks** | `ZSTD` (`PREDICTOR=1`) or `DEFLATE (libdeflate)` | `ZSTD` level `9` decodes `3×–5×` faster than `DEFLATE` `(verify)` |
+| **`int16` DEM / Spectral** | `ZSTD + PREDICTOR=2` (or `JPEG-LS` outside TIFF) | `PREDICTOR=2` cuts `int16` size `20%–45%` vs `PREDICTOR=1` `(verify)` |
+| **`float32` DEM / Ocean** | `ZSTD + PREDICTOR=3` (or `LERC_ZSTD` if bounded loss allowed) | `PREDICTOR=3` saves `30%–50%` over `PREDICTOR=1` `(verify)` |
+| **Pure White Noise** | `NONE` (uncompressed) | Every lossless codec stays $\le 1.0\times$ and burns CPU `(verify)` |
+
+: Expected `libtiff` / `GDAL` lossless performance across data types (Phase 3 empirical values marked `(verify)`). {#tbl-ch14-benchmark-spotlight}
+
+## Media, Hardware & Access {#sec-ch14-media-hardware}
+
+* **`NUM_THREADS=ALL_CPUS` Tile Parallelism in GDAL:** Because every TIFF strip or tile compresses independently, setting `-co NUM_THREADS=ALL_CPUS` in `gdal_translate` parallelizes `DEFLATE`, `ZSTD`, `LERC`, and `PREDICTOR=2/3` cleanly across CPU cores during both encoding and block decoding. Remember to size `GDAL_CACHEMAX` appropriately (e.g., `512 MB`–`2 GB`) when reading tiled rasters across multiple threads so recently decompressed tiles do not thrash out of cache during neighborhood filters.
+* **`COG` Streaming & Overview Policies (`gdal.org/en/stable/drivers/raster/cog.html`):** In `COG` creation (`BLOCKSIZE=512`), `COG` packs all IFD headers and overview headers at the *very beginning* of the file followed by smallest-to-largest overview tiles and finally full-resolution tiles (letting a cloud client fetch the entire header + tile index in `1–2` HTTP `Range` requests!). Setting `COMPRESS=ZSTD` + `PREDICTOR=3` + `NUM_THREADS=ALL_CPUS` makes S3 range-reads fast and parallel—though beware that `ZSTD` requires `libtiff >= 4.0.10` / GDAL `>= 2.3` on readers, whereas `DEFLATE` with `libdeflate` maximizes universal legacy client compatibility at `libdeflate` speeds. Always set `OVERVIEW_RESAMPLING` explicitly to match data semantics (`AVERAGE` or `CUBIC` for continuous satellite imagery and elevation models, versus `NEAREST` or `MODE` for discrete categorical land-cover maps) and optionally `OVERVIEW_COMPRESS=JPEG` / `WEBP` for fast RGB visual thumbnails alongside lossless full-resolution bands.
+* **`INTERLEAVE=BAND` vs. `PIXEL` vs. `TILE`:** Multi-band `PREDICTOR=2/3` interacts closely with `INTERLEAVE`. On `8`-band `uint16` satellite cubes with strong spatial continuity and independent band ranges, `INTERLEAVE=BAND` keeps contiguous tile buffers single-band and cache-friendly, whereas `INTERLEAVE=PIXEL` mixes bands per tile so reading `1` RGB subset fetches all bands in one HTTP `Range` read. In `COG`, `INTERLEAVE=TILE` packs one tile per band consecutively at each spatial coordinate, reducing range-read waste when clients read only 3 of 13 Sentinel-2 bands!
+* **Cloud Tile Size Tuning (`256×256` vs. `512×512`):** Larger `512×512` tiles amortize `ZSTD`/`DEFLATE` dictionary headers and reduce total S3 `GET` requests by `4×` compared to `256×256` tiles—at the cost of reading `4×` more bytes per single-pixel drill query (Chapter 31).
+
+## Failure, Security & Lineage {#sec-ch14-failure-security}
+
+::: {.callout-important title="Security & Resilience"}
+1. **Classic `libtiff` Heap/Integer Overflows:** `libtiff` is written in C and has historically suffered parser CVEs—such as `CVE-2022-3970` in `TIFFReadRGBATileExt`, and `CVE-2023-40745` and `CVE-2023-6228` in `libtiff` CLI tools (`tiffcp`), detailed in Chapter 36—across strip/tile offset calculations and malformed headers. Always run updated `libtiff` (`>= 4.6/4.7`) and enforce strict `GDAL_CACHEMAX` bounds, explicit dimension/pixel caps, `allowed_drivers`, and process sandboxing on untrusted uploads.
+2. **Silent Precision Loss (`PIXARLOG` / `NBITS=16`):** Converting a `float32` scientific dataset into `TIFF` with `PIXARLOG` or `-co NBITS=16` silently discards mantissa precision permanently (`float32` $\to$ `11`-bit log or `fp16`), often without flagging downstream consumers unless explicit `PROCESSING` / `GDAL` history metadata is recorded!
+3. **`Tag 50000+` Compatibility Hazard:** Because `COMPRESSION_ZSTD (50000)`, `WEBP (50001)`, and `JXL (50002)` sit in the private tag range outside Adobe's 1992 TIFF 6.0 registry, legacy proprietary GIS tools or strict archival validators (e.g., JHOVE TIFF profiles) may reject them unless archival copies standardize on `ADOBE_DEFLATE (8)` or `NONE (1)`. Similarly, when writing multi-band `LERC` inside `GeoTIFF`, remember that `libtiff` stores the `LERC` version (`LERC_VERSION_2_4 = 4`) and secondary compression (`DEFLATE=1`, `ZSTD=2`) inside `TIFFTAG_LERC_PARAMETERS (50674)`—so an older reader lacking `liblerc` or `libzstd` fails immediately even if it understands the outer TIFF IFD structure. Always check `gdalinfo` driver capabilities on target ingestion nodes before rolling out `ZSTD` or `LERC_ZSTD` across multi-agency pipelines.
+:::
+
+## Try It Yourself {#sec-ch14-try-it}
+
+The companion script [`code/ch14/tiff_predictor_demo.py`](../../code/ch14/tiff_predictor_demo.py) implements `PREDICTOR=3` (`fp32_predictor3_encode_row` / `decode_row`) from scratch, reproduces the exact 16-byte trace of `[1222.29, 1222.31, 1222.35, 1222.38]`, and benchmarks `tifffile` `DEFLATE` (`PREDICTOR=1` vs. `3`) and `ZSTD` (`PREDICTOR=3`) on a `128×128` smooth `float32` terrain surface:
+
+```bash
+.venv/bin/python code/ch14/tiff_predictor_demo.py
+.venv/bin/pytest -v code/ch14/test_ch14.py
+```
+
+If you have `gdal_translate` installed locally, compare `gdal_translate -co COMPRESS=DEFLATE -co PREDICTOR=3 -co ZLEVEL=12` against `-co COMPRESS=ZSTD -co PREDICTOR=3 -co ZSTD_LEVEL=9` on a real GeoTIFF DEM and inspect the IFD tags with `tiffdump`.
+
+## Key Takeaways {#sec-ch14-takeaways}
+
+* **`TIFF` is a container, not a codec:** Separate the IFD/tile container (`TIFF`/`BigTIFF`/`COG`) from `Tag 259` compression (`LZW`, `DEFLATE`, `ZSTD`, `LERC`) and `Tag 317` preconditioners (`PREDICTOR=1/2/3`).
+* **Always match the predictor to the dtype:** Use `PREDICTOR=2` for continuous `int8`/`int16`/`int32` rasters, `PREDICTOR=3` for `float32`/`float64` scientific fields, and `PREDICTOR=1` for categorical maps, RGB photos (`JPEG`/`WebP`), and white noise.
+* **Use `libdeflate` and `ZSTD` to crush legacy bottlenecks:** Linking `libdeflate` accelerates `DEFLATE` `2×–4×` and extends `ZLEVEL` to `12` with 100% backward compatibility; `ZSTD` (`50000`) wins on modern cloud throughput and ratio.
+* **Know `PIXARLOG`, `SGILOG`, `libaec`, and `JPEG-LS`:** `PIXARLOG` and `SGILOG` pack wide-dynamic-range HDR logs; `libaec` delivers permissive `CCSDS 121.0` drop-in speed for `SZIP` arrays; `JPEG-LS` (`CharLS`) adds strict `NEAR` integer error bounds.
+* **Watch `BigTIFF` and private-tag limits:** Set `BIGTIFF=IF_SAFER` for large tiles and prefer `ADOBE_DEFLATE (8)` over private `50000+` tags for strict multi-decade archival interchange.
+
+## Exercises {#sec-ch14-exercises}
+
+### Novice (Conceptual)
+
+1. **`PREDICTOR=2` vs. `PREDICTOR=3` on `float32`:** Suppose two adjacent `float32` values are `0.99999994` (`0x3F7FFFFF`) and `1.0000000` (`0x3F800000`). Explain why `PREDICTOR=2` (32-bit integer bit-pattern differencing) works losslessly on floats yet leaves mixed carries across bytes (`0x00000001`), whereas `PREDICTOR=3` byte-plane shuffling exposes high-order sign and exponent smoothness across entire scanlines.
+2. **`DEFLATE` Tag `8` vs. `32946`:** You inspect an old GeoTIFF with `tiffdump` and see `Compression: 32946 (0x80b2)`. Which modern tag should you rewrite it with, and why does `libdeflate` produce bitstreams readable by any `zlib` decoder?
+3. **`BIGTIFF=IF_NEEDED` vs. `IF_SAFER`:** A `50,000 × 50,000` `uint16` global mask (`5.0 GB` uncompressed) is written with `COMPRESS=ZSTD` and `BIGTIFF=IF_NEEDED` (`120 MB` compressed). Explain why `GDAL` writes a **Classic TIFF (`version=42`)** rather than BigTIFF here, when `BIGTIFF=IF_NEEDED` can fail mid-write on incompressible `5.0 GB` arrays, and why `BIGTIFF=IF_SAFER` solves the risk.
+
+### Intermediate (Coding & Empirical)
+
+4. **GDAL `GTiff` Predictor & Level Matrix:** Write a short Python script using `osgeo.gdal` (or `tifffile`) to compress a `512×512` `float32` terrain grid and a `512×512` `uint8` categorical Voronoi grid across `LZW`, `DEFLATE (ZLEVEL=6, 12)`, `ZSTD (ZSTD_LEVEL=1, 9, 22)`, and `LZMA`, each with `PREDICTOR=1, 2, 3` (where valid). Record compressed bytes and encode/decode wall time.
+5. **`DISCARD_LSB` Tradeoff Sweep:** Using `gdal_translate -co COMPRESS=ZSTD -co PREDICTOR=3 -co DISCARD_LSB=k`, sweep $k \in \{0, 4, 8, 12, 16\}$ on a `float32` terrain raster and plot compressed `bpp` against measured $L_\infty$ and `max_ulp` error.
+
+### Expert (Research & Mathematics)
+
+6. **`SGILOG` 16-Bit Log Luminance Dynamic Range:** In Greg Ward Larson's `SGILOG` [@ch14_larson1998logluv], log luminance is encoded as $L_{\text{code}} = \lfloor 256 \cdot (\log_2 Y + 64) \rfloor$ across a signed 16-bit integer (excluding sign bit / special zero). Compute the exact minimum positive luminance $Y_{\min}$, maximum luminance $Y_{\max}$, total dynamic range in orders of magnitude, and worst-case relative step precision $\Delta Y / Y$ per step.
+7. **Byte-Plane Transposition vs. True Arithmetic `Delta`:** Compare `TIFF` `PREDICTOR=3` (which computes independent byte-plane differences modulo $256$, ignoring carries between `B3` and `B2`) against full 32-bit integer difference $b(x_i) - b(x_{i-1}) \bmod 2^{32}$ followed by byte shuffling. Construct a concrete pair of adjacent `float32` numbers crossing a $2^k$ boundary where `PREDICTOR=3`'s carry-free byte differencing produces smaller residuals on `B0..B2`, and another pair where carry borrowing creates an extra `0xFF` residual in `B2`.
+
+## References {#sec-ch14-references}
+
+::: {#refs}
+:::

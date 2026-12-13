@@ -1,0 +1,204 @@
+---
+title: "Chapter 11: Perceptual Quality and the Human Visual System"
+subtitle: "Part III — Measuring Distortion: Comparing Original and Lossy Results"
+---
+
+**In this chapter.** Human vision is not a radiometer. A digital photograph compressed with lossy `JPEG XL` or `AVIF` can exhibit an `RMSE` of `8` counts and still look indistinguishable from the original at normal viewing distance—while a `1`-count chroma shift across crisp black-on-white user-interface text or a faint staircase band across a smooth computer-generated sky jumps out immediately to the eye. Why does mathematical `MSE` disagree so sharply with human judgment, and how do modern perceptual metrics try to bridge that gap? Starting from everyday optical illusions and a hand-worked $3 \times 3$ Structural Similarity (`SSIM`) calculation, this chapter unpacks the Contrast Sensitivity Function (CSF), luminance and texture masking, perceptual color spaces ($\Delta E_{2000}$ and `OKLab`), information-theoretic `VIF`, calibrated modern metrics (`Butteraugli`, `SSIMULACRA2`, `FLIP`, `VMAF`), deep-feature metrics (`LPIPS`, `DISTS`), and `ITU-R BT.500` subjective testing protocols—while exposing critical blind spots on text, CGI gradients, and generative hallucinations. Relevant to **Track A (Zero-to-Practitioner)** and **Track E (Full Reference)**.
+
+## 11.1 Core Intuition: What Eyes Notice vs. What MSE Penalizes {#sec-ch11-intuition}
+
+Look at two compressed portraits side by side. The first image has been uniformly brightened by $+12$ counts across a bright sunny background (`RMSE = 12.0`, `PSNR = 26.5 dB`); almost no human observer notices anything wrong without toggling back and forth against the original. The second image has exact pixel fidelity across the sunlit background, yet a lossy block transform smeared `1`-pixel ringing halos around dark eyelashes and turned a smooth blue gradient sky into concentric `2`-count contour bands (`RMSE = 2.5`, `PSNR = 40.2 dB`). Mathematically, `PSNR` insists the second image is **13.6 dB better**—yet every human viewer rejects the banded, ringing image on sight.
+
+This gap exists because the **Human Visual System (HVS)** is a biological survival instrument, not a uniform pixel-by-pixel differencer [@ch11_wang2009]:
+
+1. **Brightness Adaptation (Weber-Fechner Law):** Our retina adapts locally to background luminance. A `3`-count error is painfully visible in a dark shadow (`pixel = 12`) yet completely invisible in bright snow (`pixel = 235`).
+2. **Spatial Frequency Roll-Off (CSF):** Photoreceptor spacing and cortical receptive fields make our eyes maximally sensitive to mid-range spatial frequencies (`~4–8 cycles per degree` of visual angle) and far less sensitive to ultra-fine high-frequency detail near the display Nyquist limit.
+3. **Texture Masking:** A `10`-count error embedded inside grass, gravel, or tree bark disappears into surrounding visual complexity, whereas a `2`-count step error on a flat synthetic wall or computer-rendered sphere creates an unmistakable contour edge (**Mach banding**).
+4. **Opponent Color Channels (Luma vs. Chroma):** Human spatial acuity resides largely in luminance (`M`/`L` cone sums), whereas red-green and blue-yellow opponent channels have lower spatial bandwidth—the physiological foundation behind `YCbCr 4:2:0` chroma subsampling, which works remarkably well on natural foliage and fails catastrophically on colored 1-pixel UI text!
+
+::: {.callout-note title="Intuition Check"}
+Perceptual metrics ask: *"Would a human looking at this image from a realistic distance on a calibrated screen notice the difference?"* Because human eyes discard ultra-high frequencies and forgive errors hidden inside busy textures, an HVS-tuned codec (`WebP`, `AVIF`, `JPEG XL VarDCT`) actively reshapes its distortion to hide where human sensitivity is lowest. That is a superpower for photography and web delivery—and a hazard when scientific instruments or optical character readers inspect the pixels afterward. When you switch from an `MSE` mindset to an HVS mindset, two identical-`RMSE` errors can sit miles apart visually: smoothing away noisy film grain raises `MSE` while often leaving human viewers satisfied, whereas adding a faint `2`-count block grid across a clear blue sky keeps `MSE` tiny while looking immediately broken.
+:::
+
+## 11.2 Worked Example: Patch `SSIM` Calculation and `4:2:0` Text Chroma Bleed {#sec-ch11-worked}
+
+Let us compute `SSIM` by hand on a $3 \times 3$ image patch to see exactly how luminance, contrast, and structure decouple, and then measure why `PSNR` and `SSIM` can miss sharp `1`-pixel text bleed under `JPEG 4:2:0`.
+
+### Part A: Hand-Calculating `SSIM` on Two $3 \times 3$ Patches
+
+Take a $3 \times 3$ vertical edge patch $x$ (`uint8` range $L = 255$) and two distortions: a uniform brightness shift $y_{\text{shift}} = x + 25$ and an exact contrast inversion $y_{\text{inv}} = 160 - x$:
+
+$$x = \begin{pmatrix} 40 & 80 & 120 \\ 40 & 80 & 120 \\ 40 & 80 & 120 \end{pmatrix}, \qquad y_{\text{shift}} = \begin{pmatrix} 65 & 105 & 145 \\ 65 & 105 & 145 \\ 65 & 105 & 145 \end{pmatrix}, \qquad y_{\text{inv}} = \begin{pmatrix} 120 & 80 & 40 \\ 120 & 80 & 40 \\ 120 & 80 & 40 \end{pmatrix}.$$
+
+First compute sample statistics (using unbiased $N-1 = 8$ denominator):
+* For $x$: $\mu_x = 80.0$, deviations from mean are $\{-40, 0, +40\}$ repeated across 3 rows, so variance $\sigma_x^2 = \frac{3(1600 + 0 + 1600)}{8} = 1{,}200.0$ ($\sigma_x = \sqrt{1200} \approx 34.641$).
+* Standard `SSIM` stability constants [@ch11_wang2004]:
+  $$C_1 = (0.01 \times 255)^2 = 6.5025, \qquad C_2 = (0.03 \times 255)^2 = 58.5225, \qquad C_3 = \frac{C_2}{2} = 29.26125.$$
+
+Now evaluate both distortions using @eq-ch11-ssim:
+
+1. **Brightness Shift ($y_{\text{shift}} = x + 25$):** Here $\mu_y = 105.0$, $\sigma_y^2 = 1{,}200.0$, and covariance $\sigma_{xy} = 1{,}200.0$. Notice that contrast $c = 1.000$ and structure $s = 1.000$ are **untouched**, while luminance drops gently:
+   $$l(x, y_{\text{shift}}) = \frac{2(80)(105) + 6.5025}{80^2 + 105^2 + 6.5025} = \frac{16{,}806.5025}{17{,}431.5025} \approx 0.9641 \implies \mathrm{SSIM} \approx \mathbf{0.9641}.$$
+   Even though $\mathrm{RMSE} = 25.0$ ($\mathrm{PSNR} = 20.17\text{ dB}$—a terrible score in `PSNR`!), `SSIM` recognizes that every structural edge remained intact (`0.964`).
+2. **Contrast Inversion ($y_{\text{inv}} = 160 - x$):** Here $\mu_y = 80.0 = \mu_x$ ($l = 1.0$) and $\sigma_y^2 = 1{,}200.0$ ($c = 1.0$), yet $\sigma_{xy} = -1{,}200.0$! Thus:
+   $$s(x, y_{\text{inv}}) = \frac{-1200 + 29.26125}{1200 + 29.26125} \approx -0.9524 \implies \mathrm{SSIM} \approx \mathbf{-0.9524}.$$
+   Unlike `MSE`, `SSIM` can go negative to flag anti-correlated inverted structure!
+
+### Part B: `4:2:0` Chroma Bleed on a `1`-Pixel UI Line
+
+Run [`code/ch11/hvs_metrics_demo.py`](../../code/ch11/hvs_metrics_demo.py) on a $64 \times 64$ synthetic UI tile containing a bright blue background `(0, 0, 220)` and a single crisp `1`-pixel horizontal red stroke `(235, 20, 20)` compressed with `JPEG` at high quality (`Q = 92`):
+
+* **With `4:4:4` chroma (no subsampling):** Maximum RGB error across the entire tile is only `5` counts (`L_inf = 5.0`), and the mean red intensity along the `1`-pixel stroke remains **`234.0 / 235`**. Every pixel of the stroke preserves its crisp saturated hue, and only minimal DCT quantization ripple appears along the boundary.
+* **With `4:2:0` chroma subsampling:** Averaging `Cr` and `Cb` over $2 \times 2$ blocks dilutes the `1`-pixel red stroke by $\approx 50\%$ (measured red intensity drops from `235` down to **`124.0`**) into the surrounding blue rows, creating an $L_\infty$ color error of **`188.0`**! Visually, the vibrant red line turns muddy purple and smears across two rows. Because the stroke occupies only 48 pixels out of 4,096 (`1.2%` of area), naive luminance-only `PSNR` or unweighted `SSIM` masks the disaster, whereas opponent-color metrics (`Butteraugli`, `SSIMULACRA2`, `FLIP`, $\Delta E_{2000}$) immediately spike red along the text line. Notice the practical lesson for software engineers: even setting `JPEG QUALITY=95` cannot save UI screenshots, maps, or charts if the encoder defaults to `4:2:0` subsampling!
+
+## 11.3 HVS Physiology: Contrast Sensitivity, Masking, $\Delta E_{2000}$, and `OKLab` {#sec-ch11-hvs-physiology}
+
+### Mannos-Sakrison Contrast Sensitivity Function (CSF)
+
+In a foundational 1974 study connecting rate-distortion theory to human vision, Mannos and Sakrison [@ch11_mannos1974] modeled the HVS spatial Contrast Sensitivity Function $A(f_r)$ as a function of radial spatial frequency $f_r$ in cycles per visual degree (`cpd`):
+$$A(f_r) = 2.6\,(0.0192 + 0.114 f_r)\exp\!\big[-(0.114 f_r)^{1.1}\big].$$ {#eq-ch11-csf}
+
+@eq-ch11-csf is a band-pass filter peaking near $f_r \approx 8\text{ cpd}$: human sensitivity drops at very low spatial frequencies (explaining why gradual vignette shading is hard to detect) and plunges exponentially above `20–40 cpd` (explaining why high-frequency DCT coefficients can be quantized coarsely at normal viewing distance). Crucially, *viewing distance matters*: a phone held at `25 cm` maps `1` pixel to *more* cycles/degree (`higher ppd`) than a large billboard at `10 m` or a zoomed desktop inspection monitor, so fine pixel-level artifacts that stay invisible on a high-DPI mobile feed jump into peak foveal sensitivity when zoomed to `200%` on a workstation display.
+
+### Perceptual Color Distance: CIEDE2000 ($\Delta E_{2000}$) and `OKLab`
+
+Computing Euclidean distance in sRGB ($\sqrt{\Delta R^2 + \Delta G^2 + \Delta B^2}$) violates perceptual uniformity twice: first because sRGB is gamma-encoded rather than perceptually linear, and second because human thresholds for hue, chroma, and lightness shifts vary wildly across the gamut.
+
+* **CIEDE2000 ($\Delta E_{00}$, Luo et al. 2001 [@ch11_luo2001]):** Operating in CIELAB $(L^*, a^*, b^*)$, $\Delta E_{00}$ adds empirical weighting functions $S_L, S_C, S_H$ for lightness, chroma, and hue, parametric factors $k_L = k_C = k_H = 1$, and a blue-region chroma-hue interaction rotation term $R_T$:
+  $$\Delta E_{00} = \sqrt{\left(\frac{\Delta L'}{k_L S_L}\right)^2 + \left(\frac{\Delta C'}{k_C S_C}\right)^2 + \left(\frac{\Delta H'}{k_H S_H}\right)^2 + R_T \left(\frac{\Delta C'}{k_C S_C}\right)\left(\frac{\Delta H'}{k_H S_H}\right)}.$$ {#eq-ch11-ciede2000}
+  By calibration, $\Delta E_{00} \approx 1.0$ corresponds approximately to one **Just Noticeable Difference (JND)** under controlled side-by-side viewing; $\Delta E_{00} < 2.0$ is broadly acceptable for graphic arts, while $\Delta E_{00} > 5.0$ signals an unmistakable color error.
+* **`OKLab` (Ottosson 2020) and `XYB` (`JPEG XL`):** Because $\Delta E_{00}$ is computationally expensive inside tight inner loops, modern codecs and fast evaluators use `OKLab` (a smooth perceptual $(L, a, b)$ space built from cube-root LMS cone responses) or `libjxl`'s `XYB` opponent space ($X = (L-M)/2$, $Y = (L+M)/2$, $B = S$ after cube-root nonlinearity), enabling fast Euclidean or weighted local norms that preserve hue uniformity across saturated blues and magentas.
+
+### Luminance Adaptation, Texture Masking, and Opponent-Color Bandwidth
+
+Three physiological mechanisms operate simultaneously inside modern HVS metrics and perceptual encoders:
+
+1. **Weber-Fechner Adaptation and Gamma/PQ Nonlinearity:** Human photoreceptors compress scene luminance spanning ten orders of magnitude (starlight to sunlit snow) roughly logarithmically at photopic light levels, or via a cube-root power law (`L*` / `OKLab`) over standard display dynamic range. That is why a `1`-count step in linear `16`-bit light near black looks huge compared to a `1`-count step near peak white—and why perceptual codecs either apply `sRGB` / `PQ` transfer functions or work in cube-root `XYB` before quantizing.
+2. **Contrast and Texture Masking:** In cortical visual area V1, neurons tuned to similar spatial orientations and frequencies inhibit one another's responses (divisive normalization). Consequently, a `12`-count quantization error aligned with busy high-contrast edges or random leaf texture raises the detection threshold substantially compared to the exact same error sitting inside a flat sky or smooth computer-rendered gradient. In `SSIM`, dividing by $(\sigma_x^2 + \sigma_y^2 + C_2)$ implements a simplified form of variance masking; in `Butteraugli`, local directional activity maps suppress errors in high-frequency regions while penalizing smooth-region banding heavily.
+3. **Luminance vs. Chrominance Acuity:** Midget retinal ganglion cells in the human fovea sample `L` and `M` cones densely for achromatic luminance edges, whereas sparse `S` (short-wavelength blue) cones and opponent red-green/blue-yellow pathways carry roughly half to one-quarter the spatial resolution for natural imagery. Exploiting this asymmetry saves `33%` (`4:2:2`) or `50%` (`4:2:0`) of raw uncompressed channel samples via chroma subsampling—but only when images contain smooth photographic transitions rather than saturated `1`-pixel synthetic text, syntax-highlighted code editors, or color-coded weather radars.
+
+## 11.4 Structural and Information-Theoretic Metrics (`SSIM`, `MS-SSIM`, `FSIM`, `VIF`) [*] {#sec-ch11-structural-vif}
+
+### Structural Similarity (`SSIM`) and Multi-Scale `SSIM` (`MS-SSIM`)
+
+Wang, Bovik, Sheikh, and Simoncelli [@ch11_wang2004] decomposed image similarity over local $11 \times 11$ Gaussian-weighted windows ($\sigma = 1.5$) into three independent factors—luminance $l(x,y)$, contrast $c(x,y)$, and structure $s(x,y)$:
+$$l(x,y) = \frac{2\mu_x\mu_y + C_1}{\mu_x^2 + \mu_y^2 + C_1}, \quad c(x,y) = \frac{2\sigma_x\sigma_y + C_2}{\sigma_x^2 + \sigma_y^2 + C_2}, \quad s(x,y) = \frac{\sigma_{xy} + C_3}{\sigma_x\sigma_y + C_3}.$$
+With $\alpha = \beta = \gamma = 1$ and $C_3 = C_2 / 2$, the contrast and structure denominators cancel cleanly into the canonical **SSIM** index:
+$$\mathrm{SSIM}(x, y) = \frac{(2\mu_x\mu_y + C_1)(2\sigma_{xy} + C_2)}{(\mu_x^2 + \mu_y^2 + C_1)(\sigma_x^2 + \sigma_y^2 + C_2)}, \qquad C_1 = (K_1 L)^2,\; C_2 = (K_2 L)^2,$$ {#eq-ch11-ssim}
+with canonical constants $K_1 = 0.01$ and $K_2 = 0.03$.
+
+Because perceived distortion depends strongly on display resolution and viewing distance, **MS-SSIM** [@ch11_wang2003] evaluates $c_j$ and $s_j$ across $M = 5$ dyadic low-pass scales ($j = 1 \dots 5$) and luminance $l_5$ at the coarsest scale:
+$$\mathrm{MS\text{-}SSIM}(x, y) = \big[l_5(x, y)\big]^{\alpha_5} \prod_{j=1}^{5} \big[c_j(x, y)\big]^{\beta_j} \big[s_j(x, y)\big]^{\gamma_j},$$
+Using empirically fitted weights $\beta_j = \gamma_j \in \{0.0448,\; 0.2856,\; 0.3001,\; 0.2363,\; 0.1333\}$ and $\alpha_5 = 0.1333$ (peaking at middle scales $j=2,3$, mirroring the CSF!). Notice why single-scale `SSIM` depends heavily on viewing geometry: evaluating an $11 \times 11$ Gaussian window directly on a `4K` image assumes each pixel subtends the same visual angle as on a `640×480` image unless downsampled appropriately (many `SSIM` libraries automatically downsample images larger than `~256–512 px` by $\max(1, \mathrm{round}(\min(H, W) / 256))$ before filtering, whereas naive pixel-grid calls do not—a notorious source of mismatched `SSIM` numbers across software packages!). Furthermore, computing `SSIM` over luminance `Y` alone ignores chrominance errors completely, whereas averaging `SSIM` equally over `R`, `G`, and `B` weights blue errors just as heavily as green luminance edges despite human foveal acuity being far lower in the blue-yellow channel.
+
+**FSIM** [@ch11_zhang2011] extends local structural comparison by weighting each pixel by **phase congruency** (highlighting step edges and corners where Fourier components align in phase across multiple log-Gabor scales, invariant to local illumination scaling) and gradient magnitude, optionally incorporating chromatic `YIQ` similarity (`FSIMc`) so chroma shifts are no longer completely invisible.
+
+### Visual Information Fidelity (`VIF`)
+
+Sheikh and Bovik [@ch11_sheikh2006] framed image quality purely in Shannon information theory. Modeling natural scenes in the wavelet domain as Gaussian Scale Mixtures $C_k = S_k \cdot U_k$, the HVS receives noisy observation $E_k = C_k + N_k$ from the reference image and $F_k = D_k + N_k'$ from the distorted image, where $N_k$ represents internal neural noise. **VIF** is the ratio of mutual information the eye can extract from the compressed image versus the original:
+$$\mathrm{VIF} = \frac{\sum_{k \in \text{subbands}} I(C_k; F_k \mid s_k)}{\sum_{k \in \text{subbands}} I(C_k; E_k \mid s_k)}.$$ {#eq-ch11-vif}
+Notice three remarkable properties of @eq-ch11-vif: `VIF = 1.0` for lossless reproduction, `VIF` drops toward `0` when all detail is blurred away, and **contrast enhancement can push `VIF > 1.0`** because amplifying signal variance above neural noise literally makes more scene information extractable by the eye! In practice, multi-scale `VIF` also serves as the core spatial-fidelity feature inside Netflix's `VMAF` [@ch11_rassool2017vmaf], where four scales of `VIF` scores capture high-frequency detail retention far better than `PSNR` alone.
+
+## 11.5 Calibrated Modern HVS (`Butteraugli`, `SSIMULACRA2`, `FLIP`, `VMAF`) and Deep Metrics (`LPIPS`, `DISTS`) {#sec-ch11-modern-hvs}
+
+Classical `SSIM` has well-known failure modes: it typically evaluates luminance alone (ignoring chroma subsampling), applies symmetric variance penalties (failing to penalize *newly invented* ringing or blocking artifacts more harshly than mild smoothing), and struggles on High Dynamic Range (HDR) CGI. Modern calibrated HVS metrics fix these flaws:
+
+| Metric | Primary Reference / Repo | Color Space & Visual Model | Scale & Thresholds | Key Strength / Niche |
+| :--- | :--- | :--- | :--- | :--- |
+| **`Butteraugli`** | Google `google/butteraugli` / `libjxl` [@ch11_alakuijala_butteraugli] | `XYB` opsin space + multi-band CSF + **asymmetric** HF masking | `0` = identical; `< 1.0` JND indistinguishable; `> 2.0` visible | Drives `libjxl` RDO; catches subtle HF ringing & chroma bleed |
+| **`SSIMULACRA2`** | Cloudinary `cloudinary/ssimulacra2` [@ch11_sneyers_ssimulacra2] | Linear `XYB` multi-scale SSIM + asymmetric edge/blocking error maps | $(-\infty, 100]$: `90+` visually lossless, `70` high, `50` medium | Calibrated to large human MOS datasets; exposes JPEG blocking |
+| **`FLIP`** | Andersson et al. [@ch11_andersson2020flip] (`NVlabs/flip`) | `CIELAB` (`HyAB` color difference) + CSF + edge/point features at display `ppd` | `[0, 1]` weighted error map (HDR & SDR variants) | Built for **rendered CGI**, ray-tracing fireflies, and alternating blink tests |
+| **`VMAF`** | Rassool [@ch11_rassool2017vmaf] (`Netflix/vmaf`) | SVR fusion of 4-scale `VIF`, Detail Loss Metric (`DLM`), and motion (`Motion`) | `[0, 100]` calibrated to video MOS | Industry standard for **image sequences** and video codecs |
+| **`LPIPS` / `DISTS`** | Zhang et al. [@ch11_zhang2018lpips]; Ding et al. [@ch11_ding2020dists] | Normalized deep CNN (`VGG`/`AlexNet`) activations (spatial $\ell_2$ vs. texture stats) | `>= 0` (lower = closer) | Aligns with human texture similarity; **unsafe for strict accuracy / hallucination** |
+
+: Comparison of modern calibrated HVS, CGI, video, and learned perceptual metrics. {#tbl-ch11-modern-hvs}
+
+### How Modern Calibrated Metrics Outperform Classical `SSIM`
+
+Examining why `Butteraugli`, `SSIMULACRA2`, and `FLIP` catch artifacts that slip past `PSNR` and `SSIM` reveals three concrete architectural upgrades:
+
+1. **Asymmetric Distortion Penalties:** Human observers tolerate slight blur (loss of high-frequency energy) much better than *newly introduced* ringing halos, blocking grid seams, or high-frequency mosquito noise. `Butteraugli` and `SSIMULACRA2` explicitly compute asymmetric error terms that apply higher penalties when local reconstructed gradient or high-band energy *exceeds* the reference than when it falls slightly below.
+2. **Linear Light + Opponent `XYB` / `CIELAB` (`HyAB`) Transforms:** Evaluating differences directly on gamma-encoded `sRGB` bytes distorts perceptual contrast steps near shadows and across saturated blues. `Butteraugli` and `SSIMULACRA2` convert inputs to linear light and then into `XYB` cone-response space, while `FLIP` computes Hunt-adjusted `HyAB` color differences in `CIELAB` weighted by local spatial CSF filters tuned to the target display's viewing distance (`ppd`).
+3. **Feature-Specific Error Maps for CGI and Video:** Real-time and path-traced CGI (`Blender`, `Mitsuba`, game engines) contains sharp subpixel geometric silhouettes, specular Phong highlights, and Monte Carlo fireflies. `FLIP` evaluates alternating-frame flicker visibility across color, edge, and point-feature channels, exposing subtle Mach banding across smooth HDR skies and temporal shimmer across frames—while `VMAF` fuses spatial `VIF` and Detail Loss Metric (`DLM`) with frame-to-frame temporal `Motion` difference via Support Vector Regression (`SVR`) trained directly on human Mean Opinion Scores.
+
+::: {.callout-important title="Security & Resilience"}
+**The Learned-Metric Hallucination Hazard (`LPIPS` / `DISTS`):** Because `LPIPS` and especially `DISTS` compare statistical summaries of deep convolutional feature maps rather than exact pixel coordinates, a generative or diffusion decoder (Chapter 43) that invents plausible-looking bricks, tree leaves, or tumor micro-textures can achieve a *better* `LPIPS`/`DISTS` score than a faithful blurry codec—even though the fine details are completely fabricated! Never use deep feature metrics to certify medical, forensic, cartographic, or scientific reconstructions.
+:::
+
+## 11.6 Psychophysical MOS / 2AFC Protocols and HVS Blind Spots {#sec-ch11-mos-blindspots}
+
+Ultimately, every perceptual metric is only an approximation of human observers tested under standardized laboratory conditions:
+
+* **`ITU-R BT.500` [@ch11_itur_bt500] and `ITU-T P.910` [@ch11_itut_p910]:** Normative standards specifying ambient room luminance, calibrated monitor brightness, viewing distance (typically $1.5\times$ to $3\times$ picture height), **Double Stimulus Impairment Scale (DSIS)**, **Single Stimulus Continuous Quality Evaluation (SSCQE)**, and **Two-Alternative Forced Choice (2AFC)** protocols where observers pick which side looks closer to a flashed reference, yielding **Mean Opinion Scores (MOS)** or JND curves. Converting monitor pixel pitch and viewing distance $D$ into pixels per degree is essential for reproducible testing:
+  $$\mathrm{ppd} = \frac{\pi}{180} \cdot \frac{D}{p_{\text{pixel}}} \approx \frac{D}{57.296\,p_{\text{pixel}}}.$$
+  For example, a standard desktop display with pixel pitch $p_{\text{pixel}} = 0.27\text{ mm}$ viewed at $D = 700\text{ mm}$ yields $\approx 45\text{ ppd}$, whereas a high-DPI smartphone ($p_{\text{pixel}} = 0.055\text{ mm}$) held at $D = 300\text{ mm}$ yields $\approx 95\text{ ppd}$—meaning identical pixel-level ringing subtends half the visual angle on the phone and falls much deeper into the CSF high-frequency roll-off!
+* **Persistent HVS Blind Spots:** Even `SSIMULACRA2` and `Butteraugli` assume normal trichromatic human observers viewing imagery at fixed `ppd` without digital zoom. They do not measure **optical character legibility** on `1`-pixel subpixel-antialiased UI fonts (`ClearType`/macOS), **Mach banding** across `10`-bit HDR gradients viewed in dark rooms unless explicitly evaluated in linear HDR (`HDR-FLIP`), color-vision deficiency (deuteranopia/protanopia observers perceiving different contrast edges), or **zoomed inspection** where a user opens a map, CAD schematic, or medical pathology slide at `400%` magnification. Under `400%` zoom, effective `ppd` drops by $4\times$, bringing previously invisible quantization blocks straight into the peak `4–8 cpd` foveal sweet spot.
+
+::: {.callout-note title="Historical Note"}
+For nearly two decades after JPEG-1 (1992), codec developers frequently evaluated quantization tables using `PSNR` on a handful of `512×512` natural photos (`Lena`, `Baboon`, `Peppers`). Only after `SSIM` (2004), `VIF` (2006), `Butteraugli` (2016), and `VMAF` (2016) exposed how badly `PSNR` misranked blocking, ringing, and texture preservation did modern codecs (`AV1`, `JPEG XL`) adopt perceptual rate-distortion optimization in `XYB` or opponent spaces.
+:::
+
+## Benchmark Spotlight {#sec-ch11-benchmark}
+
+In Phase 3 (`bench/metrics/hvs_metrics.py` writing to `bench/results/distortion_results.parquet`), every lossy natural-photo, screenshot, CGI, and sequence run logs `SSIM`, `MS-SSIM`, `VIF`, `DeltaE2000`, `FLIP`, and—where native binaries/libraries are available—`Butteraugli`, `SSIMULACRA2`, `VMAF`, and `LPIPS`.
+
+| Corpus Category | Classic `PSNR`/`SSIM` Failure Mode | Expected Modern HVS Ranking (`distortion_results.parquet`, `(verify)`) |
+| :--- | :--- | :--- |
+| **Screenshots & Text** (`img_text_google_aa`) | `JPEG 4:2:0` gets high `PSNR` despite blurred colored strokes | `Butteraugli` / `SSIMULACRA2` / `DeltaE2000` heavily penalize `4:2:0`, favoring `JXL`/`PNG`/`WebP-lossless` `(verify)` |
+| **Smooth CGI** (Phong & Gouraud `fp16` OpenEXR) | `MSE` misses `8`-bit contour banding on smooth skies | `HDR-FLIP` and `SSIMULACRA2` expose banding immediately `(verify)` |
+| **Natural Ortho / Photos** (`img_cat`, NAIP) | `PSNR` over-penalizes harmless high-freq texture phase shift | `JXL VarDCT` and `AVIF` outperform `JPEG-1` at matched `SSIMULACRA2` `(verify)` |
+
+: Expected perceptual metric behavior across visual domains (Phase 3 empirical values marked `(verify)`). {#tbl-ch11-benchmark-spotlight}
+
+## Media, Hardware & Access {#sec-ch11-media-hardware}
+
+* **Metric Compute Latency vs. Codec Throughput:** Computing `SSIM` or `OKLab` $\Delta E$ takes a few milliseconds per megapixel on CPU SIMD (two separable 1D Gaussian convolutions in AVX2 or NEON), whereas `Butteraugli`, `SSIMULACRA2`, `FLIP`, and `VMAF` run 10–100× slower because they evaluate multi-scale filter banks, Gabor/pyramid decompositions, and opponent-color convolutions across multiple resolutions. Evaluating `LPIPS`/`DISTS` on a CPU without GPU acceleration can easily exceed the encode+decode time of the codec itself—requiring explicit GPU batching (`VGG16` forward passes over $256 \times 256$ tiles) or subsampled tile evaluation in large corpus sweeps.
+* **Encoder Rate-Distortion Optimization (`RDO`) Feedback Loops:** Modern encoders like `libjxl` actually embed simplified `Butteraugli` loops inside `VarDCT` encoding to tune adaptive quantization field weights per `8×8` block—trading modest extra CPU encode time for smaller files at fixed perceptual `JND` without penalizing decoding speed at all.
+* **Display Viewing Distance & Cloud Pyramid Zoom:** Cloud tile viewers (`COG`, `IIIF`, `HTJ2K` `RPCL`) serve progressive overviews whose effective `ppd` changes continuously as users pan and zoom. A lossy tile that passes `SSIMULACRA2 >= 80` at `1:1` native display density can show obvious mosquito noise when zoomed `2×` on a high-DPI screen, or when an analyst drags a slider to brighten dark shadows by `+3 EV` (exposure compensation exposes quantization floor noise that was invisible under standard gamma!).
+
+## Failure, Security & Lineage {#sec-ch11-failure-security}
+
+* **Goodhart's Law on Perceptual Metrics:** When encoders optimize directly against a differentiable perceptual metric (such as tuning neural networks against `SSIM` or `LPIPS` alone), networks learn adversarial high-frequency checkerboards or texture hallucinations that exploit blind spots in the metric while degrading true fidelity [@ch11_ding2020dists]. Always pair perceptual scores with a pixel-level or frequency-spectrum check (`RMSE`, `PSD`).
+* **Color-Profile Stripping (`ICC` / `cICP` Loss) and Gamma Mistakes:** Many lossy pipelines strip embedded `ICC` or `cICP` color-space tags during transcoding, or compute `SSIM` on linear `float32` OpenEXR values without tone-mapping or PQ/sRGB perceptual encoding. Evaluating `SSIM` or $\Delta E_{2000}$ on raw decoded RGB bytes without applying the source-to-target color profile misinterprets wide-gamut (`Display P3`, `Rec. 2020`) pixels as `sRGB`, invalidating every perceptual distance score. Similarly, mixing premultiplied and straight alpha during RGBA comparisons creates dark halos around transparent sprite edges that HVS metrics score inconsistently depending on background compositing color. Always normalize color profiles and alpha compositing provenance (Chapter 37) before running HVS evaluators.
+
+## Try It Yourself {#sec-ch11-try-it}
+
+The companion script [`code/ch11/hvs_metrics_demo.py`](../../code/ch11/hvs_metrics_demo.py) reproduces the exact $3 \times 3$ `SSIM` hand calculation (`0.9641` for `+25` brightness shift vs. `-0.9524` for contrast inversion) and measures `JPEG 4:4:4` vs. `4:2:0` chroma collapse on a `1`-pixel red-on-blue UI stroke:
+
+```bash
+.venv/bin/python code/ch11/hvs_metrics_demo.py
+.venv/bin/pytest -v code/ch11/test_ch11.py
+```
+
+Try lowering `quality=92` to `quality=75` or switching the stroke from horizontal to diagonal (`img[i, i]`) to see how `4:2:0` chroma subsampling interacts with `8×8` DCT ringing on UI edges.
+
+## Key Takeaways {#sec-ch11-takeaways}
+
+* **Human vision is selective and nonlinear:** Brightness adaptation, spatial frequency roll-off (`CSF`), texture masking, and opponent chroma bandwidth explain why `MSE` routinely disagrees with human perception.
+* **`SSIM` separates luminance, contrast, and structure:** Hand calculations confirm that brightness shifts leave contrast and structure intact, while negative covariance drives `SSIM` negative under contrast inversion.
+* **Classical `SSIM` still has blind spots:** Unweighted grayscale `SSIM` misses `4:2:0` chroma bleed on UI text, symmetric variance errors, and HDR CGI contour banding.
+* **Use modern calibrated HVS metrics for visual media:** Use `Butteraugli` / `SSIMULACRA2` for web/UI images, `FLIP` for rendered CGI and HDR comparisons, and `VMAF` for video sequences.
+* **Never trust `LPIPS`/`DISTS` or HVS metrics for measurement data:** Learned perceptual metrics reward plausible hallucinated textures, and every HVS metric discards scientific quantities outside human visual sensitivity.
+
+## Exercises {#sec-ch11-exercises}
+
+### Novice (Conceptual)
+
+1. **CSF and Viewing Distance:** Using the Mannos-Sakrison CSF (@eq-ch11-csf), explain why a `JPEG` mosquito-noise artifact that is completely invisible on a `4K` smartphone held at `35 cm` becomes glaringly obvious when displayed at `100%` pixel zoom on a `27-inch` desktop monitor.
+2. **Why `4:2:0` Destroys UI Text:** Explain physiologically why `YCbCr 4:2:0` chroma subsampling works well on grassy landscapes and skin tones, yet slashes red channel intensity by nearly `50%` on a `1`-pixel red-on-blue code-editor line.
+3. **Positive `VIF > 1.0`:** Why can contrast stretching cause `VIF` (@eq-ch11-vif) to exceed `1.0`, whereas `PSNR` and `SSIM` drop whenever an image diverges from the original?
+
+### Intermediate (Coding & Empirical)
+
+4. **`OKLab` vs. `sRGB` Distance on Chroma Subsampling:** Extend `code/ch11/hvs_metrics_demo.py` to convert the original and `JPEG 4:2:0` / `4:4:4` decoded images into `OKLab` (or `skimage.color.rgb2lab` $\Delta E_{2000}$), and compare the `99th` percentile $\Delta E$ along the `1`-pixel red stroke against global `SSIM` and `PSNR`.
+5. **Texture Masking Experiment:** Generate a $128 \times 128$ image whose left half is a smooth ramp (`gradient`) and whose right half is high-frequency Perlin/Gaussian texture, add identical amplitude $\pm 5$ quantization noise across the whole image, and compare the local `SSIM` map across the left and right halves.
+
+### Expert (Research & Mathematics)
+
+6. **Symmetry Trap in `SSIM` Contrast Term:** Examine the contrast term $c(x, y) = (2\sigma_x\sigma_y + C_2)/(\sigma_x^2 + \sigma_y^2 + C_2)$ in `SSIM`. Show that $c(x, y)$ is symmetric in $(\sigma_x, \sigma_y)$, treating a `2×` loss of contrast ($\sigma_y = \sigma_x / 2$) identically to a `2×` *excess* of contrast ($\sigma_y = 2\sigma_x$) from hallucinated ringing/noise—and explain how `Butteraugli` and `SSIMULACRA2` break this symmetry.
+7. **2AFC Psychophysical Calibration:** Under Thurstone's Case V model for Two-Alternative Forced Choice (`2AFC`) experiments (`ITU-T P.910`), a `75%` observer preference threshold maps to a specific JND step on the latent quality scale. Compute the standard normal deviate $z = \Phi^{-1}(0.75)$ and explain how repeated pairwise comparisons convert raw human choices into calibrated JND curves for `SSIMULACRA2`.
+
+## References {#sec-ch11-references}
+
+::: {#refs}
+:::

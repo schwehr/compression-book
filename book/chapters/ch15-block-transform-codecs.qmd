@@ -1,0 +1,211 @@
+---
+title: "Chapter 15: Block-Transform Classic and Modern Image Codecs"
+subtitle: "Part IV — Major Raster Image Compression Algorithms in Use"
+---
+
+**In this chapter.** Almost every digital photograph on the web, in a camera memory card, or in a satellite RGB browse strip passes through a **block-transform codec**. Starting from `JPEG-1`'s iconic $8 \times 8$ Discrete Cosine Transform (`DCT`) in 1992, engineers spent the next three decades eliminating its sharp block boundaries, `8`-bit dynamic-range ceiling, `4:2:0` chroma smear, and lack of competitive lossless compression—producing `JPEG XR`, `WebP` lossy (`VP8` intra), `HEIF` (`HEVC` intra), `AVIF` (`AV1` intra), `JPEG XL` (`VarDCT` + `Modular`), and `OpenEXR` for visual effects and High Dynamic Range (HDR) rendering. Starting from concrete frequency-domain intuition and an exact `8×8` DCT quantization trace, this chapter walks through every major block-transform image codec in production, explains how `JPEG XL` compresses existing `.jpg` archives bit-exactly by `~16%–22%` (`18.5%` in our companion demo), and exposes dangerous scientific traps such as `OpenEXR` `PXR24`'s silent `float32` truncation. Relevant to **Track A (Zero-to-Practitioner)**, **Track D (Security & Preservation)**, and **Track E (Full Reference)**.
+
+## 15.1 Core Intuition: Dividing Images into Blocks and Discarding High Frequencies {#sec-ch15-intuition}
+
+Look closely at any natural photograph—a portrait, a forest canopy, or an aerial neighborhood. Across most $8 \times 8$ pixel squares (`64` numbers), brightness changes smoothly from left to right and top to bottom; sharp jumps happen only at rare object borders. Yet if you store all `64` pixel intensities individually, *every* number looks roughly the same size (`0..255`), offering no obvious way to drop half of them without poking holes in the grid.
+
+A **2D block transform** solves this by rotating the $64$-dimensional pixel vector into a $64$-dimensional **spatial-frequency basis** (the Discrete Cosine Transform, `DCT`):
+1. The first coefficient (**`DC`**, top-left $(0, 0)$) records the average brightness of the whole $8 \times 8$ block.
+2. The next few low-frequency **`AC`** coefficients record smooth horizontal, vertical, and diagonal ramps across the block.
+3. The remaining `50+` high-frequency `AC` coefficients record fine `1`-pixel checkerboards and texture ripples—which on smooth patches sit close to `0`, and which the Human Visual System barely notices anyway (Chapter 11)!
+
+By dividing each frequency coefficient by a larger quantization step size $Q[u, v]$ at higher frequencies and rounding to the nearest integer, **most of the `64` numbers turn into consecutive zeros**, which run-length + Huffman/ANS entropy coding packs into a tiny fraction of a bit per pixel. Notice why this works mathematically: because the 2D Discrete Cosine Transform is an **orthonormal rotation** (energy-preserving by Parseval's theorem), concentrating `99%` of block variance into just `3` or `4` low-frequency coefficients leaves the remaining `60` coefficients so small that zeroing them out introduces minimal overall squared error—while allowing those `60` zeros to collapse into a single `End-of-Block` marker! In effect, the transform converts *spatial correlation* (neighboring pixels looking alike) into *frequency sparsity* (almost all high-frequency bins equaling zero).
+
+::: {.callout-note title="Intuition Check"}
+Imagine describing a smoothly curved hill to a builder: instead of listing `64` separate elevation posts every `10 cm`, you say *"average height `12.4 m`, tilts upward `1.2 m` to the east, curves slightly downward—and ignore every pebble smaller than `2 cm`."* Block-transform coding trades spatial pixel precision for frequency sparsity. That works wonderfully on natural photos and fails predictably when a sharp `1`-pixel black text character forces the encoder either to keep dozens of high-frequency cosines or ring like a struck bell (`Gibbs` mosquito noise).
+:::
+
+## 15.2 Worked Example: Tracing an `8×8` DCT Block, `JXL` Transcoding, and `OpenEXR` `PXR24` {#sec-ch15-worked}
+
+Let us run three concrete numerical calculations verified by [`code/ch15/dct_and_chroma_demo.py`](../../code/ch15/dct_and_chroma_demo.py):
+
+### Part A: Quantizing an `8×8` Smooth Gradient Through `JPEG` Annex K (`Q50`)
+
+Consider an `8×8` `uint8` block representing a smooth diagonal ramp $x[r, c] = \min(255,\; 60 + 16c + 8r)$ (`64` raw bytes):
+1. **Level Shift (`-128`):** Center unsigned `0..255` values around zero (`[-128, +127]`), giving `[-68, +100]` for this block (whose maximum pixel is `60 + 112 + 56 = 228`).
+2. **Orthonormal 2D `DCT-II`:** Multiply $C (x - 128) C^T$, concentrating almost all energy into the top-left `DC` and first two `AC` entries.
+3. **Divide by ITU-T T.81 Annex K `Q50` Luminance Matrix and Round:** Dividing by `Q[0, 0] = 16`, `Q[0, 1] = 11`, `Q[1, 0] = 12`, ..., `Q[7, 7] = 99` produces the sparse integer array whose top-left `4×4` subblock is:
+   $$\hat{Q}_{\text{top-left}} = \begin{pmatrix} \mathbf{8} & \mathbf{-27} & 0 & \mathbf{-2} \\ \mathbf{-12} & 0 & 0 & 0 \\ 0 & 0 & 0 & 0 \\ \mathbf{-1} & 0 & 0 & 0 \end{pmatrix}$$
+   and **all `59` remaining coefficients (`48` of them outside this `4×4` subblock) collapse to exact `0`!** Notice why `Annex K`'s `Q50` matrix broadly increases from `16` (`DC`) and `11–14` (low `AC`) up to `99–121` in the bottom-right high-frequency corner: human eyes detect small errors in average brightness and coarse ramps immediately (requiring fine steps `10..16`), yet tolerate coarse quantization steps (`80..121`) on `45°` checkerboard frequencies near the corner. In zig-zag scan order (`(0,0) -> (0,1) -> (1,0) -> (2,0) -> (1,1) -> (0,2) -> (0,3) -> (1,2) -> (2,1) -> (3,0)...`), the encoder writes `DC=8`, `AC=[(-27), (-12), (skip 3, -2), (skip 2, -1), EOB]`—ending with `End-of-Block (EOB)` after only the 10th position! Reconstructing via inverse DCT recovers the entire `8×8` block with `RMSE = 1.57` counts.
+
+Notice also how `JPEG-1` scales quality across arbitrary sliders `Q in 1..100`: `Q = 50` uses the exact `Annex K` matrix, `Q < 50` multiplies steps by `(5000 / Q) / 100 = 50 / Q` (coarser steps, smaller files, stronger `8×8` blocking), and `Q > 50` multiplies by `(200 - 2Q) / 100` (clamped at `>= 1`), approaching `Q = 1` everywhere at `Q = 100`.
+
+### Part B: Bit-Exact Lossless `JPEG` $\to$ `JPEG XL` Transcoding
+
+On a synthetic `128×128` RGB test pattern saved as standard baseline `JPEG Q=90` (`4,151 B`), calling `imagecodecs.jpegxl_encode_jpeg()` (`libjxl` lossless JPEG recompression [@ch15_libjxl_repo]) drops the file size to **`3,384 B` (`-18.5%`)** without modifying a single quantized DCT coefficient! Decoding back with `jpegxl_decode_jpeg()` reproduces all `4,151` bytes of the original `.jpg` file **bit-for-bit identically (`rec_jpg == jpg_bytes`)**. Why? Because `JPEG XL` replaces `JPEG-1`'s `DHT` Huffman tables and naive zig-zag run lengths with context-modeled **ANS** entropy coding and cross-channel DCT prediction while storing the exact original headers and markers for lossless reconstruction.
+
+### Part C: The `OpenEXR` `PXR24` Float32 Trap
+
+Now test `OpenEXR`'s `PIZ` versus `PXR24` compression on a `64×64` `float32` HDR array around `1000.0 + 0.000123456 * (x + y)` (`16,384 B` raw) using [`code/ch15/dct_and_chroma_demo.py`](../../code/ch15/dct_and_chroma_demo.py):
+* **`OpenEXR PIZ` (lossless wavelet + Huffman):** `7,166 B`, **`L_inf = 0.0`** (bit-exact!).
+* **`OpenEXR PXR24`:** `735 B` (`10×` smaller than `PIZ`!), **yet `L_inf = 0.00775`!** Why did `PXR24` corrupt a `float32` array when it is documented as lossless for `fp16` (`HALF`) and `uint32`? Because `PXR24` truncates `32`-bit `FLOAT` values down to `24` bits (`1` sign + `8` exponent + `15` mantissa bits, dropping the bottom `8` mantissa bits!) before delta-encoding and `zlib` compression—a silent lossy trap if an engineer mistakes `PXR24` for a universal lossless OpenEXR mode!
+
+## 15.3 `JPEG-1` (`ITU-T T.81`) Architecture [*] {#sec-ch15-jpeg1}
+
+Standardized in 1992 as **ITU-T Recommendation T.81 / ISO/IEC 10918-1** [@ch15_itu_t81], `JPEG-1` defines four distinct operational modes beneath one marker-segment framing syntax:
+
+### `2D DCT-II` Transform, Zig-Zag Order, and Quality Scaling
+
+Formally, the orthonormal `8×8` Type-II Discrete Cosine Transform maps level-shifted spatial block $f[r, c] = x[r, c] - 128$ ($r, c \in \{0, \dots, 7\}$) to frequency coefficients $F[u, v]$ ($u, v \in \{0, \dots, 7\}$):
+$$F[u, v] = \frac{1}{4}\alpha(u)\alpha(v) \sum_{r=0}^{7}\sum_{c=0}^{7} f[r, c] \cos\!\left(\frac{(2r+1)u\pi}{16}\right)\cos\!\left(\frac{(2c+1)v\pi}{16}\right),$$
+where $\alpha(0) = 1/\sqrt{2}$ and $\alpha(k) = 1$ for $k > 0$. Notice that $F[0, 0] = \frac{1}{8}\sum f[r, c]$ (`DC`) is strictly proportional to the block's spatial mean, while increasing $(u, v)$ corresponds to finer vertical and horizontal cosine oscillations. After dividing by the `DQT` quantization matrix ($\hat{F}[u, v] = \mathrm{round}(F[u, v] / Q[u, v])$), the encoder serializes `DC` differentially from the previous block's `DC` (`DPCM`), and traverses the `63` `AC` coefficients along a diagonal **zig-zag scan** (`(0,1) -> (1,0) -> (2,0) -> (1,1) -> (0,2) -> ... -> (7,7)`) so low frequencies appear first and trailing high-frequency zeros terminate cleanly with a single `End-of-Block (EOB)` symbol `(0, 0)`.
+
+### Marker Segments (`0xFFxx`) and the Four `JPEG-1` Modes
+
+Every JPEG codestream consists of big-endian 2-byte marker tags (`0xFF` followed by a non-zero type byte, with `0xFF00` byte-stuffing whenever `0xFF` occurs naturally inside entropy-coded scans):
+* **`SOI` (`0xFFD8`) / `EOI` (`0xFFD9`):** Start / End of Image.
+* **`SOF0` (`0xFFC0`):** Baseline sequential DCT (`8`-bit, up to `2` DC / `2` AC Huffman tables, universal browser/device compatibility).
+* **`SOF1` (`0xFFC1`):** Extended sequential (`8` or `12`-bit, up to `4` Huffman tables; `12`-bit `JPEG` is widely used in medical `DICOM` radiography!).
+* **`SOF2` (`0xFFC2`):** Progressive DCT—encodes all blocks across multiple scans using **Spectral Selection** (sending `DC` across the whole image first, then low `AC` bands `1..5`, then `6..63`) and **Successive Approximation** (bit-plane MSB-to-LSB refinement!). Note that optimizing Huffman tables on progressive `SOF2` (`mozjpeg` / `jpegtran -progressive`) typically cuts file size `3%–8%` *smaller* than baseline `SOF0` while rendering blurry-to-sharp previews on slow links!
+* **`SOF3` (`0xFFC3`):** **Lossless Sequential (`Process 14`)**—no DCT and no quantization! Instead, uses one of `7` spatial DPCM predictors from `Left` ($a$), `Top` ($b$), and `Top-Left` ($c$) (`1: a`, `2: b`, `3: c`, `4: a+b-c`, `5: a+(b-c)/2`, `6: b+(a-c)/2`, `7: (a+b)/2`) + Huffman coding (`SOF3`; arithmetic lossless is `SOF11`, `DICOM 1.2.840.10008.1.2.4.57` / `.70`).
+* **`DQT` (`0xFFDB`) & `DHT` (`0xFFC4`):** Quantization tables (`8`-bit or `16`-bit precision) and Huffman prefix code tables. Notice that in `TIFF COMPRESSION_JPEG (7)`, shared `DQT`/`DHT` tables are factored out into `TIFFTAG_JPEGTABLES (347)` so every tile omits duplicate table headers! Using `GDAL`'s `JPEGTABLESMODE=1` (quantization only), `2` (Huffman only), or `3` (both, default `1` in `GDAL GTiff`) eliminates hundreds of bytes of redundant marker overhead per `256×256` tile—and pairing `COMPRESS=JPEG` with `PHOTOMETRIC=YCBCR` triggers `libjpeg` `4:2:0` chroma subsampling inside GeoTIFFs (save `PHOTOMETRIC=RGB` or lossless `ZSTD` whenever subpixel map lines must stay crisp!).
+* **`DRI` (`0xFFDD`) & `RST0..RST7` (`0xFFD0..0xFFD7`):** Restart interval in Minimum Coded Units (`MCUs`), resetting DC prediction and byte alignment so bit errors stop at the next restart boundary (Chapter 35).
+
+### Rate-Distortion Optimization Inside Legacy `JPEG-1` (`mozjpeg` / Trellis Quantization)
+
+Because every baseline `JPEG` decoder must obey `ITU-T T.81` syntax identically, you might assume all encoders at `Q = 85` produce roughly the same file size. In practice, modern `JPEG-1` encoders like **`mozjpeg`** and **`jpegli`** shrink baseline `.jpg` files by **`10%–18%`** at equal `SSIM`/`Butteraugli` without breaking compatibility with a single 1995 browser! They pull three completely legal encoder-side levers:
+1. **Custom Two-Pass Huffman Tables (`DHT`):** Instead of using Annex K's generic sample Huffman tables, the encoder counts exact symbol frequencies across the image and builds optimal bounded-length prefix codes (`optimize_coding=True`), saving `3%–6%` immediately.
+2. **Trellis Quantization (Lagrangian RDO per Coefficient):** Rather than rounding every DCT coefficient blindly to $\mathrm{round}(F[u, v]/Q[u, v])$, Trellis quantization runs Viterbi dynamic programming along the zig-zag sequence of all `63` `AC` coefficients to minimize $D + \lambda R$—dropping isolated trailing `±1` coefficients that cost expensive zero-run + Huffman bits when dropping them barely increases `MSE`, saving another `5%–10%`.
+3. **Zero-Cost `jpegtran -progressive` Lossless Re-Scan:** Converting baseline `SOF0` files into progressive `SOF2` with optimized multi-scan Huffman tables reduces file size losslessly while giving slow links coarse-to-sharp progressive rendering.
+
+### Color Transform (`YCbCr`), Chroma Subsampling (`4:4:4`, `4:2:2`, `4:2:0`), and `MCU` Edge Padding
+
+Before DCT coding, RGB pixels undergo the ITU-R BT.601 full-range linear transform to luminance $Y$ and chrominance $(C_b, C_r)$:
+$$Y = 0.299R + 0.587G + 0.114B, \quad C_b = 128 - 0.168736R - 0.331264G + 0.5B, \quad C_r = 128 + 0.5R - 0.418688G - 0.081312B.$$
+At **`4:4:4`**, all three planes stay at full resolution (`8×8` MCU). At **`4:2:2`**, chroma planes halve horizontally (`16×8` MCU). At **`4:2:0`** (the web default), chroma planes halve both horizontally and vertically (`16×16` MCU: four $8\times 8$ `Y` blocks sharing one $8\times 8$ `Cb` and one $8\times 8$ `Cr` block), saving `50%` of raw uncompressed channel samples at the cost of chromatic bleed across 1-pixel edges (Section 11.2). Notice two subtle operational pitfalls in `JPEG-1`:
+1. **Non-Multiple Dimensions (`MCU` Edge Padding):** If image width or height is not divisible by `16` (for `4:2:0`) or `8` (for `4:4:4`), the encoder must replicate edge pixels out to the next `MCU` boundary. Poorly written encoders that zero-pad with black `(0, 0, 0)` instead of replicating border pixels inject massive artificial high-frequency steps along right/bottom margins, creating ringing that leaks inward across the entire border block!
+2. **RGB-to-YCbCr Round-Trip Drift:** Even with `Q=100` (`Q[u, v] = 1` everywhere!), `8`-bit integer rounding inside `RGB -> YCbCr -> RGB` introduces `±1..2` count rounding noise unless `SOF3` lossless or reversible color transforms are used. Consequently, baseline `JPEG Q=100` is **never lossless**!
+
+## 15.4 Transition and Video-Intra Image Codecs: `JPEG XR`, `WebP` Lossy, `HEIF`, and `AVIF` {#sec-ch15-webp-avif-heif}
+
+Between 2007 and 2020, three distinct waves sought to surpass `JPEG-1`'s `8×8` DCT limits:
+
+* **`JPEG XR` (`ITU-T T.832` / `ISO/IEC 29199-2` [@ch15_itu_t832]):** Originating as Microsoft HD Photo, `JPEG XR` replaces the non-overlapping `8×8` DCT with a **two-stage lapped biorthogonal lifting transform** (optional `4×4` Photo Overlap Transform pre-filter applied *before* the `4×4` Photo Core Transform at each of the two hierarchical stages, straddling adjacent block boundaries with integer lifting steps), eliminating visible block seams at low bitrates! Paired with reversible integer `YCoCg-R` ($C_o = R - B$, $t = B + \lfloor C_o / 2 \rfloor$, $C_g = G - t$, $Y = t + \lfloor C_g / 2 \rfloor$—exact integer-to-integer reversibility!) and native `8/16`-bit integer, fixed-point, and `fp16`/`fp32` HDR support (via flexible mantissa/exponent flexbits splitting), it saw adoption in Windows/DirectX HDR screenshots (`scRGB`), though limited browser support curtailed web uptake.
+* **`WebP` Lossy (`VP8` Intra inside `RIFF`, `RFC 6386` [@ch15_rfc6386; @ch15_webp_riff]):** Extracts the intra-frame codec of Google's `VP8` video standard: splits images into `16×16` macroblocks (or `4×4` sub-blocks), predicts each block spatially from top and left reconstructed pixels (`DC`, `V`, `H`, `TM` TrueMotion $P = L + T - TL$, and `6` directional angles on `4×4`), transforms residuals via a `4×4` integer DCT (plus `4×4` Walsh-Hadamard `WHT` on `16×16` DC terms to capture macroblock correlation), encodes with a binary **boolean arithmetic coder** using static per-frame header-signalled probabilities, and applies an in-loop deblocking filter across `4×4` and `16×16` edges. Compared to `JPEG-1`, `WebP` lossy cuts file sizes `~25%–35%` at low-to-medium web bitrates, though its mandatory `4:2:0` chroma subsampling and aggressive smoothing soften fine textures and sharp colored text.
+* **`HEIF` (`ISO/IEC 23008-12`) and `AVIF` (`aomediacodec.github.io/av1-avif/` [@ch15_avif_spec; @ch15_av1_spec]):** Both use the **ISO Base Media File Format (`ISOBMFF`)** box container (`ftyp` brands `heic` for `HEVC` intra vs. `avif`/`avis` for `AV1` intra, storing image item properties inside `meta` $\to$ `iprp`/`iloc` boxes alongside `mdat` bitstreams) to bundle still images, multi-exposure bursts, alpha auxiliary items, depth maps, and HDR `cICP`/`PQ`/`HLG` metadata. **`AVIF`** leverages `AV1`'s massive coding toolkit: `128×128` superblocks with recursive split/T-split down to `4×4`–`64×64` intra prediction/transform blocks, `56` directional intra-prediction angles plus `Paeth` and smooth `CFL` (chroma-from-luma!) prediction, `DCT`/`ADST`/`Flip-ADST`/Identity transform combinations, **Constrained Directional Enhancement Filter (`CDEF`)**, **Loop Restoration** (Wiener and self-guided filters), optional **film-grain synthesis** (modeling sensor grain parametrically via AR coefficients instead of wasting bits encoding random noise!), `8/10/12`-bit depth, `4:4:4`/`4:2:2`/`4:2:0` chroma, and **Screen Content Tools** (Palette mode + Intra Block Copy `IBC`, letting `AVIF` copy repeated UI buttons and glyphs directly from already-decoded regions!). While `HEIF` (`HEVC`) suffers tangled patent licensing pools, `AVIF` is backed royalty-free by the Alliance for Open Media (`AOMedia`). Notice also **`JPEG XT` (`ISO/IEC 18477`)**, which layered HDR `16`-bit and lossless residual extensions backward-compatibly inside `APP11` marker boxes of legacy `8`-bit `.jpg` files, though `AVIF` and `JPEG XL` largely superseded it in web and imaging ecosystems.
+
+### Choosing Among `JPEG-1`, `WebP`, `AVIF`, and `JPEG XL` in Practice
+
+No single block-transform codec wins every operational axis simultaneously:
+1. **Universal Legacy Compatibility (`JPEG-1`):** Every embedded device, web scraper, email client, and camera reads `SOF0` `JPEG` natively. When forced to ship `.jpg`, use `mozjpeg` / `jpegtran -progressive` with `4:4:4` for graphics or `4:2:0` for natural photos.
+2. **Ultra-Low-Bitrate Web Photos (`AVIF` vs. `WebP`):** `AVIF` dominates small mobile hero photos (`< 0.3 bpp`), whereas `WebP` encodes far faster on older servers when `AVIF` (`libaom`) CPU budgets are tight. On synthetic UI screenshots where lossless PNG is too big, `AVIF 4:4:4` Screen Content mode (`IBC` + Palette) rivals `WebP` lossless at low lossy bitrates.
+3. **High-Fidelity Photography, HDR, Lossless Archiving & Legacy Migration (`JPEG XL`):** `JPEG XL` delivers top visual fidelity at `0.5–1.5 bpp`, handles `16`-bit/float `Modular` lossless cleanly without bit-depth clamping, preserves smooth HDR gradients (`PQ`/`HLG` via `cICP`/`ICC`) without banding, and shrinks existing `.jpg` collections `~16%–22%` losslessly (`18.5%` on our demo) while guaranteeing bit-exact `.jpg` restoration for archival provenance.
+
+::: {.callout-warning title="Trap Alert"}
+**`AVIF` Tile Limits & Film-Grain Synthesis Hazards:** In `AV1`/`AVIF`, level/profile maximum frame dimension caps plus the `4096 × 2304` luma tile limit mean giant `16k × 16k` geospatial rasters require multi-tile `grid` items in `HEIF`/`AVIF` (making decoding and metadata stitching brittle across readers). Furthermore, **never enable `AV1` film-grain synthesis** on remote sensing, SAR, or astronomical imagery: it strips real pixel noise and injects synthetic pseudo-random grain at decode time!
+:::
+
+## 15.5 `JPEG XL` (`ISO/IEC 18181`) and `OpenEXR` HDR Codecs [*] {#sec-ch15-jxl-openexr}
+
+### `JPEG XL` (`ISO/IEC 18181` / `libjxl`)
+
+Designed specifically as a universal, royalty-free replacement for *both* `JPEG` and `PNG`/`WebP` [@ch15_iso_18181_1; @ch15_libjxl_repo], **JPEG XL** unifies two complementary modes inside one codestream (wrapped either as raw `.jxl` codestream or `ISOBMFF` boxes with `EXIF`/`XMP`/`ICC` metadata):
+
+1. **`VarDCT` (Lossy Perceptual Mode):**
+   * Converts RGB to linear light and then into the cube-root perceptual **`XYB`** opponent space ($X = \frac{L - M}{2}$, $Y = \frac{L + M}{2}$, $B = S$ after opsin bias and cube-root compression), allocating bits strictly in proportion to human cone discrimination rather than raw sRGB channels—eliminating `4:2:0` colored-text bleed while beating `YCbCr` efficiency!
+   * Dynamically chooses transform block sizes from **`2×2` and `4×4`** (on sharp edges/text) up to **`64×64`, `128×128`, or `256×256`** (on smooth gradients and skies—even supporting non-square `16×32`, `32×8` rectangular blocks and `AFV` corner-symmetric transforms!), preventing blocking and mosquito ringing simultaneously.
+   * Applies an explicit **Gaborish** deblocking/sharpening pre-filter (`3×3` inverse blur kernel that pre-compensates quantization smoothing), adaptive quantization maps steered by `Butteraugli`, **Edge-Preserving Filter (`EPF`)**, optional **Splines** (analytical vector curves for hair/wires) and **Patches** (reusing repeated UI/text sprites!), and **rANS** entropy coding.
+   * Supports progressive multi-resolution decoding (`LF` DC+low-frequency `8×`-downsampled preview first, followed by saliency-ordered high-frequency `HF` groups) down to arbitrary byte prefixes.
+2. **`Modular` (Lossless & Near-Lossless Mode):**
+   * Supports `1..32`-bit integers and `fp16`/`fp32` floats across arbitrary channel counts (multispectral, depth, alpha, palette), plus **Squeeze** (a reversible integer Haar-like multi-resolution wavelet transform enabling progressive lossless decoding!).
+   * Uses reversible color transforms (`RCT`, including `YCoCg-R` and `SubtractGreen` permutations), a **Meta-Adaptive (`MA`) decision tree** choosing among spatial pixel predictors (`Zero`, `W`, `N`, `NW`, `Gradient`, and weighted adaptive neighbor ensembles!) per pixel context, and `rANS` coding—routinely beating `PNG` by **`30%–45%`** and matching or beating `WebP` lossless without `VP8L`'s `8`-bit RGB restriction!
+3. **Lossless `JPEG-1` Recompression:** Directly re-encodes legacy `.jpg` DCT blocks (`~16%–22%` smaller) with bit-exact `.jpg` reconstruction (Section 15.2), making storage migration completely risk-free for massive web photo archives.
+
+#### Tuning `JPEG XL` Effort Tiers and `Modular` vs. `VarDCT` Boundaries
+
+In `libjxl` (`cjxl` / `imagecodecs`), two parameters govern almost every deployment decision: **`distance`** (target perceptual `Butteraugli` JND distance: `0.0` = strictly lossless, `1.0` = visually lossless threshold roughly matching `JPEG Q=90`, `2.0` = high-quality web delivery) and **`effort`** (`1..9`, default `7`: `1–3` disable heavy adaptive quantization searches and MA tree pruning for real-time speed, while `8–9` run exhaustive `Patches` sprite matching and deep `MA` trees). Beware one critical boundary rule: **always switch explicitly to `Modular` lossless (`distance=0`) whenever compressing `16`-bit scientific rasters, UI sprites needing exact RGB values, or alpha masks**, and reserve `VarDCT` for perceptual photography and web visualization!
+
+### `OpenEXR` (`openexr.com`) — Visual Effects & Linear HDR Renderers
+
+Created by Industrial Light & Magic (`ILM`) for film VFX and physically based ray tracing (`Mitsuba`, `Blender`, `Unreal`), **`OpenEXR`** [@ch15_openexr_tech] stores arbitrary named channels (`R, G, B, A, Z, N.x, ...`) in `UINT` (`32`-bit), `HALF` (`fp16`), or `FLOAT` (`fp32`), with explicit scanline or tile **chunk offset tables** immediately following the file header for fast multi-threaded read/write and crop seeking. Crucially, `OpenEXR 2.0+` also supports **multi-part** files and **deep data** (storing variable-length lists of samples per pixel for volumetric smoke and depth-compositing mattes), compressing each channel independently according to its numeric type (`UINT` vs. `HALF` vs. `FLOAT`) so `Z`-depth stays exact while beauty RGB uses `PIZ` or `DWAB`. It offers twelve built-in compression strategies:
+
+| Method | Lossless? | Granularity | Target Niche & Mechanism |
+| :--- | :---: | :--- | :--- |
+| **`NONE` / `RLE`** | Yes | Scanline | Uncompressed or fast byte-plane RLE on flat mattes |
+| **`ZIPS` / `ZIP`** | Yes | `1` / `16` lines | Byte-plane predictor + `zlib` DEFLATE (`ZIP` beats `ZIPS` in ratio) |
+| **`PIZ`** | Yes | `32` lines | Haar-like integer wavelet + Huffman on `16`-bit chunks (best lossless on noisy ray-traced renders!) |
+| **`PXR24`** | **`HALF`/`UINT` only!** | `16` lines | **Lossy `float32` $\to$ `24`-bit truncation** + delta + `zlib` |
+| **`B44` / `B44A`** | Lossy (`HALF`) | `4×4` blocks | Fixed-rate `~44%` packing for real-time film playback (`B44A` skips uniform blocks) |
+| **`DWAA` / `DWAB`** | Lossy | `32` / `256` lines | `8×8` DCT + non-linear perceptual curve + Huffman (`dwaCompressionLevel`, default `45`) |
+| **`HTJ2K256` / `HTJ2K32`** | Yes | `256` / `32` lines | High-Throughput JPEG 2000 lossless chunk compression |
+
+: Complete `OpenEXR` channel compression options (`openexr.com/en/latest/TechnicalIntroduction.html`). {#tbl-ch15-openexr}
+
+Notice why **`PIZ`** dominates lossless `OpenEXR` rendering workflows: Monte Carlo path-traced CGI frames contain fine high-frequency rendering variance across `fp16` channels where byte-plane `ZIP` struggles, whereas `PIZ`'s integer Haar wavelet + range-remapping + Huffman collapses smooth surfaces while encoding residual noise efficiently. Meanwhile, **`DWAA`/`DWAB`** (contributed by DreamWorks Animation) first maps linear HDR RGB into a smooth nonlinear perceptual curve (approximating human contrast sensitivity across bright highlights), converts to `YCbCr`, runs `8×8` DCT + run-length + zlib/Huffman across `32`-line (`DWAA`) or `256`-line (`DWAB`) chunks, and preserves auxiliary `alpha` channels losslessly via RLE—delivering **`10×–30×` compression** on VFX beauty plates while decoding fast enough for editorial playback! Similarly, **`B44` / `B44A`** packs every `4×4` block of `16` `fp16` pixels into a fixed `14`-byte record (one `16`-bit base value + one `6`-bit shift + `15` `6`-bit shifted differences = `112` bits = `14` bytes, achieving exact `14 / 32 = 43.75%` fixed size so disk playback throughput becomes strictly predictable for DI color grading!), while `B44A` collapses uniform flat `4×4` blocks down to `3` bytes. And **`HTJ2K256` / `HTJ2K32`** brings lossless High-Throughput JPEG 2000 into modern `OpenEXR` pipelines for high-speed multi-channel archiving.
+
+## Benchmark Spotlight {#sec-ch15-benchmark}
+
+Phase 3 (`bench/results/bench_results.parquet` and `distortion_results.parquet`) evaluates `JPEG-1`, `JPEG XR`, `WebP`, `AVIF`, `JPEG XL` (`Modular` & `VarDCT`), and `OpenEXR` across natural photos, screenshots, and rendered CGI (`Gouraud`, `Phong`, ray-traced, radiosity, game framebuffers).
+
+| Domain Category | Expected Pareto Winner (Phase 3 `(verify)`) | Key Metric Divergence / Artifact |
+| :--- | :--- | :--- |
+| **Natural Ortho / Photos** | `JPEG XL VarDCT` / `AVIF` $\gg$ `WebP` $\gg$ `JPEG-1` `(verify)` | `AVIF` smooths micro-texture unless tuned; `JXL` preserves film grain cleanly `(verify)` |
+| **UI Screenshots (Mixed Text+Photo)** | `JPEG XL` (`VarDCT`/`Modular`) & `AVIF 4:4:4` `(verify)` | `JPEG 4:2:0` & `WebP 4:2:0` smear colored 1-px text (`Butteraugli`/`FLIP` spike) `(verify)` |
+| **Rendered CGI (`fp16` OpenEXR)** | Lossless: `OpenEXR PIZ` / `JXL Modular`; Lossy: `DWAB` / `JXL` `(verify)` | `PXR24` corrupts `fp32` depth/normal passes; `B44` introduces `4×4` block posterization `(verify)` |
+
+: Expected rate-distortion and speed tradeoffs across block-transform codecs (Phase 3 values marked `(verify)`). {#tbl-ch15-benchmark-spotlight}
+
+## Media, Hardware & Access {#sec-ch15-media-hardware}
+
+* **Hardware ASIC Saturation (`JPEG-1`, `HEVC`, `AV1`) vs. Pure Software (`JPEG XL`):** Nearly every smartphone SoC, camera ISP, and discrete GPU ships dedicated fixed-function silicon for `JPEG-1` (`nvJPEG`) and `HEVC`/`AV1` (`NVENC`/`NVDEC`, Apple Media Engine), decoding `4K` frames at minuscule `pJ/pixel` energy. By contrast, `JPEG XL` achieves high multi-core SIMD speeds via Google's `Highway` library (`AVX2`/`AVX-512`/`NEON`, Chapter 32) on CPUs, though hardware decode silicon remains sparse. Note also the asymmetry in encoding complexity: `AVIF` (`libaom` at default quality-effort presets) can spend `10×–50×` more CPU time encoding a `4K` frame than `libjpeg-turbo` or `libwebp`, whereas `SVT-AV1` narrows that gap substantially using multi-threaded tile/row parallelism.
+* **Tile / Scanline Random Access (`OpenEXR` vs. `JPEG`/`AVIF`):** `OpenEXR` stores explicit scanline/tile offset tables immediately after its header, enabling O(1) crop reading of a `64×64` render tile from a `16K` EXR frame—critical in visual-effects compositors (`Nuke`, `Houdini`) panning across multi-gigabyte multi-layer renders. Conversely, standard monolithic `JPEG-1`, `WebP`, `AVIF`, and `JPEG XL` files must decode from the top-left corner down to the requested row unless tiled externally (`TIFF`/`COG` with `COMPRESS=JPEG/WEBP/JXL`!). In `OpenEXR`, using `ZIP` (`16` scanlines/chunk) vs. `ZIPS` (`1` scanline/chunk) directly trades compression ratio for single-row streaming latency.
+* **Progressive Rendering Over Slow Links:** Progressive `JPEG` (`SOF2`), `JPEG XL` (`LF` pass first), and `JPEG XR` frequency-ordered tiles let web browsers paint a recognizable low-frequency preview after fetching just the first `10%–20%` of bytes, whereas baseline sequential `SOF0` `JPEG` paints only the top few rows at `20%` download! Notice one memory caveat on decoding: progressive `SOF2` requires the decoder to keep a full-image coefficient buffer (`16`-bit integers per DCT coefficient across all 3 components—`6` bytes/pixel, i.e., **`2×` the decoded `3`-B/px 8-bit RGB buffer** in temporary coefficient RAM for large `4K` or `16K` images!) while accumulating passes, whereas sequential `SOF0` streams MCU strip buffers in `O(W)` RAM. For memory-constrained embedded devices, `SOF0` wins on RAM while `SOF2` and `JPEG XL` win on perceived latency.
+
+## Failure, Security & Lineage {#sec-ch15-failure-security}
+
+::: {.callout-important title="Security & Resilience"}
+1. **EXIF/APP Marker Forensics & Q-Table Fingerprinting:** Every `JPEG-1` file embeds its exact `8×8` quantization matrices inside `DQT` (`0xFFDB`). Forensic tools (`forensics.py`, Chapter 37) read `DQT` tables directly to identify camera models, estimate quality settings, and detect **double JPEG compression** via periodic spikes in DCT coefficient histograms! Similarly, stripping `EXIF` orientation tags (`Orientation = 6`) during automated transcoding silently rotates aerial or clinical photographs sideways unless orientation transforms are baked into pixels first (`exiftran`/`jpegtran`).
+2. **Parser Attack Surfaces (`libjpeg`, `libjxl`, `OpenEXR`):** Out-of-bounds reads/writes in `libjxl`'s internal JPEG decoder during JPEG recompression (`CVE-2024-11403`) and stack-exhaustion denial of service on crafted bitstreams (`CVE-2024-11498`), malformed `DQT`/`DHT` tables in legacy `JPEG` decoders, and integer overflows in oversized `SOF`/`OpenEXR` chunk offset tables highlight why untrusted user images must enforce strict memory budgets and progressive fuzzing (`OSS-Fuzz`, Chapter 36). Memory-safe Rust decoders (`zune-jpeg`, `jxl-oxide`) eliminate buffer-overflow CVEs at the language level (Chapter 28).
+3. **`PXR24` & `4:2:0` Silent Data Corruption:** Saving linear `float32` `Z`-depth maps or normal vectors in `OpenEXR PXR24` truncates `8` mantissa bits silently, while defaulting `JPEG`/`WebP` exports to `4:2:0` blurs subpixel UI edges and scientific overlays irreversibly. Always validate `L_inf` and channel types in CI before archiving renders or maps.
+:::
+
+::: {.callout-note title="Historical Note"}
+From 1992 until the late 2010s, `JPEG-1` (`T.81`) survived every challenger—including `JPEG 2000` (2000) and `JPEG XR` (2009)—because `JPEG-1` was royalty-free (`SOF0` baseline), hardware-accelerated everywhere, and trivial to decode. Only when web bandwidth demands drove tech giants to build hardware-backed video-derived stills (`WebP`, `HEIF`, `AVIF`) and multi-purpose perceptual + lossless codecs (`JPEG XL`) did `JPEG-1`'s 30-year monopoly finally fracture (`Appendix A`).
+:::
+
+## Try It Yourself {#sec-ch15-try-it}
+
+The companion script [`code/ch15/dct_and_chroma_demo.py`](../../code/ch15/dct_and_chroma_demo.py) performs the `8×8` DCT-II + `Q50` quantization trace (`5/64` non-zero coefficients, `RMSE = 1.57`), verifies bit-exact `JPEG -> JPEG XL` lossless recompression (`4,151 B -> 3,384 B`), and exposes `OpenEXR PXR24`'s `float32` error (`L_inf = 0.00775`) compared to lossless `PIZ`:
+
+```bash
+.venv/bin/python code/ch15/dct_and_chroma_demo.py
+.venv/bin/pytest -v code/ch15/test_ch15.py
+```
+
+Extend the script by encoding a `256×256` smooth `uint8` gradient + crisp `1`-pixel text overlay with `imagecodecs.jpegxl_encode(..., lossless=True)` vs. `lossless=False, effort=7` and `imagecodecs.avif_encode(...)` to inspect compressed sizes and $L_\infty$ error across text borders.
+
+## Key Takeaways {#sec-ch15-takeaways}
+
+* **Block transforms trade spatial smoothness for frequency sparsity:** Dividing `2D DCT` coefficients by frequency-weighted quantization matrices collapses smooth blocks to a handful of non-zeros plus `EOB`.
+* **Never trust `4:2:0` on screenshots, maps, or lines:** `JPEG-1`, `WebP` lossy, and default `AVIF 4:2:0` halve chroma resolution vertically and horizontally—always switch to `4:4:4`, `JPEG XL` (`XYB`/`Modular`), or `AVIF` Screen Content Tools for synthetic graphics.
+* **`JPEG XL` bridges legacy and modern worlds:** `VarDCT` replaces `8×8` blocks with adaptive `2×2..256×256` transforms in `XYB`, `Modular` beats `PNG` across `1..32`-bit and float inputs, and lossless JPEG transcoding shrinks legacy `.jpg` archives `~16%–22%` (`18.5%` in our demo) bit-for-bit reversibly.
+* **`AVIF` brings video-grade intra coding to stills—carefully:** `AV1` intra blocks, `CDEF`, and screen tools yield top photo efficiency, yet `4096`-px tile caps and film-grain synthesis require strict guardrails on scientific rasters.
+* **Watch `OpenEXR PXR24` on `float32`:** `PXR24` is lossless *only* on `fp16` (`HALF`) and `uint32`—it silently truncates `float32` to `24` bits; use `PIZ`, `ZIP`, or `HTJ2K256` for true lossless `float32` CGI renders.
+
+## Exercises {#sec-ch15-exercises}
+
+### Novice (Conceptual)
+
+1. **Why `JPEG` Rings Around Sharp Letters:** Explain in frequency terms why an $8 \times 8$ block containing a flat sky compresses with `3` non-zero `DCT` coefficients (`RMSE < 1`), whereas an $8 \times 8$ block containing a crisp `1`-pixel black letter `T` on white paper keeps dozens of high-frequency `AC` coefficients and produces faint ripples (`Gibbs` ringing) around the letter at low quality.
+2. **Picking an `OpenEXR` Compressor:** A VFX studio renders two EXR passes: (a) a noisy Monte Carlo path-traced `fp16` beauty pass requiring bit-exact archiving, and (b) a `float32` camera-space depth (`Z`) pass requiring exact `32`-bit precision for compositing. Which `OpenEXR` compression mode should they pick for each pass, and why does `PXR24` fail pass (b)?
+3. **Why `JPEG XL` Shrinks Old `.jpg` Files Losslessly:** Explain conceptually how `JPEG XL` can shrink an existing `.jpg` file by `20%` and reconstruct the exact original `.jpg` byte-for-byte without touching the pixel values.
+
+### Intermediate (Coding & Empirical)
+
+4. **`Q50` Scaling & Quality Curve:** Modify `dct_quantize_8x8` in `code/ch15/dct_and_chroma_demo.py` to implement the standard IJG quality-scaling formula $S = 5000 / Q$ (for $Q < 50$) and $S = 200 - 2Q$ (for $Q \ge 50$), with $Q_{\text{scaled}} = \mathrm{clip}(\lfloor (Q_{50} \cdot S + 50)/100 \rfloor, 1, 255)$. Sweep $Q \in \{10, 30, 50, 75, 90, 95\}$ and plot non-zero coefficient count vs. `RMSE`.
+5. **Codec Showdown on Mixed Text+Photo:** Generate a `512×512` RGBA synthetic dashboard containing a smooth radial Phong gradient on the left and `1`-pixel crisp colored text on the right. Encode with `JPEG (4:2:0 & 4:4:4)`, `WebP` (lossy & lossless), `AVIF`, and `JPEG XL` (`VarDCT` & `Modular`), comparing `bpp`, `SSIM`, and `L_inf` over the text region.
+
+### Expert (Research & Mathematics)
+
+6. **Energy Compaction of 1D `DCT-II` on `AR(1)` Markov Sources:** For an `8`-sample 1D `AR(1)` process with covariance matrix $\Sigma_{ij} = \rho^{|i-j|}$ ($\rho = 0.95$), compute the diagonal variances of $C \Sigma C^T$ (where $C$ is the orthonormal `8×8` `DCT-II` matrix) vs. the exact `Karhunen-Loève Transform (KLT)` eigenvalues of $\Sigma$, and verify how closely `DCT-II` approaches optimal `KLT` energy compaction as $\rho \to 1$.
+7. **2D `8×8` `DCT-II` Separability Proof:** Prove that the 2D orthonormal `8×8` `DCT-II` requires only $2 \times 8^3 = 1{,}024$ multiply-adds via row-column separability instead of $8^4 = 4{,}096$ for a naive 2D matrix multiply (and explain how fast butterfly algorithms like Loeffler/Arai-Agui-Nakajima reduce 1D `8`-point `DCT` to just `5–11` multiplications in hardware and `libjpeg-turbo` SIMD).
+
+## References {#sec-ch15-references}
+
+::: {#refs}
+:::

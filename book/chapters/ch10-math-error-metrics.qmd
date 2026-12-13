@@ -1,0 +1,242 @@
+---
+title: "Chapter 10: Mathematical, Statistical, and Numerical Error Metrics"
+subtitle: "Part III — Measuring Distortion: Comparing Original and Lossy Results"
+---
+
+**In this chapter.** The moment a compression algorithm discards even a single bit of information, we face a deceptively difficult question: *how close is the reconstructed array $\hat{x}$ to the original $x$?* Most engineers reach reflexively for Mean Squared Error (MSE) or Peak Signal-to-Noise Ratio (PSNR), treating a single scalar decibel figure as a universal verdict on quality. Yet two compressed rasters can yield identical $\mathrm{MSE} = 100$ ($\mathrm{PSNR} = 28.13\text{ dB}$ for 8-bit data) while one suffers a harmless uniform offset and the other hides a catastrophic localized spike or high-frequency blur. Starting from geometric intuition and moving through hand-worked numerical examples, this chapter builds a rigorous toolkit across pointwise vector norms ($L_\infty$, MAE/$L_1$, MSE/RMSE/$L_2$, NRMSE), bit-depth-aware PSNR traps, IEEE-754 Units in the Last Place (ULP) error, bias and quantile collapse, Power Spectral Density (PSD) roll-off, and cascaded generation loss. Relevant to **Track A (Zero-to-Practitioner)**, **Track C (Scientific Computing)**, and **Track E (Full Reference)**.
+
+## 10.1 Core Intuition: Distance Between Two Arrays Is Not One Number {#sec-ch10-intuition}
+
+Suppose two surveyors measure the elevation of a coastal levee across a $1{,}000$-point grid. When compared against a laser reference survey, **Surveyor A** is uniformly `1 cm` too high at every single point on the grid, whereas **Surveyor B** matches the reference to `0.00 cm` at $999$ points and is $\sqrt{1000} \approx 31.62\text{ cm}$ too low at a single point along the crest—a gap large enough to overtop during a storm surge. If you compute the average squared error across all $1{,}000$ points, both surveys produce the same Mean Squared Error ($\mathrm{MSE} \approx 1\text{ cm}^2$) and Root Mean Squared Error ($\mathrm{RMSE} \approx 1\text{ cm}$). Yet their operational meaning could scarcely be more different: Surveyor A introduced a systematic calibration bias that preserves relative slopes, while Surveyor B introduced a localized catastrophic failure.
+
+This thought experiment illustrates why **reducing a two-dimensional or $N$-dimensional residual field $e = \hat{x} - x$ to a single summary scalar inevitably discards spatial, spectral, and statistical structure**. When you compress a satellite scene, digital elevation model (DEM), computed tomography (CT) volume, or ocean velocity field lossily, the error array $e$ is itself a multidimensional signal. Different applications care about fundamentally different projections of $e$:
+
+* **Worst-case physical guarantee ($L_\infty$):** An engineering tolerance (`MAX_Z_ERROR` in Esri `LERC` or `ABS` in `SZ3`) asks whether *any* single sample violated a bound $\epsilon$.
+* **Average energy or noise floor ($L_2$ / RMSE / PSNR):** A radiometric calibration or communication channel asks about total error variance across the array.
+* **Systematic shift (Bias) and median deviation ($L_1$ / MAE):** An energy-budget or volumetric integral asks whether errors cancel out or pull the mean upward or downward.
+* **Floating-point precision (ULP & relative error):** A numerical simulation spanning ten orders of magnitude asks how many significand bits survived, not how big the absolute error looks in meters or kelvins.
+* **Spatial frequency distribution (PSD):** An optical or geophysical analyst asks whether compression smoothed away fine textures (high-frequency roll-off) or injected ringing ripples near sharp edges.
+
+::: {.callout-note title="Intuition Check"}
+Think of error metrics as specialized flashlights aimed at the residual image $e = \hat{x} - x$ from different angles. `RMSE` measures the *root-mean-square energy* of the errors, heavily weighting rare large outliers because errors are squared before averaging. `MAE` measures the *typical magnitude* linearly. $L_\infty$ ignores the average completely and asks only: *what is the single worst pixel in the entire array?* Relying on `PSNR` alone is like judging a bridge solely by the average weight on its cables while ignoring the maximum stress on a single fractured bolt.
+:::
+
+Every distortion metric in this chapter operates on a valid mask $\Omega \subseteq \{1, \dots, N\}$ containing $N_{\text{valid}} = |\Omega|$ finite samples. As emphasized in Part I, **masked `NoData` sentinels** (such as `-9999`, `1e20`, or IEEE-754 `NaN`) must always be excluded from $\Omega$ before computing any error norm; otherwise a single `NaN` poisons the entire sum to `NaN`, or a `1-unit` drift on a `-9999` land pixel dominates ocean variance.
+
+## 10.2 Worked Example: Three Identical-MSE Illusions and `float32` ULP Error {#sec-ch10-worked}
+
+Let us prove numerically how dramatically different distortions can hide behind identical `MSE` and `PSNR`, and then trace IEEE-754 floating-point error bit-by-bit.
+
+### Part A: Three Distortions with Exact $\mathrm{MSE} = 100.0$
+
+Take a smooth $64 \times 64$ `uint8`-range ramp ($N = 4{,}096$ pixels, $x \in [20, 220]$, peak dynamic range $L = 255$). Consider three distinct error fields $e_1, e_2, e_3$ added to $x$:
+
+1. **Perturbation 1 — Uniform Bias ($e_1[r, c] = +10$ everywhere):** Every pixel shifts upward by `+10`. Visually, contrast and edges are untouched, though any physical measurement (like surface temperature or elevation) acquires a `+10` offset.
+   $$\mathrm{MSE}_1 = \frac{1}{4096}\sum 10^2 = 100.0, \qquad \mathrm{RMSE}_1 = 10.0, \qquad \mathrm{PSNR}_1 = 20 \log_{10}\!\left(\frac{255}{10}\right) = 28.13\text{ dB}.$$
+2. **Perturbation 2 — Zero-Mean Alternating Checkerboard ($e_2[r, c] = +10 \cdot (-1)^{r+c}$):** Neighboring pixels oscillate `+10` and `-10` at the Nyquist frequency. The spatial mean error is strictly zero, yet local gradients and high-frequency textures are severely corrupted.
+   $$\mathrm{MSE}_2 = \frac{1}{4096}\sum (\pm 10)^2 = 100.0, \qquad \mathrm{RMSE}_2 = 10.0, \qquad \mathrm{PSNR}_2 = 28.13\text{ dB}.$$
+3. **Perturbation 3 — Single Localized Impulse Spike ($e_3[32, 32] = +640$, $0$ elsewhere):** Out of $4{,}096$ pixels, $4{,}095$ are bit-exact ($e_3 = 0$), and *one* center pixel jumps by $+640 = 10 \times 64$ (for instance, a corrupted Huffman symbol or `NoData` bleed). Because $640^2 / 4096 = 409{,}600 / 4096 = 100.0$, we obtain the exact same global energy:
+   $$\mathrm{MSE}_3 = 100.0, \qquad \mathrm{RMSE}_3 = 10.0, \qquad \mathrm{PSNR}_3 = 28.13\text{ dB}.$$
+
+Look at @tbl-ch10-mse-illusion (reproduced deterministically by [`code/ch10/math_metrics_demo.py`](../../code/ch10/math_metrics_demo.py)):
+
+| Perturbation ($64\times 64$) | $\mathrm{MSE}$ | $\mathrm{PSNR}$ ($L=255$) | $\mathrm{MAE}$ ($L_1$) | $L_\infty$ Max Error | Mean Bias | Dominant Artifact |
+| :--- | :---: | :---: | :---: | :---: | :---: | :--- |
+| **Uniform bias ($+10$)** | `100.00` | `28.13 dB` | `10.00` | `10.0` | `+10.00` | Global calibration offset |
+| **Checkerboard ($\pm 10$)** | `100.00` | `28.13 dB` | `10.00` | `10.0` | `0.00` | Nyquist high-freq noise |
+| **Single spike ($+640$)** | `100.00` | `28.13 dB` | `0.16` | `640.0` | `+0.16` | Catastrophic local outlier |
+
+: Three perturbations engineered to exact $\mathrm{MSE} = 100.0$ separated by `MAE`, $L_\infty$, and `Bias`. {#tbl-ch10-mse-illusion}
+
+Only by inspecting `MAE` (`0.16` vs. `10.00`), $L_\infty$ (`640.0` vs. `10.0`), `Bias` (`+10.00` vs. `0.00`), and the 2D Power Spectral Density (which spikes at Nyquist for the checkerboard and shifts only the DC bin for the uniform bias) can we tell these three completely different failure modes apart.
+
+### Part B: Hand-Tracing IEEE-754 `float32` ULP Distance
+
+Now suppose a scientific array stores `float32` values around $x = 1.0$, and a lossy compressor outputs $\hat{x} = 1.0001$. In IEEE-754 binary32 (`1` sign bit, `8` biased exponent bits with bias `127`, `23` explicit fraction bits):
+
+1. Exact `1.0f32` has sign `0`, exponent `127` (`0x7F`), and fraction `0`, giving big-endian 32-bit hex `0x3F800000` (integer `1,065,353,216`).
+2. Nearest `float32` to `1.0001` is $1 + 839 \times 2^{-23} \approx 1.000100016593933$, whose bit pattern is `0x3F800347` (integer `1,065,354,055`).
+3. Subtracting the two bit-pattern integers directly yields:
+   $$\mathrm{ULP\_err}(1.0, 1.0001) = |1{,}065{,}354{,}055 - 1{,}065{,}353{,}216| = \mathbf{839\text{ ULPs}}.$$
+
+Because $839 \approx 2^{9.71}$, losing roughly `10` least-significant mantissa bits near `1.0` moves a value by `~839` ULPs. Meanwhile, between `1000.0` and `1000.1` (the same $10^{-4}$ *relative* perturbation!), both numbers lie in the `[512, 1024)` binary binade where `float32` spacing at exponent $2^9 = 512$ is $2^{9-23} = 2^{-14} \approx 6.1035 \times 10^{-5}$, so the ULP gap is `1,638` ULPs—nearly twice as large because relative ULP spacing varies by up to $2\times$ within a single binade: $1000 \approx 1.95 \times 2^9$ sits near the top of `[512, 1024)`, while $1.0$ sits at the bottom of `[1, 2)`. And notice `-0.0` (`0x80000000`) versus `+0.0` (`0x00000000`): numerically equal, so signed-magnitude mapping yields `ULP(-0.0, +0.0) = 0`, whereas naive raw `uint32` subtraction would falsely report `2,147,483,648` ULPs!
+
+## 10.3 Pointwise Norms ($L_\infty$, MAE, MSE, RMSE, NRMSE) and PSNR Pitfalls {#sec-ch10-norms-psnr}
+
+Following the unified notation of `FM-2` and Wang & Bovik [@ch10_wang2009], let $x, \hat{x} \in \mathbb{R}^N$ denote the reference and reconstructed vectors over $N$ valid samples, with residual vector $e = \hat{x} - x$.
+
+### The $L_p$ Norm Family
+
+Every pointwise mathematical metric belongs to the weighted or unweighted $L_p$ norm family:
+$$\|e\|_p = \left(\sum_{i=1}^N |e_i|^p\right)^{1/p}.$$
+
+Three special cases dominate compression evaluation:
+
+1. **Mean Absolute Error (MAE / normalized $L_1$):**
+   $$\mathrm{MAE}(x, \hat{x}) = \frac{1}{N}\sum_{i=1}^{N} |\hat{x}_i - x_i|.$$
+   `MAE` weights every unit of error linearly, making it robust against isolated outliers and natural for conserved physical quantities (mass, volume, rainfall totals) when combined with signed bias.
+2. **Mean Squared Error (MSE) and Root Mean Squared Error (RMSE / normalized $L_2$):**
+   $$\mathrm{MSE}(x, \hat{x}) = \frac{1}{N}\sum_{i=1}^{N} (\hat{x}_i - x_i)^2, \qquad \mathrm{RMSE}(x, \hat{x}) = \sqrt{\mathrm{MSE}(x, \hat{x})}.$$
+   Under additive zero-mean white Gaussian noise $e_i \sim \mathcal{N}(0, \sigma^2)$, $\mathrm{MSE}$ is the Maximum Likelihood estimator of $\sigma^2$, and by Parseval's theorem, $\sum_i e_i^2 = \sum_k |\hat{E}_k|^2$ is invariant under any orthonormal transform (such as the DCT or orthogonal DWT). That mathematical convenience explains why rate-distortion theory and transform coders optimize $\mathrm{MSE}$—even when human eyes or scientific models do not!
+3. **Maximum Absolute Error ($L_\infty$ / Chebyshev norm):**
+   $$\|e\|_\infty = \max_{1 \le i \le N} |\hat{x}_i - x_i|.$$
+   $L_\infty$ is the contract metric for **error-bounded compressors** (`LERC`, `JPEG-LS NEAR`, `SZ3 ABS`, `MGARD`, `SPERR PWE`). Note an algebraic relationship that bounds all three norms together:
+   $$\mathrm{MAE} \le \mathrm{RMSE} \le \|e\|_\infty \le \sqrt{N}\,\mathrm{RMSE}.$$
+
+### Normalized RMSE (`NRMSE`)
+
+Raw `RMSE` carries the physical units of the data (meters, kelvins, digital counts), making cross-dataset comparisons impossible without normalization. Two conventions appear in scientific compression benchmarks [@ch10_baker2014; @ch10_wang2009]:
+$$\mathrm{NRMSE}_{\text{range}} = \frac{\mathrm{RMSE}}{x_{\max} - x_{\min}}, \qquad \mathrm{NRMSE}_{\sigma} = \frac{\mathrm{RMSE}}{\sigma_x},$$
+where $\sigma_x$ is the sample standard deviation of $x$. Beware that $\mathrm{NRMSE}_{\text{range}}$ is hypersensitive to single outliers (e.g., one cosmic ray pixel in an astronomical exposure inflates $x_{\max} - x_{\min}$ by $100\times$ and makes a terrible codec look artificially accurate), while $\mathrm{NRMSE}_{\sigma}$ breaks down on constant or near-constant regions where $\sigma_x \to 0$. Always state explicitly which denominator you used.
+
+### Signal-to-Noise Ratio (SNR) and PSNR Pitfalls
+
+In signal processing and engineering, **Signal-to-Noise Ratio (SNR)** compares signal variance (or power) to error variance:
+$$\mathrm{SNR} = 10 \log_{10}\!\left(\frac{\frac{1}{N}\sum_{i=1}^N x_i^2}{\mathrm{MSE}}\right)\text{ dB}, \qquad \mathrm{SNR}_{\text{var}} = 10 \log_{10}\!\left(\frac{\sigma_x^2}{\mathrm{MSE}}\right)\text{ dB}.$$
+By contrast, **Peak Signal-to-Noise Ratio (PSNR)** replaces the actual signal energy with a fixed theoretical peak $L$:
+$$\mathrm{PSNR}(x, \hat{x}) = 10 \log_{10}\!\left(\frac{L^2}{\mathrm{MSE}}\right) = 20 \log_{10}\!\left(\frac{L}{\mathrm{RMSE}}\right)\text{ dB}.$$ {#eq-ch10-psnr}
+
+::: {.callout-warning title="Trap Alert"}
+**Four Classic PSNR Traps in Scientific & Multi-Dtype Benchmarks:**
+
+1. **Bit-depth mismatch (`uint8` vs. `uint16` vs. `12-bit`):** A `12-bit` medical CT slice stored inside a `uint16` container has true sensor range $[0, 4095]$ ($L = 4095$), yet naive scripts blindly plug $L = 65535$ (`2^16 - 1`), inflating reported PSNR by $20 \log_{10}(65535 / 4095) = +24.08\text{ dB}$!
+2. **Floating-point range ambiguity:** Floating-point arrays (`float32`, `float64`) have no finite container maximum $2^b - 1$. Benchmarks must define $L = x_{\max} - x_{\min}$ explicitly per dataset—meaning two papers measuring the same `RMSE` on ocean temperature with different clipping bounds report completely incompatible PSNRs.
+3. **Zero-error singularity:** For lossless compression ($\mathrm{MSE} = 0$), $\mathrm{PSNR} = +\infty$, breaking naive arithmetic means across mixed lossless/lossy test suites unless capped or reported separately.
+4. **Dynamic-range masking:** Adding a constant offset $+10{,}000$ to a `float32` elevation grid leaves $\sigma_x$ unchanged while boosting uncentered $\mathrm{SNR}$, whereas stretching a single bright star boosts $L = x_{\max} - x_{\min}$ and hides massive background distortion in PSNR.
+:::
+
+## 10.4 IEEE-754 ULP Error, Relative Error, Bias, and Quantile Preservation {#sec-ch10-ulp-stats}
+
+For scientific matrices in `float16`, `bfloat16`, `float32`, and `float64`, absolute error $|e_i|$ alone fails across wide dynamic ranges. Consider a climate moisture or radiation field spanning $10^{-6}$ in the upper stratosphere to $10^{1}$ near the surface: an absolute error of $10^{-4}$ is negligible ($0.001\%$) at the surface yet destroys the upper-atmosphere signal by $10{,}000\%$.
+
+### Relative Error & Epsilon Guards
+
+Pointwise relative error is defined as:
+$$\mathrm{rel\_err}_i = \frac{|\hat{x}_i - x_i|}{|x_i|},$$
+which requires an explicit guard when $|x_i| = 0$ or $|x_i| < \tau_{\text{floor}}$ (either masking near-zero samples or using symmetric/hybrid relative error $|\hat{x}_i - x_i| / \max(|x_i|, \tau_{\text{floor}})$). Note that `CCSDS 123.0-B-2` [@ch10_ccsds123b2] defines absolute error bounds ($|e_i| \le a_z$) and sample-magnitude relative bounds ($|e_i| \le \lfloor r_z |\tilde{s}| / 2^D \rfloor$), whereas `SZ3` [@ch10_liang2023sz3] supports absolute (`ABS`), value-range relative (`REL`, $|e_i| \le \epsilon_r (x_{\max} - x_{\min})$), and pointwise relative (`PW_REL`, $|e_i| \le \epsilon_{\text{pw}} |x_i|$) modes.
+
+### Exact Floating-Point ULP Error
+
+To measure precision loss directly in **Units in the Last Place (ULP)**—the spacing between adjacent representable IEEE-754 numbers around $x_i$—we map finite non-NaN IEEE-754 bit patterns onto a contiguous signed integer ordering [@ch10_ieee754_2019]. For a $w$-bit IEEE-754 float with sign bit $s \in \{0, 1\}$ and $(w-1)$-bit magnitude field $m = b \mathbin{\&} (2^{w-1} - 1)$:
+$$\tau(b) = \begin{cases} m, & s = 0 \text{ (positive, including } +0.0\text{)}, \\ -m, & s = 1 \text{ (negative, including } -0.0\text{)}, \end{cases} \qquad \mathrm{ULP\_err}(x, \hat{x}) = |\tau(b(x)) - \tau(b(\hat{x}))|.$$ {#eq-ch10-ulp}
+
+Notice how clean @eq-ch10-ulp is:
+* If $\hat{x}$ is bit-identical to $x$, $\mathrm{ULP\_err} = 0$.
+* If $\hat{x}$ and $x$ are $+0.0$ and $-0.0$, $\tau(+0.0) = \tau(-0.0) = 0 \implies \mathrm{ULP\_err} = 0$ (or `1` if sign-bit exactness is strictly checked).
+* Zeroing the $k$ least-significant mantissa bits via round-to-nearest (`BitRound`, Chapter 22) produces a strictly bounded ULP error $\mathrm{ULP\_err} \le 2^{k-1}$, immediately exposing truncated mantissas even when absolute errors appear microscopic.
+* Any transition between finite values and `NaN` or `±Inf` must be flagged separately as a **special-value corruption failure** rather than folded into finite ULP counts.
+
+::: {.callout-tip title="Bits on the Wire"}
+In IEEE-754 `float32` (`1` sign + `8` exponent + `23` mantissa bits), zeroing the bottom $k = 10$ mantissa bits reduces effective precision from `24` significant bits to `14` bits ($\approx 4.2$ decimal digits). Every surviving sample has $|\tau(b(x)) - \tau(b(\hat{x}))| \le 2^{9} = 512$ ULPs, and the bottom `10` bits of the 32-bit word collapse to deterministic zeros—a fingerprint detectable both by ULP histograms and blind compression forensics (Chapter 37).
+:::
+
+### Bias, Variance Collapse, and Extreme-Value / Quantile Drift
+
+Transform coders (`JPEG`, `JPEG 2000`, `ZFP`, `SPERR`) and dead-zone quantizers exhibit subtle **statistical signatures** invisible to `RMSE`:
+
+* **Mean Bias ($\frac{1}{N}\sum (\hat{x}_i - x_i)$):** Asymmetric rounding (`floor` instead of `round-to-nearest-even` or subtractive dither) shifts the global mean, causing cumulative drift in climate mass or radiation budgets over multi-year runs.
+* **Variance Collapse ($\sigma_{\hat{x}}^2 < \sigma_x^2$):** Dead-zone quantization around zero shrinks small-amplitude high-frequency coefficients to zero, systematically underestimating sample variance $\sigma^2$, kurtosis, and extreme tail quantiles ($Q_{0.999}$, $Q_{0.001}$, e.g., peak wind gusts or extreme flood stages) even while lowering `MSE`!
+* **Wasserstein / KS Histogram Distance:** Comparing the empirical Cumulative Distribution Function (CDF) $F_{\hat{x}}$ against $F_x$ via the Kolmogorov-Smirnov statistic $\sup_t |F_{\hat{x}}(t) - F_x(t)|$ or Wasserstein-1 distance $\int |F_{\hat{x}}(t) - F_x(t)|\,dt$ directly measures whether compression distorted the marginal distribution of pixel intensities or physical states. Consider two reconstructions of a daily precipitation field with identical `RMSE = 2.0 mm`: one preserves the zero-inflated dry-day spike (`65%` exact `0.0 mm`) and extreme 99th-percentile storm cells (`> 80 mm`), while the other smooths `0.0 mm` into `0.4 mm` drizzle everywhere and clips storm peaks down to `60 mm`. `RMSE` sees them as equivalent; `Bias`, tail quantile error $\Delta Q_{0.999}$, and Wasserstein-1 distance immediately expose the meteorological collapse.
+
+### Masked Domains, Special Values, and Numerical Stability
+
+Computing exact norms on real scientific arrays requires strict discipline around non-finite values and container sentinels:
+
+1. **Mask Consistency Before Metric Evaluation:** Define $\Omega_x = \{i : x_i \text{ is finite and } x_i \neq \text{NoData}\}$ and $\Omega_{\hat{x}}$ analogously. Before computing any pointwise norm, verify the symmetric difference $\Omega_x \triangle \Omega_{\hat{x}} = \emptyset$ (zero pixels flipped from valid to `NaN`/`NoData` or vice versa). Report mask mismatches as discrete bit-count errors separately from continuous norms.
+2. **Signed-Magnitude Ordering vs. NaN Payloads:** In @eq-ch10-ulp, IEEE-754 `NaN` bit patterns (`0x7F800001`..`0x7FFFFFFF` and `0xFF800001`..`0xFFFFFFFF`, where quiet NaNs set the fraction MSB to `1`, i.e., `0x7FC00000`..`0x7FFFFFFF`, while signaling NaNs occupy `0x7F800001`..`0x7FBFFFFF` and their `0xFF8...` mirrors) sit outside finite ordering. Any finite-to-`NaN`, `NaN`-to-finite, or finite-to-`Inf` transition is an infinite numerical error and must short-circuit into a separate special-value corruption counter rather than a finite ULP integer.
+3. **Subnormal Underflow Near Zero:** Between `0.0f32` and `float32` normal minimum $2^{-126} \approx 1.175 \times 10^{-38}$ lie $2^{23} - 1 = 8{,}388{,}607$ **subnormal** values spaced uniformly by $2^{-149} \approx 1.401 \times 10^{-45}$. A compressor that flushes subnormals to zero (`FTZ`) introduces microscopic absolute error ($< 10^{-38}$) while creating up to $8.39 \times 10^6$ ULPs of error and $100\%$ relative error! Whether flushing subnormals is acceptable depends entirely on whether the domain uses them (e.g., radiative transfer extinction or probability densities).
+
+## 10.5 Power Spectral Density (PSD) Roll-Off and Cascaded Generation Loss [*] {#sec-ch10-psd-cascade}
+
+Two lossy algorithms with equal `RMSE` and zero `Bias` can still act in opposite directions in the frequency domain: a smoothing wavelet or low-bitrate DCT acts as a **low-pass filter**, erasing fine spatial structure, whereas aggressive quantization of block boundaries injects **spurious high-frequency harmonics** (blocking and ringing).
+
+### 2D Power Spectral Density (PSD) Roll-Off
+
+Let $X[u, v] = \mathcal{F}\{x\}[u, v]$ and $\hat{X}[u, v] = \mathcal{F}\{\hat{x}\}[u, v]$ be the 2D Discrete Fourier Transforms of $x$ and $\hat{x}$ (windowed with a 2D Hann taper if non-periodic boundaries cause spectral leakage). Defining radial spatial frequency $f_r = \sqrt{u^2 + v^2}$ partitioned into concentric annular rings $R_k$, the **radially averaged Power Spectral Density** is:
+$$\bar{P}_x(f_k) = \frac{1}{|R_k|} \sum_{(u, v) \in R_k} |X[u, v]|^2.$$
+Comparing the log spectral ratio
+$$\Delta_{\mathrm{PSD}}(f_k) = 10 \log_{10}\!\left(\frac{\bar{P}_{\hat{x}}(f_k) + \varepsilon}{\bar{P}_x(f_k) + \varepsilon}\right)\text{ dB}$$
+and the radially integrated PSD error $\mathrm{PSD\_err} = \sqrt{\frac{1}{K}\sum_k \big(\ln \bar{P}_{\hat{x}}(f_k) - \ln \bar{P}_x(f_k)\big)^2}$ immediately distinguishes:
+1. **High-frequency roll-off** ($\Delta_{\mathrm{PSD}}(f_k) < 0$ as $f_k \to f_{\text{Nyquist}}$): characteristic of Gaussian blur, chroma subsampling, or dead-zone wavelet coefficient truncation.
+2. **Spectral aliasing / ringing peaks** ($\Delta_{\mathrm{PSD}}(f_k) > 0$ at $f_k = N/8, N/4, \dots$): characteristic of $8\times 8$ block-transform discontinuities or checkerboard quantization artifacts.
+
+### Cascaded Generation Loss Under Recompression
+
+In real production pipelines, images and geospatial rasters are rarely compressed once. A satellite scene may be downlinked with `CCSDS 122.0`, archived in `JPEG 2000`, cropped and reprojected by a web tile server into `JPEG` or `WebP`, and re-ingested by a downstream analyst. Let $\mathcal{C}_q$ denote one encode-decode cycle at quality/bound $q$.
+
+* **Idempotent Quantizers (Best Case):** If a pure scalar quantizer $\hat{x} = Q_\Delta(x)$ (such as fixed-grid `LERC` or `JPEG-LS NEAR` with identical step $\Delta$ and alignment) is re-applied to $\hat{x}$ with no spatial resampling, $\hat{x}$ already lies on quantization reconstruction centers, so $Q_\Delta(Q_\Delta(x)) = Q_\Delta(x)$—zero additional loss occurs on generation 2!
+* **Non-Idempotent / Shifted Pipelines (Worst Case):** If any step shifts the pixel grid (even by `0.5 px` crop or bilinear resampling), alters color space rounding (`RGB -> YCbCr -> RGB` 8-bit clamping), or changes transform block origins (cropping `1` pixel before re-running `8×8` JPEG DCT), the new transform basis no longer aligns with previous quantization bins. After $G$ cascaded generations with per-generation independent residual variance $\sigma_g^2$, total error variance grows roughly linearly ($\mathrm{MSE}_G \approx \sum_{g=1}^G \sigma_g^2$, so $\mathrm{PSNR}_G$ drops by $\approx 10 \log_{10} G\text{ dB}$), while block-boundary artifacts accumulate non-linearly.
+
+## Benchmark Spotlight {#sec-ch10-benchmark}
+
+In our companion benchmark suite (`bench/metrics/math_metrics.py` and `bench/results/distortion_results.parquet`), every lossy sweep across the 15 domain categories and extended `example_grid` records the full mathematical distortion vector simultaneously—$L_\infty$, `MAE`, `RMSE`, `NRMSE`, `PSNR`, `Bias`, `max_ulp`, `mean_ulp`, and `psd_err`—instead of relying on `PSNR` alone.
+
+| Codec Family & Mode | Expected $L_\infty$ Contract | Expected `PSD` Signature | Typical `ULP` / Bias Profile (Phase 3 `(verify)`) |
+| :--- | :--- | :--- | :--- |
+| **`LERC` / `LERC_ZSTD`** (`MAX_Z_ERROR` $\epsilon$) | Strictly $\le \epsilon$ pointwise | Flat quantization floor; slight step comb | Bounded ULP; zero systematic bias if centered `(verify)` |
+| **`SZ3` (`ABS` $\epsilon$)** | Strictly $\le \epsilon$ via outlier bypass | Preserves sharp edges; spline residual roll-off | Bounded ULP; outlier points exact `(verify)` |
+| **`ZFP` (`fixed-accuracy` / `fixed-rate`)** | Transform block error; non-strict in `accuracy` | $4\times 4$ block harmonic floor at low bitrates | Smooth exponent/mantissa truncation `(verify)` |
+| **`JPEG-1` / `WebP` (Lossy)** | Unbounded ($L_\infty \gg \mathrm{RMSE}$ on sharp edges) | Strong high-freq roll-off + $8\times 8$ block peaks | `uint8` domain only; clamping bias near `0`/`255` `(verify)` |
+| **`JPEG 2000` `9/7` / `HTJ2K`** | Unbounded pointwise; Gibbs ringing near cliffs | Smooth subband attenuation; zero block grid | Global ringing spikes near `NoData` boundaries `(verify)` |
+
+: Expected mathematical distortion signatures across codec families (Phase 3 `distortion_results.parquet` empirical entries marked `(verify)`). {#tbl-ch10-codec-signatures}
+
+## Media, Hardware & Access {#sec-ch10-media-hardware}
+
+Evaluating mathematical distortion metrics has concrete systems and hardware implications:
+
+* **Streaming Memory Footprint (`Welford` Single-Pass Accumulation):** Computing `MSE`, `MAE`, `Bias`, `L_inf`, and `NRMSE` on a $32{,}768 \times 32{,}768$ `float32` raster ($4\text{ GiB}$ per copy) without streaming blows out CPU L3 cache and can OOM a CI worker if both arrays are converted to `float64` simultaneously (`16 GiB` extra RAM!). Production evaluators stream tile-by-tile using `float64` (or Kahan compensated) accumulators, holding only one tile in L2/L3 cache at a time.
+* **2D PSD FFT Cost vs. Pointwise Norms:** Pointwise norms execute at memory-bandwidth speed (`> 20 GB/s` with AVX2/NEON vectorization), whereas 2D `PSD` requires an $O(N \log N)$ 2D FFT plus radial binning—making pointwise norms suitable for inline encoder Rate-Distortion Optimization (RDO) loops and `PSD` best suited for offline verification and diagnostic suites.
+* **Hardware-Friendly $L_1$/`SAD` vs. $L_2$/`SSD`:** Hardware video/image encoders (`x264`, `SVT-AV1`, `NVENC`) routinely substitute Sum of Absolute Differences (`SAD`, $L_1$) or Sum of Absolute Transformed Differences (`SATD`) inside motion-estimation inner loops because integer subtraction + `abs` avoids expensive 32-bit multipliers and 64-bit accumulators required by Sum of Squared Differences (`SSD`, $L_2$).
+
+## Failure, Security & Lineage {#sec-ch10-failure-security}
+
+Mathematical metrics are not merely passive scores; misusing them creates real operational failures and leaves forensic traces:
+
+1. **Silent `NoData` & `NaN` Metric Poisoning:** If a compressed DEM accidentally alters even one `-9999.0` `NoData` pixel to `-9998.5` (under lossy wavelet compression without a bitmask), an evaluator that masks out `x == -9999.0` ignores the corrupted boundary pixel, while an unmasked evaluator sees a tiny `0.5 m` error—yet downstream GIS hydrology treats `-9998.5` as real land below sea level! Always verify exact **mask-set identity** ($\Omega_{\hat{x}} \equiv \Omega_x$) *before* computing numerical norms.
+2. **Integer Wraparound & Catastrophic Overflow in Metric Code:** Computing `(a - b) ** 2` directly on `uint8` or `int16` NumPy arrays without casting to signed `int64`/`float64` wraps `-1` to `255` (in `uint8`), producing garbage `MSE` values—one of the most common bugs in custom quality scripts.
+3. **Lineage & Blind Quantization Comb Detection:** Every quantization rule leaves a mathematical scar on the value histogram and ULP distribution. As Chapter 37 explores, uniform spatial quantization (`LERC` with step $2\epsilon$) creates a periodic comb of spikes spaced by $2\epsilon$ in the residual and value histograms, while `BitRound` creates sharp spikes in the trailing-zero bit counts of `float32`/`float64` mantissas—allowing analysts to audit whether an "unmodified" scientific dataset was secretly quantized upstream.
+
+## Try It Yourself {#sec-ch10-try-it}
+
+The companion script [`code/ch10/math_metrics_demo.py`](../../code/ch10/math_metrics_demo.py) verifies all three identical-MSE perturbations (`MSE = 100.00`, `PSNR = 28.13 dB`) and computes exact IEEE-754 `float32` ULP distances:
+
+```bash
+.venv/bin/python code/ch10/math_metrics_demo.py
+.venv/bin/pytest -v code/ch10/test_ch10.py
+```
+
+Extend the script by computing the 2D `np.fft.fft2` magnitude spectrum of each perturbation to confirm numerically that the checkerboard concentrates all error energy at $(N/2, N/2)$ while the single spike spreads flat white energy across every frequency bin.
+
+## Key Takeaways {#sec-ch10-takeaways}
+
+* **No single norm tells the whole story:** Identical `MSE`/`PSNR` can conceal uniform bias, high-frequency checkerboard artifacts, or catastrophic localized spikes.
+* **Match the norm to the contract:** Use $L_\infty$ to enforce strict error bounds (`LERC`, `SZ3`), `MAE` + `Bias` for conserved budgets, `RMSE`/`NRMSE` for variance/energy, and `ULP` / relative error for multi-decade `float32`/`float64` fields.
+* **Guard `PSNR` against bit-depth and dynamic-range illusions:** Always state peak $L$ explicitly, exclude `NoData`/`NaN` masks after checking mask identity, and cast unsigned integers to `float64` before differencing.
+* **Check frequency and distribution preservation:** Radial `PSD` roll-off exposes blurring hidden by `MSE`, while bias, variance collapse, and extreme quantiles expose dead-zone shrinkage.
+* **Watch out for cascaded generation loss:** Recompressing lossy outputs with shifted grids, color-space clamping, or altered block origins degrades quality generation by generation unless the quantizer is strictly idempotent.
+
+## Exercises {#sec-ch10-exercises}
+
+### Novice (Conceptual)
+
+1. **Surveyor Error Diagnosis:** Explain in plain language why an engineer building a flood-protection levee cares far more about $L_\infty$ than `MAE` or `PSNR`, whereas an oceanographer estimating global mean sea-level rise cares deeply about signed `Bias` even if `RMSE` is moderate.
+2. **The 12-Bit CT PSNR Inflation:** A hospital stores a 12-bit CT image (pixel values `0..4095`) inside an unsigned 16-bit (`uint16`) array and compresses it with `RMSE = 8.0`. Compute the reported `PSNR` using $L = 4095$ versus the naive $L = 65535$. Why is the higher number misleading?
+3. **Negative Zero ULP Trap:** Explain why subtracting raw `uint32` bit patterns of `-0.0f32` (`0x80000000`) and `+0.0f32` (`0x00000000`) gives an absurdly huge number, and how signed-magnitude mapping fixes it.
+
+### Intermediate (Coding & Empirical)
+
+4. **Radial PSD Roll-Off Analyzer:** Add a `radial_psd(img)` function to `code/ch10/math_metrics_demo.py` using `np.fft.fftshift(np.fft.fft2(...))`. Compare the radial PSD ratio between an original smooth + textured `128×128` test patch, a `JPEG Q=30` reconstruction, and a `3×3` box-blurred image matched to the exact same `RMSE`.
+5. **Cascaded JPEG Generation Drift:** Using `PIL.Image`, repeatedly save and reload a `256×256` RGB gradient+text image at `JPEG Q=85` for $G = 1, 2, 5, 10, 20$ generations (a) with zero spatial shift, and (b) cropping `1` pixel from the top-left border on every save. Plot `RMSE` and $L_\infty$ versus generation $G$ and explain why (b) degrades dramatically faster than (a).
+
+### Expert (Research & Mathematics)
+
+6. **Tight Bounds Between $L_1$, $L_2$, and $L_\infty$:** Prove rigorously that for any $e \in \mathbb{R}^N$:
+   $$\frac{1}{N}\|e\|_1 \le \frac{1}{\sqrt{N}}\|e\|_2 \le \|e\|_\infty \le \|e\|_2 \le \|e\|_1,$$
+   and construct explicit sequences $e$ achieving equality at each step.
+7. **Parseval Equivalence and Weighted Quantization:** Starting from the unitarily normalized 2D DCT $X = C x C^T$, prove that $\sum_{u,v} (\hat{X}_{u,v} - X_{u,v})^2 = \sum_{r,c} (\hat{x}_{r,c} - x_{r,c})^2$, and explain why uniform scalar quantization across all DCT coefficients minimizes unweighted `MSE` for a fixed bit budget in the high-rate regime—whereas frequency-weighted quantization tables ($Q_{u,v}$ increasing with $u, v$) intentionally sacrifice `MSE` to match the HVS Contrast Sensitivity Function.
+
+## References {#sec-ch10-references}
+
+::: {#refs}
+:::

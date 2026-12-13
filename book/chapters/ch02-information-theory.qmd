@@ -1,0 +1,277 @@
+---
+title: "Chapter 2: Information Theory from the Ground Up"
+subtitle: "Part I — Foundations: Information, Signals, and Analog Origins"
+---
+
+**In this chapter.** Every compressor—whether shrinking a land-cover GeoTIFF, a 16-bit medical scan, or a 4D ocean reanalysis cube—operates inside the mathematical boundaries established by information theory. Starting from Ralph Hartley's 1928 logarithmic measure and the Nyquist-Shannon sampling theorem for continuous fields, you will hand-compute Shannon entropy $H(X)$, conditional entropy $H(Y \mid X)$, and Kullback-Leibler divergence $D_{\mathrm{KL}}(p \| q)$ on a skewed 4-symbol pixel source. Starred `[*]` sections then build full expert rigor: the Kraft-McMillan prefix-code inequality, Shannon's Source Coding Theorem and Asymptotic Equipartition Property (AEP), Kolmogorov algorithmic complexity and Minimum Description Length (MDL), Shannon's 1959 rate-distortion function $R(D)$ with Gish-Pierce high-rate quantization gaps, and Slepian-Wolf / Wyner-Ziv distributed coding. Relevant to **Track A (Zero-to-Practitioner, skipping `[*]` on first pass)**, **Track C (Scientific Computing)**, and **Track E (Full Reference)**.
+
+## 2.1 Core Intuition: Hartley's Measure and Nyquist-Shannon Sampling {#sec-ch02-intuition}
+
+Before we can measure how tightly a raster *ought* to compress, we need an exact unit for "amount of information" and a rule connecting continuous physical reality (terrain elevation, light intensity, radar voltage) to discrete grids of pixels.
+
+### Hartley's Logarithmic Measure (1928)
+
+Suppose you want to name one pixel value out of $M = 16$ equally likely possibilities—say, a 4-bit land-cover classification grid (`0` through `15`). How many yes/no questions do you need to identify the pixel? Four (`4` bits: is it $\ge 8$? is $x \bmod 8 \ge 4$? is $x \bmod 4 \ge 2$? is $x$ odd?). Now suppose you record two independent pixels together. The total number of combinations multiplies: $16 \times 16 = 256$. Yet intuition tells us two independent pixels carry *twice* as much information as one, not sixteen times as much!
+
+In 1928, Bell Labs engineer Ralph Hartley [@hartley1928] proved that the *only* mathematically consistent measure turning multiplicative state counts $s^n$ into additive information amounts is a logarithm:
+
+$$I = n \log_b s = \log_b(s^n).$$ {#eq-ch02-hartley}
+
+Choosing base $b = 2$ gives **bits** (`binary digits`), a term Claude Shannon credited to John W. Tukey in 1948 [@shannon1948]; base $b = 10$ gives **hartleys** (or bans); base $b = e$ gives **nats**. Hartley explicitly separated *engineering information* (how many distinct possibilities exist) from human *meaning*. To a compression algorithm, an `8-bit` satellite pixel and an `8-bit` Shakespeare ASCII character both live inside $2^8 = 256$ raw states—until probability skew enters the picture.
+
+::: {.callout-note title="Intuition Check"}
+Hartley's formula $I = \log_2 M$ assumes **every outcome is equally likely**. If a 16-class land-cover map actually contains $90\%$ `Water` (`0`), $9\%$ `Forest` (`1`), and tiny fractions of everything else, identifying a typical pixel takes far fewer than $4$ yes/no questions—if you ask `"Is it Water?"` first! Measuring that savings is Shannon's breakthrough.
+:::
+
+### Nyquist-Shannon Sampling: Turning Continuous Fields into Grids
+
+Real physical scenes—landscape elevation $z(x, y)$, aerial radiance, or medical X-ray attenuation—are continuous functions of space and time. Before digital compression can even begin, a sensor must sample the continuous field onto a discrete lattice with spacing $T_s$ (pixel pitch $\Delta x, \Delta y$ in meters or arcseconds).
+
+Building on Harry Nyquist's 1928 telegraphy analysis [@nyquist1928], Claude Shannon proved in 1949 [@shannon1949] that if a continuous signal $x(t)$ contains no frequency components at or above $B$ cycles per unit distance ($|f| < B$), then uniform samples spaced at interval $T_s = \frac{1}{2B}$ (a **Nyquist sampling rate** $f_s = 2B$) preserve *100% of the continuous signal* without error:
+
+$$x(t) = \sum_{n=-\infty}^{\infty} x(n T_s)\,\operatorname{sinc}\!\left(\frac{t - n T_s}{T_s}\right), \qquad \operatorname{sinc}(u) \triangleq \frac{\sin(\pi u)}{\pi u}.$$ {#eq-ch02-nyquist-shannon}
+
+Notice the compression implication immediately: **sampling at the Nyquist limit already acts as lossless discretization of bandlimited analog reality**, whereas oversampling ($f_s \gg 2B$) creates smoothly correlated neighbors (spatial redundancy!) and undersampling ($f_s < 2B$) folds high-frequency terrain ridges or crisp edges down into spurious low-frequency moiré patterns (**aliasing**).
+
+## 2.2 Worked Example: Shannon Entropy of a Skewed 4-Symbol Pixel Source {#sec-ch02-worked}
+
+Let us replace Hartley's uniform assumption with unequal probabilities and calculate every quantity by hand. Suppose a categorical raster tile uses four land-cover codes (`0 = Water`, `1 = Forest`, `2 = Urban`, `3 = Snow`) with exact empirical probabilities:
+
+$$p(\text{Water}) = \frac{1}{2} = 0.5, \quad p(\text{Forest}) = \frac{1}{4} = 0.25, \quad p(\text{Urban}) = \frac{1}{8} = 0.125, \quad p(\text{Snow}) = \frac{1}{8} = 0.125.$$
+
+### Step 1: Hartley Baseline vs. Self-Information
+* **Fixed-width Hartley coding:** With $M = 4$ symbols, fixed 2-bit codes (`00`, `01`, `10`, `11`) spend **$2.00\text{ bits/pixel}$**.
+* **Self-information (surprise) of each symbol:** Shannon defined the ideal codeword length for an outcome of probability $p(x)$ as $I(x) = -\log_2 p(x)$:
+  * `Water` ($p = 1/2$): $-\log_2(1/2) = 1\text{ bit}$
+  * `Forest` ($p = 1/4$): $-\log_2(1/4) = 2\text{ bits}$
+  * `Urban` ($p = 1/8$): $-\log_2(1/8) = 3\text{ bits}$
+  * `Snow` ($p = 1/8$): $-\log_2(1/8) = 3\text{ bits}$
+
+### Step 2: Expected Code Length = Shannon Entropy $H(X)$
+Weighting each surprise $I(x)$ by how often that symbol actually occurs yields the **Shannon entropy** $H(X)$ [@shannon1948]:
+
+$$H(X) = -\sum_{x \in \mathcal{X}} p(x)\log_2 p(x) = 0.5(1) + 0.25(2) + 0.125(3) + 0.125(3) = 0.5 + 0.5 + 0.375 + 0.375 = \mathbf{1.75\text{ bits/pixel}}.$$ {#eq-ch02-worked-entropy}
+
+Indeed, assigning variable-length prefix codewords `Water -> 0`, `Forest -> 10`, `Urban -> 110`, `Snow -> 111` (notice no codeword is a prefix of another!) achieves an exact average rate of $1.75\text{ bpp}$—a $12.5\%$ savings over fixed 2-bit coding with zero loss.
+
+### Step 3: Penalty for Guessing the Wrong Model ($D_{\mathrm{KL}}$)
+What happens if a compressor *wrongly* assumes all four classes are equally likely ($q = (0.25, 0.25, 0.25, 0.25)$) and assigns 2-bit codes ($-\log_2 q(x) = 2$) when the true pixel probabilities are $p = (0.5, 0.25, 0.125, 0.125)$?
+
+The actual average bit length becomes the **cross-entropy** $H(p, q) = -\sum_x p(x)\log_2 q(x) = 2.00\text{ bpp}$. The exact waste—the **Kullback-Leibler (KL) divergence** $D_{\mathrm{KL}}(p \| q)$—is:
+
+$$D_{\mathrm{KL}}(p \| q) = \sum_{x} p(x)\log_2 \frac{p(x)}{q(x)} = 0.5\log_2(2) + 0.25\log_2(1) + 0.125\log_2(0.5) + 0.125\log_2(0.5) = 0.5 + 0 - 0.125 - 0.125 = \mathbf{0.25\text{ bits/pixel}}.$$
+
+Notice the exact identity: $\text{Actual Bits} = H(p) + D_{\mathrm{KL}}(p \| q) = 1.75 + 0.25 = 2.00\text{ bpp}$. Every bit wasted by a bad compression model equals $D_{\mathrm{KL}}(p_{\text{true}} \| q_{\text{model}})$!
+
+### Step 4: Exploiting Spatial Neighbors ($H(X_{\text{curr}} \mid X_{\text{left}})$)
+Now suppose adjacent pixels in the map follow a symmetric Markov chain: each class repeats itself horizontally with probability $0.90$ and changes to any of the other three classes with probability $1/30 \approx 0.0333$. Because this transition matrix is doubly stochastic, its stationary marginal distribution is uniform ($H(X_{\text{curr}}) = 2.00\text{ bits/pixel}$), yet the **conditional entropy** given the left pixel collapses to:
+
+$$H(X_{\text{curr}} \mid X_{\text{left}}) = -0.9\log_2(0.9) - 3 \times \frac{0.1}{3}\log_2\!\left(\frac{0.1}{3}\right) \approx 0.1368 + 0.4907 = \mathbf{0.6275\text{ bits/pixel}}!$$
+
+Conditioning on just *one* spatial neighbor slashed the theoretical rate from the stationary marginal $2.00\text{ bpp}$ down to $0.6275\text{ bpp}$—a **$3.19\times$ improvement**!
+
+## 2.3 Joint Entropy, Conditional Entropy, Mutual Information, and Differential Entropy {#sec-ch02-entropies}
+
+Generalizing our worked example [@cover2006; @mackay2003], let $(X, Y)$ be a pair of discrete random variables (for example, pixel $X$ in the Red band and pixel $Y$ in the Near-Infrared band, or adjacent pixels along a scanline):
+
+* **Discrete Entropy** (with convention $0\log_2 0 \triangleq 0$):
+  $$H(X) = -\sum_{x \in \mathcal{X}} p(x)\log_2 p(x), \qquad 0 \le H(X) \le \log_2 |\mathcal{X}|.$$ {#eq-ch02-entropy}
+* **Joint Entropy and the Chain Rule:**
+  $$H(X, Y) = -\sum_{x, y} p(x, y)\log_2 p(x, y) = H(X) + H(Y \mid X) = H(Y) + H(X \mid Y).$$ {#eq-ch02-chain-rule}
+  Extending to an entire raster of $n$ pixels $X_1, \dots, X_n$ yields:
+  $$H(X_1, \dots, X_n) = \sum_{i=1}^{n} H(X_i \mid X_1, \dots, X_{i-1}) \le \sum_{i=1}^{n} H(X_i).$$
+* **Conditioning Never Increases Entropy:** Because $D_{\mathrm{KL}} \ge 0$, knowing side information $Y$ can never raise uncertainty: $H(X \mid Y) \le H(X)$, with equality if and only if $X$ and $Y$ are statistically independent.
+* **Mutual Information $I(X; Y)$:** Measures exactly how many bits per pixel knowing $Y$ saves when encoding $X$ (e.g., predicting `G` from `R`, or band $k+1$ from band $k$):
+  $$I(X; Y) = H(X) - H(X \mid Y) = H(Y) - H(Y \mid X) = D_{\mathrm{KL}}\!\big(p(x, y) \,\|\, p(x)p(y)\big) \ge 0.$$ {#eq-ch02-mutual-info}
+* **Entropy Rate of a Stationary Field:** For a large image or 3D volume modeled as a stationary stochastic process $\mathcal{X} = \{X_i\}$, the true irreducible lossless limit per pixel is the **entropy rate**:
+  $$\mathcal{H}(\mathcal{X}) = \lim_{n \to \infty} \frac{1}{n} H(X_1, \dots, X_n) = \lim_{n \to \infty} H(X_n \mid X_1, \dots, X_{n-1}).$$ {#eq-ch02-entropy-rate}
+
+::: {.callout-warning title="Trap Alert"}
+**Zero-order marginal entropy is NOT the lossless compression limit!** For example, if one computes the 1-pixel histogram entropy $-\sum p(v)\log_2 p(v)$ of a smooth elevation map (say, $H \approx 7.2\text{ bpp}$), one might mistakenly conclude that `7.2 bpp` ($1.11\times$ ratio) is the Shannon bound, yet `PNG` or `ZSTD+PREDICTOR` compresses it to `2.8 bpp` ($2.86\times$). The zero-order histogram ignores spatial conditioning $H(X_n \mid X_{\text{neighbors}})$, which is bounded **below** by the *entropy rate* $\mathcal{H}(\mathcal{X}) \ll H(X_1)$.
+:::
+
+### Continuous Signals & Differential Entropy
+
+Physical fields stored in `float32` or `float64` originate from continuous distributions with probability density $f(x)$. Shannon defined **differential entropy** [@shannon1948] as:
+
+$$h(X) = -\int_{-\infty}^{\infty} f(x)\log_2 f(x)\,dx.$$ {#eq-ch02-diff-entropy}
+
+For a Gaussian source $X \sim \mathcal{N}(\mu, \sigma^2)$—the canonical model for sensor readout noise and high-frequency transform residuals—exact integration gives:
+
+$$h(\mathcal{N}(\mu, \sigma^2)) = \frac{1}{2}\log_2(2\pi e \sigma^2) \quad [\text{bits}].$$ {#eq-ch02-gauss-diff-entropy}
+
+Unlike discrete entropy, $h(X)$ can be negative and shifts under rescaling ($h(aX) = h(X) + \log_2|a|$). Its practical meaning emerges as soon as we quantize $X$ with small uniform step $\Delta$ into discrete bins $X^\Delta = \lfloor X / \Delta \rceil \Delta$:
+
+$$H(X^\Delta) \approx h(X) - \log_2 \Delta.$$ {#eq-ch02-quantized-diff-entropy}
+
+Notice the operational punchline: **halving the quantization step $\Delta$ ($\Delta \to \Delta/2$) adds almost exactly $+1\text{ bit/sample}$ to the lossless entropy of the quantized values!** Conversely, doubling $\Delta$ saves $1\text{ bit/sample}$.
+
+## 2.4 Kraft-McMillan Inequality, Prefix Codes, Source Coding Theorem, and AEP [*] {#sec-ch02-source-coding}
+
+*Advanced mathematical derivation (`[*]`): Track A novices may skim to @sec-ch02-benchmark on a first reading.*
+
+How do we know that variable-length binary codewords can always achieve rates near $H(X)$ without colliding when concatenated?
+
+### Prefix Codes and the Kraft-McMillan Inequality
+
+A code $C: \mathcal{X} \to \{0, 1\}^+$ is **uniquely decodable** if every finite concatenation of codewords has a unique inverse parsing, and **prefix-free** (instantaneous) if no codeword is a prefix of any other codeword—allowing a decoder to emit each symbol the instant its final bit arrives without lookahead.
+
+::: {.callout-tip title="Bits on the Wire"}
+Think of a binary prefix code of maximum length $L_{\max}$ as leaves on a binary tree of depth $L_{\max}$. A codeword of length $\ell_i$ occupies a node at depth $\ell_i$, which claims a fraction $2^{-\ell_i}$ of the $2^{L_{\max}}$ leaves underneath it—making all descendants unavailable to any other codeword!
+:::
+
+Summing the disjoint leaf fractions immediately proves the **Kraft inequality** (established in Leon Kraft's 1949 MIT thesis [@kraft1949]) for prefix codes over a $D$-ary alphabet (`D = 2` for binary), extended by Brockway McMillan in 1956 [@mcmillan1956] to *all* uniquely decodable codes:
+
+$$\sum_{i=1}^{|\mathcal{X}|} D^{-\ell_i} \le 1.$$ {#eq-ch02-kraft}
+
+**Proof sketch of McMillan's converse [@cover2006]:** Consider the $k$-th power $\left(\sum_i D^{-\ell_i}\right)^k = \sum_{m=1}^{k \ell_{\max}} N(m)\, D^{-m}$, where $N(m)$ is the number of $k$-symbol sequences whose concatenated codeword length equals $m$. By unique decodability, no two distinct $k$-symbol sequences can share the same $m$-symbol string, so $N(m) \le D^m$. Hence $\left(\sum_i D^{-\ell_i}\right)^k \le k \ell_{\max}$ for every integer $k \ge 1$. Taking $k$-th roots and letting $k \to \infty$ forces $\sum_i D^{-\ell_i} \le 1$. $\square$
+
+Conversely, whenever integer lengths $\{\ell_i\}$ satisfy $\sum_i D^{-\ell_i} \le 1$, a prefix-free tree with those exact lengths can always be constructed deterministically.
+
+### Shannon's Source Coding Theorem (Noiseless Coding Theorem)
+
+Combining Kraft-McMillan with Gibbs' inequality ($D_{\mathrm{KL}}(p \| q) \ge 0$, where $q_i = D^{-\ell_i} / Z$ with $Z = \sum D^{-\ell_i} \le 1$) gives:
+
+$$\mathbb{E}[\ell(X)] - H_D(X) = \sum_i p_i \ell_i + \sum_i p_i \log_D p_i = D_{\mathrm{KL}}(p \| q) + \log_D \frac{1}{Z} \ge 0.$$
+
+Choosing ideal lengths $\ell_i = \lceil -\log_2 p_i \rceil$ (Shannon-Fano lengths) automatically satisfies Kraft's inequality ($\sum 2^{-\lceil -\log_2 p_i \rceil} \le \sum p_i = 1$) while staying strictly below $-\log_2 p_i + 1$, proving Shannon's **Source Coding Theorem** [@shannon1948]:
+
+$$H(X) \le \mathbb{E}[\ell_{\text{opt}}(X)] < H(X) + 1.$$ {#eq-ch02-source-coding}
+
+Why the "$+1$" overhead? Because individual prefix codewords must have *integer* bit lengths! If you block $n$ symbols together into a super-symbol $X^n = (X_1, \dots, X_n)$, the $1$-bit rounding penalty amortizes over $n$ symbols:
+
+$$\frac{H(X_1, \dots, X_n)}{n} \le \frac{\mathbb{E}[L_n]}{n} < \frac{H(X_1, \dots, X_n)}{n} + \frac{1}{n}.$$
+
+This single equation explains both why Huffman coding loses up to $1\text{ bit/symbol}$ on skewed binary flags and why arithmetic coding / ANS (Chapter 6) achieve fractional bits per symbol without exponentially large block codebooks.
+
+### The Asymptotic Equipartition Property (AEP)
+
+For long sequences of $n$ i.i.d. samples $X_1, \dots, X_n \sim p(x)$, the Weak Law of Large Numbers applied to $-\log_2 p(X_i)$ yields the **Asymptotic Equipartition Property (AEP)**:
+
+$$-\frac{1}{n}\log_2 p(X_1, \dots, X_n) \xrightarrow{P} H(X) \quad \text{as } n \to \infty.$$ {#eq-ch02-aep}
+
+Almost all probability mass concentrates inside the **$\epsilon$-typical set** $A_\epsilon^{(n)}$ of sequences satisfying $2^{-n(H(X)+\epsilon)} \le p(x^n) \le 2^{-n(H(X)-\epsilon)}$. Because total probability $\le 1$, the typical set has cardinality $|A_\epsilon^{(n)}| \le 2^{n(H(X)+\epsilon)}$ while capturing $\Pr(A_\epsilon^{(n)}) > 1 - \epsilon$ of all observed datasets for sufficiently large $n$. Indexing just the typical set with $n(H(X)+\epsilon)$ bits achieves Shannon's entropy rate asymptotically.
+
+## 2.5 Kolmogorov Complexity, MDL, and Rate-Distortion Theory [*] {#sec-ch02-rd-kolmogorov}
+
+### Algorithmic Information: Solomonoff, Kolmogorov, Chaitin, and Rissanen MDL
+
+Shannon entropy assumes a *probabilistic source* generating random arrays. Yet what is the information content of one *specific* image—say, a $1024 \times 1024$ rendering of the Mandelbrot set, or the first million digits of $\pi$? Probabilistically, the Mandelbrot image looks wildly textured and unpredictable to local pixel predictors; algorithmically, a 150-byte Python or C loop generates the entire megapixel array bit-for-bit!
+
+Plain algorithmic complexity $C(x)$ was independently formulated in 1964–1966 by Ray Solomonoff [@solomonoff1964], Andrei Kolmogorov [@kolmogorov1965], and Gregory Chaitin [@chaitin1966], while **prefix Kolmogorov complexity** $K_U(x)$ (requiring self-delimiting programs so Kraft's inequality holds) was introduced by Levin (1974) and Chaitin [@chaitin1975] as the length in bits of the shortest self-delimiting program $p$ on universal prefix machine $U$ that outputs $x$ and halts:
+
+$$K_U(x) = \min_{p:\, U(p) = x} |p|.$$ {#eq-ch02-kolmogorov}
+
+By Kolmogorov's **Invariance Theorem**, switching between any two universal machines $U$ and $V$ changes $K(x)$ by at most an additive constant $c_{UV}$ (the size of a $V$-interpreter written in $U$), independent of $x$ [@li2019]. While $K(x)$ is *uncomputable* (otherwise we could solve the Halting Problem), two facts make it indispensable to compression theory:
+
+1. **Every practical compressor + its decompressor binary is an upper bound** on $K(x)$: $|C(x)| + |\text{Decompressor}| \ge K_U(x) - c$.
+2. **Expected Kolmogorov complexity tracks Shannon entropy:** For any computable source distribution $p$, $H(X) \le \mathbb{E}_{X \sim p}[K(X)] \le H(X) + K(p) + \mathcal{O}(1)$ [@li2019].
+
+In 1978, Jorma Rissanen translated Kolmogorov complexity into computable statistical engineering as **Minimum Description Length (MDL)** [@rissanen1978]:
+
+$$L_{\mathrm{MDL}}(x) = \min_{\theta \in \Theta} \big[\, L(\theta) + L(x \mid \theta) \,\big].$$ {#eq-ch02-mdl}
+
+An adaptive compressor implicitly solves MDL: $L(\theta)$ is the header/table cost (Huffman tree, DCT quantization table, Zstd FSE distribution, or neural decoder weights), and $L(x \mid \theta)$ is the encoded residual bitstream. Overfitting a massive table on a tiny $64 \times 64$ chip blows up $L(\theta)$ and hurts compression!
+
+### Shannon's 1959 Rate-Distortion Theory $R(D)$
+
+When exact bit identity is relaxed, how many bits per sample $R$ are fundamentally required so that reconstructed $\hat{X}$ stays within average distortion $D = \mathbb{E}[d(X, \hat{X})]$? In 1959, Shannon [@shannon1959] proved that for a memoryless source $X \sim p(x)$ and non-negative distortion $d(x, \hat{x})$ (such as MSE $(x - \hat{x})^2$ or MAE $|x - \hat{x}|$), the optimal achievable rate is the **rate-distortion function**:
+
+$$R(D) = \inf_{p(\hat{x} \mid x):\, \mathbb{E}[d(X, \hat{X})] \le D} I(X; \hat{X}).$$ {#eq-ch02-rd-def}
+
+For finite alphabets, $R(D)$ is convex, non-increasing, and computed iteratively by the **Blahut-Arimoto alternating minimization algorithm** [@blahut1972; @arimoto1972] (implemented in `code/ch02/demo_info_theory.py`). For continuous distributions, closed-form curves anchor all lossy engineering [@berger1971; @cover2006]:
+
+* **Gaussian Source under MSE ($X \sim \mathcal{N}(0, \sigma^2)$):**
+  $$R(D) = \begin{cases} \dfrac{1}{2}\log_2\!\left(\dfrac{\sigma^2}{D}\right), & 0 < D \le \sigma^2 \\[8pt] 0, & D > \sigma^2 \end{cases} \quad \Longleftrightarrow \quad D(R) = \sigma^2 2^{-2R}.$$ {#eq-ch02-gauss-rd}
+  Converting $D(R)$ to decibels yields the famous **"6 dB per bit" rule**:
+  $$\mathrm{SQNR}(R) = 10\log_{10}\!\left(\frac{\sigma^2}{D(R)}\right) = 20\log_{10}(2)\,R \approx \mathbf{6.0206\, R\text{ dB}}.$$
+* **Colored Vector / Subband Source ("Reverse Water-Filling"):** Given independent Gaussian transform coefficients $X_k \sim \mathcal{N}(0, \sigma_k^2)$ for $k=1,\dots,N$ (e.g., DCT or KLT subbands), optimal bit allocation sets a distortion "water-level" $\lambda$ such that $D_k = \min(\lambda, \sigma_k^2)$ and $\sum_k D_k = D$:
+  $$R(D) = \sum_{k=1}^{N} \frac{1}{2}\log_2\!\left(\frac{\sigma_k^2}{D_k}\right).$$
+  Any subband whose signal variance falls below $\lambda$ ($\sigma_k^2 \le \lambda$) receives **zero bits** ($D_k = \sigma_k^2$), explaining mathematically why lossy `JPEG` and `JPEG 2000` zero out weak high-frequency coefficients!
+* **Laplacian Source under $L_1$ / MAE ($f(x) = \frac{\lambda}{2}e^{-\lambda|x|}$):** Common model for spatial prediction residuals:
+  $$R(D) = \max\!\big(0,\; -\log_2(\lambda D)\big).$$
+* **Shannon Lower Bound & Gish-Pierce Scalar Quantization Gap:** For any continuous source $X$ under MSE, $R(D) \ge R_{\mathrm{SLB}}(D) \triangleq h(X) - \frac{1}{2}\log_2(2\pi e D)$. Yet what rate does a practical uniform scalar quantizer of step $\Delta$ ($D \approx \Delta^2 / 12$) achieve when followed by optimal lossless entropy coding? Substituting $\Delta = \sqrt{12 D}$ into @eq-ch02-quantized-diff-entropy yields the **Gish-Pierce high-rate asymptote** [@gish1968]:
+  $$R_{\text{ECSQ}}(D) \approx h(X) - \frac{1}{2}\log_2(12 D) = R_{\mathrm{SLB}}(D) + \frac{1}{2}\log_2\!\left(\frac{\pi e}{6}\right).$$ {#eq-ch02-gish-pierce}
+  Evaluating the constant reveals:
+  $$\frac{1}{2}\log_2\!\left(\frac{\pi e}{6}\right) \approx \mathbf{0.2546\text{ bits/sample}} \quad (\approx \mathbf{1.533\text{ dB}}\text{ SNR penalty}).$$
+  Because a scalar quantizer partitions $d$-dimensional space into hypercubes rather than $d$-dimensional hyperspheres, scalar uniform quantization + perfect entropy coding always sits $\approx 0.255\text{ bpp}$ ($1.53\text{ dB}$) above the Shannon Lower Bound for *any* smooth continuous density at high rate! Closing that final quarter-bit space-filling loss requires vector, lattice, or trellis-coded quantization rather than scalar transforms.
+
+## 2.6 Distributed Source Coding: Slepian-Wolf and Wyner-Ziv [*] {#sec-ch02-distributed}
+
+Conventional compression assumes the encoder sees all correlated bands or frames together. What if two sensors observe correlated views *without* talking to each other—for example, two low-power CubeSats imaging overlapping terrain, or an encoder compressing an image without knowing a previously cached similar version on the cloud decoder?
+
+In 1973, David Slepian and Jack Wolf [@slepian1973] proved a shocking lossless result: if $(X, Y)$ are correlated i.i.d. sources encoded **completely independently** at rates $(R_X, R_Y)$ and decoded **jointly**, reliable reconstruction is possible for any rate pair satisfying:
+
+$$R_X \ge H(X \mid Y), \qquad R_Y \ge H(Y \mid X), \qquad R_X + R_Y \ge H(X, Y).$$ {#eq-ch02-slepian-wolf}
+
+Remarkably, the total rate $R_X + R_Y$ equals the joint entropy $H(X, Y)$—**zero rate penalty is paid for distributed encoding!** In 1976, Aaron Wyner and Jacob Ziv [@wyner1976] extended this to lossy coding of $X$ when correlated side information $Y$ exists *only at the decoder*. For jointly Gaussian $(X, Y)$ under MSE distortion, $R_{\mathrm{WZ}}(D) = R_{X \mid Y}(D) = \frac{1}{2}\log_2(\sigma_{X \mid Y}^2 / D)$—again matching the rate of an encoder that sees $Y$ directly. Practical distributed coding relies on syndromes of error-correcting codes (LDPC/Turbo cosets) to disambiguate quantized bins using decoder side information.
+
+## Benchmark Spotlight {#sec-ch02-benchmark}
+
+How close do real-world codecs sit to Shannon's empirical conditional entropy and $R(D)$ bounds across our corpus? Phase 3 benchmarks (`bench/results/bench_results.parquet` and `distortion_results.parquet`) will directly measure empirical bits per pixel (`bpp`) against zero-order entropy $H_0$, conditional/residual entropy $H_1$, and Gaussian/Laplacian $R(D)$ curves across `example_grid` and the 15 domain categories.
+
+| Metric / Bound | Source / Stress Case | Expected Comparison Against Real Codecs (Phase 3 Values `(verify)`) |
+| :--- | :--- | :--- |
+| **Zero-Order $H_0$ vs. Real `ZSTD`** | Uniform noise (`uint8`), Poisson sky | `ZSTD` matches $H_0 \approx 8.0\text{ bpp}$ + header overhead; never beats $H_0$ on i.i.d. noise `(verify)` |
+| **Conditional $H_1$ vs. `PNG`/`JXL`** | Smooth terrain DEM, `example_grid` ramps | Raw `ZSTD` lags far above $H_1$; `Paeth`/`MED` + `FSE`/`ANS` approaches entropy rate `(verify)` |
+| **Gish-Pierce $+0.255\text{ bpp}$ Gap** | Correlated 2D Gaussian field (high rate) | Scalar `LERC_ZSTD` tracks $R_{\text{ECSQ}}(D) \approx R(D) + 0.255\text{ bpp}$; transform codecs narrow gap `(verify)` |
+| **MDL Header Penalty $L(\theta)$** | Micro chips ($64 \times 64$) vs. $4096 \times 4096$ tiles | Complex context tables (`ZSTD`, `JXL`, `PAQ`) lose efficiency on $64 \times 64$ chips where $L(\theta)$ dominates `(verify)` |
+
+## Media, Hardware & Access {#sec-ch02-media-hardware}
+
+Information-theoretic optimality trades directly against hardware latency, memory hierarchy, and random-access granularity:
+
+* **Block Length vs. Random Access:** Shannon's AEP (@eq-ch02-aep) and source coding bounds assume asymptotically large blocks $n \to \infty$ so model headers $L(\theta)$ amortize to zero. Yet cloud object stores (S3/GCS) and interactive GIS viewers require small independent tiles/chunks ($256 \times 256$ or $512 \times 512$) for fast HTTP `Range` crops. Splitting a 1 GiB image into 4,096 small tiles forces paying the MDL model overhead $L(\theta)$ 4,096 times—unless the container shares dictionaries (`ZSTD` trained dictionaries) or uses lightweight stateless predictors.
+* **Sample Rate vs. Sensor Bandwidth:** Applying @eq-ch02-nyquist-shannon onboard spacecraft means optical or radar hardware should bandlimit analog anti-aliasing filters cleanly before ADC digitization; oversampling noise wastes both ADC power and downlink bits unless decimated or quantized to the noise floor.
+* **Integer Precision vs. Entropy Arithmetic:** Practical hardware implementations avoid exact floating-point $-\log_2 p(x)$ computations in favor of power-of-two denominators ($M \le 2^9$ for sequence lengths, $\le 2^8$ for offsets, and $\le 2^6$ for Huffman weights in `Zstd` FSE [@collet2021]; $2^{12}$ in `JPEG XL` ANS), incurring a tiny controlled KL-divergence rounding floor ($< 0.01\text{ bpp}$) in exchange for single-cycle table lookups.
+
+## Failure, Security & Lineage {#sec-ch02-failure-security}
+
+Misapplying information theory creates subtle engineering failures and security vulnerabilities:
+
+1. **The "Double-Compression Magic" Myth:** Countless proprietary pitches have claimed *"arbitrary 10:1 lossless compression on any data, recursively."* By the Pigeonhole Principle (@eq-ch01-incompressibility) and Kraft-McMillan (@eq-ch02-kraft), any codec claiming to shrink all inputs violates basic counting and is either subtly lossy, hiding dictionaries externally, or fraudulent.
+2. **Side-Channel Leakage via Entropy:** Because $H(p) + D_{\mathrm{KL}}(p \| q)$ depends on how predictable the plaintext is, compressing secret or sensitive imagery *before* encryption leaks information about image content through compressed packet length (exploited in web compression side-channels such as CRIME/BREACH when attacker-controlled data mixes with secrets).
+3. **MDL Model Poisoning & Table Bloat:** Allowing untrusted bitstreams to specify arbitrarily large probability tables $L(\theta)$ or deeply nested Huffman trees without bounds lets an attacker craft tiny compressed headers that allocate massive decoder lookup tables or cause out-of-bounds memory reads (Chapter 36).
+
+## Try It Yourself {#sec-ch02-try-it}
+
+Run the companion script [`code/ch02/demo_info_theory.py`](../../code/ch02/demo_info_theory.py) to compute exact Shannon entropy $H(p)$, Kullback-Leibler penalty $D_{\mathrm{KL}}(p \| q)$, cross-entropy $H(p, q)$, and a full Blahut-Arimoto rate-distortion curve $R(D)$ for our 4-symbol source under squared-error distortion:
+
+```bash
+.venv/bin/python code/ch02/demo_info_theory.py
+.venv/bin/pytest -v code/ch02/test_ch02.py
+```
+
+Experiment by modifying `p` to `(0.97, 0.01, 0.01, 0.01)` and observing how $H(p)$ drops well below $1\text{ bit/symbol}$—while a naive integer-bit prefix code remains trapped at $\ge 1.00\text{ bit/symbol}$ until arithmetic or ANS coding is used.
+
+## Key Takeaways {#sec-ch02-takeaways}
+
+* **Hartley vs. Shannon:** Uniform state counts cost $\log_2 M$ bits; unequal probabilities drop the lossless limit to Shannon entropy $H(X) = -\sum p(x)\log_2 p(x)$.
+* **Wrong models cost exact KL bits:** Encoding source $p$ with model $q$ wastes exactly $D_{\mathrm{KL}}(p \| q)$ bits per symbol.
+* **Conditioning is the engine of raster compression:** Spatial, spectral, and temporal neighbors slash $H(X_n \mid X_{\text{past}})$ far below the naive single-pixel histogram entropy $H_0$.
+* **Kraft-McMillan governs all uniquely decodable codes:** $\sum D^{-\ell_i} \le 1$ guarantees prefix codes exist within $[H(X), H(X)+1)$ bits/symbol; blocking or arithmetic/ANS coding removes the $+1$ integer rounding loss.
+* **Kolmogorov complexity & MDL formalize structural simplicity:** Short programs beat statistical histograms on deterministic patterns, and $L(\theta) + L(x \mid \theta)$ warns against over-parameterized tables on small tiles.
+* **Rate-distortion $R(D)$ and Gish-Pierce frame lossy coding:** Gaussian distortion decays at $6.02\text{ dB/bit}$, reverse water-filling discards sub-threshold subbands, and high-rate scalar quantization pays a $+0.2546\text{ bpp}$ ($1.533\text{ dB}$) space-filling penalty relative to $R(D)$.
+
+## Exercises {#sec-ch02-exercises}
+
+### Novice (Conceptual)
+
+1. **Entropy Bounds:** Without using a calculator, arrange these four 8-bit (`uint8`) sources from *lowest* to *highest* zero-order Shannon entropy $H_0$: (a) an all-zero mask; (b) a 50/50 binary mask (`0` and `255`); (c) a discrete 4-level mask (`0, 64, 128, 192` equally likely); (d) uniform random bytes (`0..255` equally likely). State the exact $H_0$ in bits/pixel for each.
+2. **Nyquist Aliasing on Terrain:** A LiDAR terrain survey resolves true elevation ridges down to a minimum spatial wavelength of $4\text{ m}$. What is the coarsest grid spacing $\Delta x$ allowed by the Nyquist-Shannon sampling theorem to represent those ridges without aliasing? What happens if you downsample the DEM to $5\text{ m}$ spacing without low-pass prefiltering?
+3. **Why Wrong Histograms Hurt:** Suppose a tile has $90\%$ zeros and $10\%$ ones, yet you compress it using a static code table optimized for $50\%$ zeros and $50\%$ ones. Without computing logs, explain qualitatively why the file shrinks less (or expands) using the concept of KL divergence.
+
+### Intermediate (Coding & Empirical)
+
+4. **Conditional Entropy of Real Rasters:** Write a short Python function using `numpy` to compute the marginal entropy $H(X)$, the horizontal difference entropy $H(X[r, c] - X[r, c-1])$, and the true conditional entropy $H(X[r, c] \mid X[r, c-1])$ on a synthetic 2D Gaussian-smoothed `uint8` terrain patch. Verify numerically that $H(X_{\text{curr}} \mid X_{\text{left}}) \le H(\text{diff}) \le H(X)$ and explain why a memoryless difference residual can still leave residual dependence near edges.
+5. **Gish-Pierce Gap Verification:** Draw $N = 100{,}000$ samples from $\mathcal{N}(0, 1)$, quantize uniformly with steps $\Delta \in \{0.5, 0.25, 0.125, 0.0625\}$, compute the empirical MSE $D$ and discrete entropy $H(X^\Delta)$, and plot $(D, H(X^\Delta))$ alongside both Shannon's Gaussian $R(D) = \frac{1}{2}\log_2(1/D)$ and the Gish-Pierce asymptote $R(D) + 0.2546\text{ bits}$. Confirm the $\approx 0.255\text{ bit}$ offset numerically.
+
+### Expert (Research & Mathematics)
+
+6. **Reverse Water-Filling Calculation:** Suppose a 4-band orthogonal transform (`KLT`) of a hyperspectral pixel yields independent Gaussian components with variances $\sigma_1^2 = 16$, $\sigma_2^2 = 4$, $\sigma_3^2 = 1$, $\sigma_4^2 = 0.25$. Compute the exact minimum total rate $R(D)$ and per-band bit allocation $R_k$ required to achieve total MSE distortion $D = 2.0$. Which band(s) receive zero bits?
+7. **Slepian-Wolf for Two Binary Sensors:** Two binary satellite sensors observe correlated bits $(X, Y) \in \{0, 1\}^2$ where $\Pr(X = 0) = \Pr(X = 1) = 0.5$ and $\Pr(Y \neq X) = 0.11$ (a binary symmetric correlation channel). Compute $H(X)$, $H(Y)$, $H(X \mid Y)$, and $H(X, Y)$, and sketch the achievable Slepian-Wolf rate region $(R_X, R_Y)$ in the plane.
+
+## References {#sec-ch02-references}
+
+::: {#refs}
+:::

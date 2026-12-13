@@ -1,0 +1,248 @@
+---
+title: "Chapter 4: Digital Representation of Rasters and Multidimensional Matrices"
+subtitle: "Part I — Foundations: Information, Signals, and Analog Origins"
+---
+
+**In this chapter.** Even before a compression algorithm executes a single entropy-coding instruction, the way numbers, colors, missing-data masks, and multidimensional arrays are laid out in memory can change achievable compression ratios by $10\times$—or silently corrupt scientific data. You will dissect IEEE-754 floating-point numbers (`fp16`, `bf16`, `fp32`, `fp64`) down to their sign, exponent, mantissa, subnormal, `-0.0`, and `NaN` bit patterns; master uniform, dead-zone, and Lloyd-Max scalar quantization alongside Floyd-Steinberg and blue-noise spatial dithering; trace exact color transforms (`sRGB`, `YCbCr`, integer-reversible `RCT`, `XYB`, `CIELAB`, `OKLab`, and HDR `PQ`/`HLG`), premultiplied alpha blending, and `NoData` sentinel collisions; and compare `BSQ`/`BIL`/`BIP` interleaving against Morton Z-order and Hilbert space-filling curves. Understanding these memory and precision contracts early prevents subtle radiometric, coastal-ringing, and byte-alignment bugs across every domain. Relevant to **Track A (Zero-to-Practitioner)**, **Track B (Geospatial)**, **Track C (Scientific Arrays)**, and **Track E (Full Reference)**.
+
+## 4.1 Core Intuition: Numbers, Grids, and Hidden Bits {#sec-ch04-intuition}
+
+Imagine packing fragile glassware into cardboard boxes. If you toss bowls, plates, and wine glasses loose into four identical trunks without sorting them, every trunk looks equally cluttered and heavy. Yet if you group all plates in Trunk 1, all bowls in Trunk 2, and all wine glasses in Trunk 3, each box suddenly becomes uniform, predictable, and easy to pack tightly.
+
+Raw digital matrices—especially floating-point grids and multi-band images—suffer from the exact same mixed-trunk problem. Consider a smooth ocean temperature matrix stored as 32-bit floats (`float32`), where every entry hovers around $14.2^\circ\text{C}$ to $14.9^\circ\text{C}$. Physically, the array is calm and strongly correlated. Yet in memory, every single `float32` number interleaves four completely different kinds of bits:
+1. A predictable **sign bit** (always `0` for positive temperatures),
+2. An **exponent field** (barely changing across adjacent pixels),
+3. High-order **mantissa bits** (smoothly varying), and
+4. Low-order **mantissa bits** (near-random sensor/rounding noise).
+
+When a naive byte-stream compressor like `DEFLATE` or `ZSTD` reads raw `float32` bytes sequentially, it sees `[high_byte, mid_byte, noisy_byte, random_byte, high_byte, mid_byte, noisy_byte, random_byte...]`—four disparate statistical worlds scrambled every 4 bytes! Simply transposing the bytes into four separate planes (putting all sign+exponent bytes together) turns an incompressible blob into a compact stream without changing a single mathematical value.
+
+The exact same hidden-representation trap applies to color channels (`RGB` vs. luminance-chroma), missing ocean/coastal pixels (`NoData = -9999` vs. explicit validity bitmasks), transparent graphics (straight vs. premultiplied alpha), and 3D slice ordering (`BSQ` vs. `BIP` vs. space-filling curves). **Representation is the silent Stage 0 of compression.**
+
+::: {.callout-note title="Intuition Check"}
+A `float32` array is *not* an opaque sequence of 32-bit values; it is four distinct bit-level signals packed side by side. Similarly, an RGB image is *not* three independent brightness maps, and a coastal elevation grid with `-9999` land masks is *not* a continuous surface! Separating those representations first unlocks compression and prevents silent corruption.
+:::
+
+## 4.2 Worked Example: Float Bit Dissection, `RCT`, and the `NoData = -9999` Trap {#sec-ch04-worked}
+
+Let us dissect three concrete bit-level and integer calculations by hand.
+
+### Part A: Bit-Level Anatomy of `float32` (`3.14159`, `-0.0`, Subnormal `1e-40`, `NaN`)
+
+Under IEEE Std 754-2019 [@ieee754_std2019], a 32-bit `binary32` (`float32`) value consists of $1$ sign bit $s$ (bit 31), $8$ biased exponent bits $e$ (bits 30–23, bias $B = 127$), and $23$ explicit significand/mantissa bits $m$ (bits 22–0):
+
+$$x = \begin{cases} (-1)^s \cdot \left(1 + \dfrac{m}{2^{23}}\right) \cdot 2^{e - 127}, & 1 \le e \le 254 \quad (\text{normal}) \\[10pt] (-1)^s \cdot \left(\dfrac{m}{2^{23}}\right) \cdot 2^{-126}, & e = 0,\; m \neq 0 \quad (\text{subnormal}) \\[8pt] (-1)^s \cdot 0, & e = 0,\; m = 0 \quad (\text{signed zero}) \end{cases}$$ {#eq-ch04-ieee754}
+
+Let us convert $x \approx 3.14159$ to IEEE-754 `binary32` step by step:
+1. **Sign:** $x > 0 \implies s = 0$.
+2. **Power of 2 normalization:** $2^1 \le 3.14159 < 2^2$, so unbiased exponent $E = 1 \implies e = 1 + 127 = 128 = \texttt{10000000}_2$.
+3. **Fractional significand:** $3.14159 / 2 = 1.570795 \implies f = 0.570795$. Multiplying by $2^{23} = 8{,}388{,}608$: $0.570795 \times 8{,}388{,}608 = 4{,}788{,}175.503\dots$, which rounds to nearest IEEE-754 integer $4{,}788{,}176 = \texttt{10010010000111111010000}_2$.
+4. **Full 32-bit word:** `0_10000000_10010010000111111010000` = hex **`0x40490fd0`** (representing exact binary32 value $3.1415901184\dots$).
+
+Now compare three subtle IEEE-754 edge cases that break naive floating-point compressors:
+* **`+0.0` vs. `-0.0`:** `0x00000000` vs. `0x80000000`. In Python/C, `+0.0 == -0.0` evaluates `True`, yet bit 31 differs! A bit-exact lossless compressor must preserve `-0.0`, while a naive equality check (`np.array_equal`) misses the flipped sign bit.
+* **Subnormal `1e-40` (`0x000116c2`):** Exponent $e = 0$ (`00000000`), mantissa $m = 71{,}362 \neq 0$. Subnormals lose implicit leading `1.` precision and often flush to zero under aggressive GPU/SIMD fast-math modes unless explicitly preserved.
+* **`NaN` (`0x7fc00000` canonical quiet NaN):** Exponent $e = 255$ (`11111111`), mantissa $m \neq 0$. There are $2^{24} - 2 = 16{,}777{,}214$ distinct `NaN` bit patterns (`float32`), allowing scientific instruments to encode diagnostic bit payloads inside `NaN`s—which a canonicalizing codec silently overwrites unless bit-exact!
+
+### Part B: Exact Integer `RCT` Roundtrip (`JPEG 2000`)
+
+Take an sRGB pixel $(R, G, B) = (210, 185, 92)$. Applying the **Reversible Color Transform (`RCT`)** from JPEG 2000 [@itu_t800_jp2k]:
+* $Y = \left\lfloor \frac{210 + 2(185) + 92}{4} \right\rfloor = \left\lfloor \frac{672}{4} \right\rfloor = 168$
+* $U = B - G = 92 - 185 = -93$
+* $V = R - G = 210 - 185 = +25$
+
+Notice $(U, V)$ require **9-bit signed** storage (`[-255, +255]`) for 8-bit RGB inputs! Now invert exactly in integer arithmetic:
+* $G = Y - \left\lfloor \frac{U + V}{4} \right\rfloor = 168 - \left\lfloor \frac{-93 + 25}{4} \right\rfloor = 168 - (-17) = 185$
+* $R = V + G = 25 + 185 = 210$
+* $B = U + G = -93 + 185 = 92$
+
+Every single bit of $(210, 185, 92)$ returns identically using only bit-shifts and integer adds.
+
+### Part C: Why `NoData = -9999` Destroys Lossy Wavelets
+
+Imagine a coastal DEM where valid elevations span $[0, 100]\text{ m}$ and ocean pixels carry the GDAL sentinel `NoData = -9999` (stored via TIFF tag `42113` `GDAL_NODATA` [@gdal_gtiff_docs]). At a single shoreline boundary pixel, elevation drops instantaneously by **$10{,}099\text{ m}$**! Passing that raw cliff into a smooth 9/7 wavelet or DCT block transform forces high-amplitude Gibbs ringing across $16\text{–}32$ valid coastal pixels—corrupting valid beaches to $-400\text{ m}$ (undershoot) or $+600\text{ m}$ (overshoot) while changing `-9999` ocean pixels to `-9850` so decoders no longer recognize them as `NoData`!
+
+Let us quantify that coastal cliff disaster in a quick mental calculation. Suppose a horizontal scanline transitions abruptly from valid elevation `z[9] = 12.0` meters on a beach to `z[10] = -9999.0` in the ocean. Even a mild 3-tap smoothing filter `[0.25, 0.5, 0.25]` produces $\tilde{z}[9] = 0.25(12) + 0.5(12) + 0.25(-9999) = -2490.75\text{ m}$—turning a sunny beach into a $2.5\text{ km}$ underwater trench! In lossy `JPEG 2000` `CDF 9/7` wavelets or `JPEG` $8 \times 8$ DCT coding, high-frequency truncation rings across the entire support of the basis function, creating alternating red overshoot spikes ($> +100\text{ m}$) and blue undershoot trenches ($< 0\text{ m}$) along every jagged island perimeter. Worse still, because `NoData` is encoded as a magic floating-point number rather than an out-of-band bitmask, a reconstruction of `-9998.4` instead of `-9999.0` fails exact equality tests (`arr == nodata`), silently injecting ten-kilometer negative spikes into slope, aspect, and global mean sea-level statistics.
+
+## 4.3 Sampling Lattices, Quantization, and Dithering {#sec-ch04-quantization}
+
+### Sampling Lattices & Aliasing
+Most digital rasters sample fields on a **Cartesian rectangular lattice** $(c \Delta x, r \Delta y)$, though specialized pipelines use **hexagonal lattices** (isotropic $13.4\%$ sampling-efficiency advantage in 2D) or **quincunx** offset grids (seen in NHK MUSE, Chapter 3). Whenever a grid lacks anti-aliasing prefiltering above its Nyquist limit $f_{\text{Nyq}} = \frac{1}{2\Delta x}$, sharp features fold into moiré ripples that inflate high-frequency entropy.
+
+### Uniform, Dead-Zone, and Lloyd-Max Quantization
+Quantization maps continuous or high-precision values $x \in \mathbb{R}$ onto discrete levels:
+1. **Uniform Mid-Tread Quantizer (step $\Delta$):**
+   $$q = \operatorname{round}\!\left(\frac{x}{\Delta}\right), \qquad \hat{x} = q \cdot \Delta, \qquad |x - \hat{x}| \le \frac{\Delta}{2}.$$ {#eq-ch04-uniform-q}
+   At high rates, quantization error $e = x - \hat{x}$ is approximately uniform on $[-\Delta/2, \Delta/2]$ with variance $\sigma_q^2 = \Delta^2 / 12$.
+2. **Dead-Zone Quantizer (Wavelet Subbands):** Uses a widened zero bin of total width $2\Delta$ around the origin ($[-\Delta, +\Delta]$ all map to `q = 0`):
+   $$q = \operatorname{sgn}(x)\left\lfloor \frac{|x|}{\Delta} \right\rfloor, \qquad \hat{x} = \begin{cases} 0, & q = 0 \\ \operatorname{sgn}(q)(|q| + r)\Delta, & q \neq 0, \end{cases}$$ {#eq-ch04-deadzone-q}
+   with reconstruction offset $r \in [0, 1)$ (commonly $r = 0.5$ or $0.375$). Widening the dead zone suppresses tiny noise coefficients cleanly to zero, dramatically boosting run-lengths and bit-plane coding efficiency.
+3. **Lloyd-Max Nonuniform Quantizer:** Independently derived by Joel Max [@max1960] and Stuart Lloyd [@lloyd1982], an $L$-level MSE-optimal quantizer for non-uniform PDF $f_X(x)$ alternates two conditions until convergence:
+   $$t_k = \frac{y_k + y_{k+1}}{2} \quad (\text{nearest-neighbor decision boundaries}), \qquad y_k = \frac{\int_{t_{k-1}}^{t_k} x f_X(x)\,dx}{\int_{t_{k-1}}^{t_k} f_X(x)\,dx} \quad (\text{conditional centroids}).$$ {#eq-ch04-lloyd-max}
+
+### Optimal Quantizer Derivation [*] {#sec-ch04-lloyd-proof}
+
+*Advanced mathematical derivation (`[*]`): Track A novices may skim directly to @sec-ch04-dtypes.*
+
+Why do @eq-ch04-lloyd-max minimize MSE distortion $D = \sum_{k=1}^{L} \int_{t_{k-1}}^{t_k} (x - y_k)^2 f_X(x)\,dx$? Differentiating $D$ partially with respect to each boundary $t_k$ (holding levels fixed) via the Fundamental Theorem of Calculus yields:
+$$\frac{\partial D}{\partial t_k} = (t_k - y_k)^2 f_X(t_k) - (t_k - y_{k+1})^2 f_X(t_k) = 0 \implies t_k = \frac{y_k + y_{k+1}}{2}.$$
+Holding boundaries fixed and differentiating with respect to each reconstruction level $y_k$ yields:
+$$\frac{\partial D}{\partial y_k} = -2 \int_{t_{k-1}}^{t_k} (x - y_k) f_X(x)\,dx = 0 \implies y_k = \mathbb{E}\big[X \mid X \in [t_{k-1}, t_k)\big].$$
+Notice the crucial geometric contrast against uniform quantization: where $f_X(x)$ is dense (near zero in Laplacian residuals or Gaussian SAR I/Q signals), Lloyd-Max packs reconstruction levels tightly; in sparse tails, levels spread wide, sacrificing worst-case $L_\infty$ tail error to minimize average $L_2$ variance. When followed by variable-length entropy coding at high rates, however, Gish and Pierce [@gish1968] proved in 1968 that a *uniform* step size followed by entropy coding outperforms non-uniform spacing—which is why `JPEG`, `JPEG 2000`, and `LERC` use uniform or dead-zone scalar quantizers rather than fixed-rate Lloyd-Max tables!
+
+### Dithering: Error Diffusion and Blue Noise
+When quantizing smooth gradients aggressively (e.g., `float32` shading down to `uint8` or `8-bit` down to `1-bit`), deterministic rounding creates ugly stairstep **contour banding** correlated with the image signal. Adding tiny white noise before quantization decorrelates the error but introduces visible low-frequency grain.
+
+* **Floyd-Steinberg Error Diffusion (1976):** Computes quantization error $e = x[r,c] - \hat{x}[r,c]$ and pushes weighted fractions forward onto unprocessed neighbors in raster order (as documented by Ulichney [@ulichney1987]):
+  $$\frac{1}{16}\begin{bmatrix} \cdot & \mathbf{*} & 7 \\ 3 & 5 & 1 \end{bmatrix}.$$
+* **Blue-Noise Mask Dithering:** Uses a precomputed 2D tile whose quantization noise energy sits exclusively at high spatial frequencies (visually unobtrusive, isotropic, zero directional worms) [@ulichney1987].
+* **Compression Warning:** Dithering intentionally injects high-frequency spatial entropy! Never apply Floyd-Steinberg or blue-noise dithering *before* lossless compression (`PNG`/`ZSTD`) unless bit-depth reduction is explicitly required for display—otherwise lossless size explodes!
+
+## 4.4 Integer Types, IEEE-754 Float Anatomy, and Complex I/Q {#sec-ch04-dtypes}
+
+| Format | Total Bits | Sign ($s$) | Exp ($e$) | Mantissa ($p$) | Bias ($B$) | Dynamic Range & Machine $\epsilon$ | Typical Compression Behavior |
+| :--- | :---: | :---: | :---: | :---: | :---: | :--- | :--- |
+| **`uint8` / `int8`** | 8 | 0 / 1 | — | — | — | `[0, 255]` / `[-128, 127]` | Direct spatial predictors (`Paeth`, `MED`) |
+| **`uint16` / `int16`** | 16 | 0 / 1 | — | — | — | `[0, 65535]` / `[-32768, 32767]` | Horizontal diff / 2-byte shuffle + `Zstd` |
+| **`binary16` (`fp16`)** | 16 | 1 | 5 | 10 | 15 | $\pm 65{,}504$, $\epsilon = 2^{-10}$ | OpenEXR HDR; narrow range overflows easily |
+| **`bfloat16` (`bf16`)** | 16 | 1 | 8 | 7 | 127 | $\pm 3.39 \times 10^{38}$, $\epsilon = 2^{-7}$ | ML weights/activations [@kalamkar2019]; truncates `fp32` LSBs |
+| **`binary32` (`fp32`)** | 32 | 1 | 8 | 23 | 127 | $\pm 3.40 \times 10^{38}$, $\epsilon = 2^{-23}$ | Needs byte/bit-shuffle, `LERC`, `ZFP`, or `SZ3` |
+| **`binary64` (`fp64`)** | 64 | 1 | 11 | 52 | 1023 | $\pm 1.80 \times 10^{308}$, $\epsilon = 2^{-52}$ | 52 noisy mantissa bits crush raw LZ ratios |
+| **`complex64`** | 64 | $2 \times \text{fp32}$ | — | — | — | Real $I$ + Imag $Q$ pairs | Interleaved `(I, Q)` kills stride-4 float predictors unless de-interleaved |
+
+::: {.callout-tip title="Bits on the Wire"}
+Notice why **`bfloat16`** [@kalamkar2019] is literally the upper 16 bits of IEEE-754 `binary32` (`1` sign + `8` exponent + `7` mantissa bits): converting `fp32` $\to$ `bf16` requires just truncation/rounding of the lower 2 bytes! Even in lossless `fp32` compression, **byte-plane shuffling (`PREDICTOR=3` in MSB-first TIFF order)** places byte 0 (sign + 7 exponent bits) in stream 0, byte 1 (1 exponent + 7 `bf16`-equivalent mantissa bits) in stream 1, and the noisy low mantissa bytes in streams 2–3—naturally isolating the compressible exponent structure (on little-endian platforms, `Blosc2 SHUFFLE` and `code/ch04` order byte 0 as LSB through byte 3 as MSB).
+:::
+
+### Precision Scaling: Machine Epsilon, `ULP`, and Relative Error
+
+Because floating-point numbers distribute values logarithmically across powers of two rather than uniformly on a line, the spacing between two adjacent representable floats—one **Unit in the Last Place (`ULP`)**—scales directly with magnitude. Near any normal float $x$ with unbiased exponent $E = \lfloor \log_2 |x| \rfloor$ and $p$ explicit mantissa bits ($p = 10$ for `fp16`, $7$ for `bf16`, $23$ for `fp32`, $52$ for `fp64`), the exact step size is:
+
+$$\operatorname{ULP}(x) = 2^{E - p}.$$ {#eq-ch04-ulp}
+
+At $x = 1.0$ ($E = 0$) in `float32`, $1\text{ ULP} = 2^{-23} \approx 1.19 \times 10^{-7}$. At $x = 1{,}000{,}000.0$ ($E = 19$), $1\text{ ULP} = 2^{19 - 23} = 2^{-4} = 0.0625$! That logarithmic spacing means a fixed absolute error bound (such as `LERC MAX_Z_ERROR = 1e-4`) may drop well below $1\text{ ULP}$ for large coordinates (wasting precision impossible to distinguish in `float32`) while simultaneously overflowing relative error near $x \approx 10^{-5}$. Conversely, a relative error bound preserves constant mantissa precision across scales, yet forces extreme bit precision near noisy zero-crossings.
+
+### Signed Integer Representation & Zigzag Mapping
+Signed integers (`int16`, `int32`) use two's complement (`-1` = `0xFFFF`), which flips all 16 bits across zero (`0` $\to$ `-1`). Predictors that emit small signed residuals ($r \in \{\dots, -2, -1, 0, +1, +2, \dots\}$) avoid sign-bit thrashing in variable-length bit-coders via **zigzag (Rice) bijection**:
+$$n = \begin{cases} 2r, & r \ge 0 \\ -2r - 1, & r < 0 \end{cases} \quad \Longleftrightarrow \quad (0 \mapsto 0,\; -1 \mapsto 1,\; +1 \mapsto 2,\; -2 \mapsto 3,\; +2 \mapsto 4).$$
+
+### Complex I/Q Fields (SAR & Radio Interferometry)
+Synthetic Aperture Radar (`SLC`) and radio-astronomy visibilities store complex amplitudes $z = I + i Q \in \mathbb{C}$ (`complex64` = interleaved `[I_0, Q_0, I_1, Q_1, ...]`). Raw I/Q values frequently follow circular zero-mean Gaussian statistics with rapidly oscillating carrier phase, meaning adjacent pixels $z[r, c]$ and $z[r, c-1]$ can have *uncorrelated signs* even when terrain reflectivity $|z|$ is smooth! Compressing `(I, Q)` requires either **de-interleaving** `I` and `Q` into separate channels before byte-shuffling, or decomposing into magnitude/phase (with careful handling of $2\pi$ phase wraps).
+
+## 4.5 Color Spaces, HDR Transfer Functions, Alpha, and `NoData` Traps {#sec-ch04-color}
+
+### Linear Light vs. `sRGB` and Perceptual Uniformity
+Physical light intensity is linear, yet human brightness perception follows roughly a power-law response (Weber-Fechner / Stevens' law). Storing linear light in 8 bits wastes codes on bright highlights while causing severe banding in dark shadows. **sRGB** [@iec61966; @w3c_css_color4] applies a piecewise gamma-like opto-electronic transfer function (`OETF`) to linear $C_{\text{lin}} \in [0, 1]$:
+
+$$C_{\mathrm{sRGB}} = \begin{cases} 12.92\, C_{\mathrm{lin}}, & C_{\mathrm{lin}} \le 0.0031308 \\ 1.055\, C_{\mathrm{lin}}^{1/2.4} - 0.055, & C_{\mathrm{lin}} > 0.0031308. \end{cases}$$ {#eq-ch04-srgb}
+
+### HDR Transfer Functions: `PQ` and `HLG` (`ITU-R BT.2100`)
+For 10-bit and 12-bit High Dynamic Range (HDR) imagery across wide color gamuts (`BT.2020` [@itu_bt2020]), ITU-R BT.2100 [@itu_bt2100] standardizes two transfer functions:
+1. **Perceptual Quantizer (`PQ`, SMPTE ST 2084):** Absolute luminance encoding up to $10{,}000\text{ cd/m}^2$ matched to human contrast thresholds so banding is near-invisible at 10 bits and strictly below the Barten visibility threshold at 12 bits [@itu_bt2390].
+2. **Hybrid Log-Gamma (`HLG`):** Scene-referred curve using a square root ($E' = \sqrt{3 E}$) in shadows ($E \le 1/12$) and a smooth logarithm ($E' = a \ln(12 E - b) + c$, with $a = 0.17883277$) in highlights, offering backward compatibility with SDR displays.
+
+### Decorrelating Color Matrices (`YCbCr`, `RCT`, `XYB`, `CIELAB`, `OKLab`)
+* **`YCbCr` (`BT.601`, `BT.709`, `BT.2020`):** Computes luma $Y' = K_R R' + (1 - K_R - K_B) G' + K_B B'$, blue-difference $C_B = \frac{B' - Y'}{2(1 - K_B)}$, and red-difference $C_R = \frac{R' - Y'}{2(1 - K_R)}$:
+  * **BT.601 / JPEG JFIF:** $K_R = 0.299$, $K_B = 0.114$ [@itu_bt601].
+  * **BT.709 (HDTV):** $K_R = 0.2126$, $K_B = 0.0722$ [@itu_bt709].
+  * **BT.2020 (UHDTV):** $K_R = 0.2627$, $K_B = 0.0593$ [@itu_bt2020].
+  Notice that `JPEG` uses **full-range** `[0, 255]` `YCbCr`, whereas broadcast video uses **limited studio-range** (`16..235` for $Y'$, `16..240` for $C_B, C_R$). Confusing the two clips highlights and crushes blacks!
+* **`RCT` (Reversible Component Transform):** Exact integer lossless decorrelation (@sec-ch04-worked), preserving bit-exact RGB without rounding error [@itu_t800_jp2k].
+* **`XYB` (`JPEG XL`, `ISO/IEC 18181` [@libjxl_github]):** Transforms linear RGB through an opsin absorbance matrix + cube-root compression into opponent axes $X = \frac{L - M}{2}$ (red–green), $Y = \frac{L + M}{2}$ (luminance), and $B = S$ (blue–yellow), matching JND sensitivity uniformly across the color gamut. Specifically, linear sRGB $(R, G, B)$ first mixes into positive cone-like responses $(L, M, S)$ with a small bias $\beta \approx 0.00379307$ to prevent infinite derivative at zero, passes through $L' = \sqrt[3]{L} - \sqrt[3]{\beta}$ (and similarly $M', S'$), and then computes $X = \frac{1}{2}(L' - M')$, $Y = \frac{1}{2}(L' + M')$, $B = S' - Y$ (or $S'$ prior to chroma decorrelation). Because human vision detects tiny luminance fluctuations far better than blue-yellow shifts, quantizing $X, Y, B$ with equal perceptual steps allocates far fewer bits to $B$ without introducing `YCbCr`-style chroma hue shifts in saturated reds and blues.
+* **`CIELAB` (`CIE 015:2018` [@cie015_2018]) & `OKLab` (Ottosson 2020 [@ottosson2020]):** Perceptual color spaces designed so Euclidean distance approximates perceived color difference. `CIELAB` applies a cube-root lightness curve $L^*$ relative to a specified reference white point (commonly D65 or D50) and maps opposing color axes onto $a^*$ (green–red) and $b^*$ (blue–yellow), yet suffers famous hue distortion in deep blues and purples. `OKLab` fixes CIELAB's purple-blue non-linearity by transforming linear sRGB through an empirically fitted $3\times 3$ cone matrix $M_1$, applying an exact cube root $(l^{1/3}, m^{1/3}, s^{1/3})$, and multiplying by a $3\times 3$ opponent matrix $M_2$ to obtain $(L, a, b)$—making `OKLab` standard for color interpolation and gamut mapping in `CSS Color 4` [@w3c_css_color4] (while `SSIMULACRA2` operates in `XYB`).
+
+### Premultiplied Alpha & `NoData` Mask Integrity
+Porter and Duff [@porter1984] introduced **premultiplied alpha** $(R_\alpha, G_\alpha, B_\alpha, \alpha) = (\alpha R, \alpha G, \alpha B, \alpha)$ in 1984 for correct alpha-blended compositing, and the exact same linearity rule extends to spatial resampling (mipmaps, COG overviews, wavelet filtering). With *straight* (unpremultiplied) RGB, transparent pixels ($\alpha = 0$) often contain arbitrary junk RGB values (such as black `(0, 0, 0)` or bright magenta `(255, 0, 255)`) that bleed dark halos across object edges during filtering or lossy transform coding!
+
+Similarly, geospatial and scientific rasters store invalid pixels via:
+* **Sentinel values** (`GDAL_NODATA` TIFF tag `42113` [@gdal_gtiff_docs], e.g., `-9999.0` or `-3.4e38`), or
+* **Explicit validity bitmasks / NaN bitmasks** (TIFF internal mask IFD, Zarr fill-value/mask, or `LERC`'s per-pixel 1-bit validity mask).
+
+::: {.callout-warning title="Trap Alert"}
+**Never pass a raster with sentinel `NoData = -9999` or junk RGB under `alpha = 0` directly into a lossy transform (`JPEG`, `JPEG 2000`, `DCT`, `9/7` wavelet) or linear overview downsampler!** Either mask/inpaint invalid regions smoothly prior to transform coding while storing the exact 1-bit validity mask losslessly, or use a mask-aware codec such as `LERC`.
+:::
+
+## 4.6 Memory Layouts (`BSQ`, `BIL`, `BIP`), Tiling, and Space-Filling Curves {#sec-ch04-layouts}
+
+Multidimensional matrices $(B, H, W)$ or $(T, Z, Y, X)$ must be linearized onto 1D DRAM addresses, disk blocks, and compressed streams:
+
+| Interleave Mode | Memory Order | Strengths | Weaknesses |
+| :--- | :--- | :--- | :--- |
+| **`BSQ` (`BAND`)** | `[B][H][W]` | Maximizes spatial correlation within each band; instant 1-band extraction | Accessing a 224-band pixel spectrum requires 224 strided jumps |
+| **`BIL` (Line)** | `[H][B][W]` | Matches pushbroom line-scanner sensor acquisition row by row | Poor random access for both full-band slices and pixel spectra |
+| **`BIP` (`PIXEL`)** | `[H][W][B]` | Instant pixel vector access; SIMD RGB $\to$ YCbCr conversion | Breaks 1D LZ/spatial predictors unless stride-aware (`PREDICTOR` handles `samples_per_pixel`) |
+
+### Morton Z-Order vs. Hilbert Space-Filling Curves
+Scanning a 2D $H \times W$ tile row-by-row (**row-major**) preserves horizontal correlation across $c \to c+1$ while jumping $W$ pixels between rows ($c = W-1 \to c=0$ on the next row). Two recursive **space-filling curves** preserve 2D locality inside a 1D byte stream:
+
+* **Morton Z-Order Curve (Morton 1966 [@morton1966]):** Bit-interleaves binary coordinates $(x, y)$ into a single index $z = \sum_i (x_i 2^{2i} + y_i 2^{2i+1})$. Trivial to compute in hardware (`PDEP`/`PEXT`), clustering every $2^k \times 2^k$ quadrant into a contiguous 1D range—though exhibiting long diagonal jumps at power-of-two quadrant boundaries. For example, on a $4\times 4$ tile, coordinates $(x, y) = (1, 1) = (\texttt{01}_2, \texttt{01}_2)$ map to $z = \texttt{0011}_2 = 3$, and the very next index $z = 4 = \texttt{0100}_2$ jumps diagonally across to $(x, y) = (2, 0)$—a Euclidean leap of $\sqrt{2}$ pixels, while at the boundary of a $512 \times 512$ quadrant the jump spans hundreds of pixels.
+* **Hilbert Curve (Hilbert 1891 [@hilbert1891]):** Recursively rotates U-shaped $2 \times 2$ motifs so every consecutive step moves strictly to a 4-connected grid neighbor (zero jumps!). Because $|x_{z+1} - x_z| + |y_{z+1} - y_z| = 1$ holds everywhere along the curve, a smooth 2D field evaluated along a Hilbert scan turns into a continuous 1D sequence without periodic scanline-wrap spikes. Consequently, Hilbert traversal often yields lower 1D conditional entropy than row-major or Morton order on smooth 2D grids when feeding 1D dictionary/LZ compressors (Exercise 5), and forms the spatial tile-directory index of modern cloud formats such as `PMTiles` (Chapter 31).
+
+### Tiling and $N$-Dimensional Chunking
+For $N$-dimensional arrays $(T, Z, Y, X)$ in HDF5, NetCDF-4, or Zarr (Chapter 20), storing a 4D volume as one monolithic row-major slab turns any 2D map slice at fixed depth $Z$ or any 1D time-series drill-through at fixed $(Y, X)$ into thousands of strided disk seeks. Partitioning the tensor into **hyper-rectangular chunks** (e.g., `(8, 4, 128, 128)`) ensures each compressed unit fits comfortably inside L2/L3 CPU cache and keeps both spatial slices and temporal drills bounded within a predictable chunk neighborhood.
+
+## Benchmark Spotlight {#sec-ch04-benchmark}
+
+Phase 3 empirical runs (`bench/results/bench_results.parquet`) will quantify two critical representation effects across `example_grid` and our 15 corpus domains:
+1. **IEEE-754 Byte-Shuffle & Bit-Shuffle Gains:** Measuring `DEFLATE`, `ZSTD`, and `LZ4` on raw `float32`/`float64` arrays vs. `PREDICTOR=3` and `Blosc2` `BITSHUFFLE` across smooth ocean/terrain fields vs. noisy turbulence (`(verify)` Phase 3 values).
+2. **`NoData = -9999` Ringing & Contamination:** Comparing valid-pixel RMSE and overshoot counts when compressing masked coastal DEMs with naive `JP2K` vs. `LERC` validity masks (`(verify)` Phase 3 values).
+
+| Representation Experiment | Key Comparison | Expected Empirical Outcome (Phase 3 Values `(verify)`) |
+| :--- | :--- | :--- |
+| **`float32` Terrain / Ocean** | Raw `ZSTD` vs. `PREDICTOR=3 + ZSTD` vs. `Bitshuffle + ZSTD` | Raw `ZSTD` $\approx 1.05\text{–}1.2\times$; byte/bit-shuffle jumps to $1.8\text{–}4\times+$ `(verify)` |
+| **8-Band Spectral Cube** | `BSQ` vs. `BIP` under `ZSTD` without 3D predictor | `BSQ` beats naive `BIP` by keeping spatial neighbors adjacent `(verify)` |
+| **Coastal DEM w/ `-9999`** | Unmasked `JP2K 9/7` vs. `LERC` / masked transform | Unmasked `JP2K` induces severe red/blue coastline ringing `(verify)` |
+
+## Media, Hardware & Access {#sec-ch04-media-hardware}
+
+Data representation choices directly dictate CPU SIMD efficiency, memory bandwidth, and cloud I/O amplification:
+* **SIMD Vector Width & Alignment:** Packing `BIP` 3-channel RGB requires awkward 24-bit stride shuffles in 256-bit x86 `AVX2` registers (whereas ARM `NEON` provides `vld3`/`vst3` lane de-interleaving), which is why x86 SIMD and GPU pipelines prefer either planar (`BSQ`) buffers or 4-channel `RGBA` (`32-bit` aligned) layouts.
+* **2D Tiling & Chunking for Cloud Storage:** Row-major files force reading whole horizontal strips even for a narrow vertical crop. Converting a large raster into **square tiles** ($256 \times 256$ or $512 \times 512$) or **Morton/Hilbert-ordered chunks** keeps random-access HTTP `Range` read amplification small on S3/GCS (Chapters 29 and 31).
+* **Subnormal Float Traps on Embedded/GPU Hardware:** Enabling Flush-to-Zero (`FTZ`) / Denormals-Are-Zero (`DAZ`) compiler flags for speed silently alters IEEE-754 subnormal bit patterns during encoding/decoding, breaking bit-exact scientific roundtrips unless integer bit-views (`uint32` / `uint64`) are used for lossless float codecs.
+
+## Failure, Security & Lineage {#sec-ch04-failure-security}
+
+1. **Silent `NoData` Corruption & Coastline Bleed:** Treating `-9999` or `-3.4028235e+38` (`-FLT_MAX` float sentinel, `np.finfo(np.float32).min`) as an ordinary elevation inside lossy compression creates gigantic ringing artifacts and blurs valid data into `NoData`—causing flooded coastlines or crashing hydrological solvers.
+2. **Straight vs. Premultiplied Alpha Dark Halos:** Recompressing RGBA web sprites or satellite cloud overlays without respecting premultiplied alpha turns clean anti-aliased silhouettes into black-fringed cutouts.
+3. **`NaN` Payload Erasure & Sign-Bit Flip (`-0.0`):** Scientific libraries that pass `float32` data through arithmetic `x * 1.0` or JSON/NetCDF canonicalizers silently collapse distinct diagnostic `NaN` payloads and `-0.0` bits, violating strict bit-exact archival lineage.
+4. **Integer Overflow in `W * H * B * sizeof(dtype)`:** Parser vulnerabilities (Chapter 36) frequently exploit 32-bit integer wraparound when computing raw buffer allocation sizes for high-bit-depth (`float64`, `complex128`) or large-band-count (`B = 65535`) TIFF/PNG/JP2K headers.
+
+## Try It Yourself {#sec-ch04-try-it}
+
+Run [`code/ch04/demo_representation.py`](../../code/ch04/demo_representation.py) to inspect the exact binary/hex IEEE-754 dissection of `3.14159`, `-0.0`, subnormal `1e-40`, and `NaN`; execute the integer `RCT` forward/inverse roundtrip; and measure how a 4-line NumPy byte-plane transpose boosts `zlib` compression on a smooth `float32` terrain patch:
+
+```bash
+.venv/bin/python code/ch04/demo_representation.py
+.venv/bin/pytest -v code/ch04/test_ch04.py
+```
+
+## Key Takeaways {#sec-ch04-takeaways}
+
+* **IEEE-754 floats scramble predictable and noisy bits:** Grouping sign+exponent bytes via byte-shuffle (`PREDICTOR=3`) or bit-shuffle (`Bitshuffle`) unlocks compression without altering a single bit.
+* **Edge values matter:** `-0.0`, subnormals, and multi-payload `NaN`s require explicit bit-level contracts in lossless codecs.
+* **Quantization and dithering trade error shape:** Uniform quantizers bound $L_\infty \le \Delta/2$; dead-zone quantizers zero out wavelet noise; Lloyd-Max optimizes MSE for non-uniform PDFs; dithering removes banding at the cost of high-frequency entropy.
+* **Color transforms & HDR curves match HVS physics:** `RCT` is strictly integer-reversible; `YCbCr` (`BT.601`/`709`/`2020`), `XYB`, `CIELAB`, `OKLab`, `PQ`, and `HLG` decorrelate channels and equalize perceptual step sizes.
+* **Guard masks and memory order:** Separate `NoData` validity masks and premultiplied alpha cleanly before transforms, and align `BSQ`/`BIL`/`BIP`, tiling, and Morton/Hilbert orderings to access patterns.
+
+## Exercises {#sec-ch04-exercises}
+
+### Novice (Conceptual)
+
+1. **Manual IEEE-754 Dissection:** Decode the 32-bit hexadecimal `float32` value `0xc2c80000` by hand into its sign bit, 8-bit biased exponent, 23-bit mantissa, and exact decimal value. Next, flip only the most significant bit to `0x42c80000`: what happens to the value?
+2. **Straight vs. Premultiplied Alpha:** A dark-green tree leaf pixel `(R=20, G=120, B=20, alpha=255)` sits next to a fully transparent pixel `(R=255, G=0, B=255, alpha=0)` (bright magenta junk in straight RGBA). Compute the $50/50$ linear average of these two pixels in *straight* RGBA vs. *premultiplied* RGBA. Why does straight blending create a purple fringe?
+3. **`BSQ` vs. `BIP` Access:** You manage a 200-band hyperspectral archive ($4096 \times 4096 \times 200$, `uint16`). Which interleave (`BSQ` vs. `BIP`) minimizes disk seeks if users mostly ask for *(a)* a single band (`Band 42` across the whole tile), vs. *(b)* the full 200-band spectrum at 100 scattered GPS points?
+
+### Intermediate (Coding & Empirical)
+
+4. **Byte-Plane Entropy Breakdown:** Extend `code/ch04/demo_representation.py` to compute the zero-order Shannon entropy $H(b_k)$ separately for each of the 4 byte planes (`byte 0` MSB through `byte 3` LSB) of a smooth `float32` Gaussian hill vs. a `float32` ocean temperature field spanning `[2.0, 30.0]`. Which byte plane has the lowest entropy, and which approaches `8.0` bits/byte?
+5. **Morton vs. Hilbert 1D Continuity:** Implement a recursive 2D Hilbert index function for a $64 \times 64$ grid (`n = 64`), flatten a smooth 2D sinusoidal `uint8` surface along (a) row-major order, (b) Morton Z-order, and (c) Hilbert order, and measure the `zlib` compressed size of the 1D horizontal difference `np.diff` for all three traversals. Explain why Hilbert outperforms row-major and Morton.
+
+### Expert (Research & Mathematics)
+
+6. **`RCT` Bit-Width & Dynamic Range Proof:** Prove that for any $N$-bit unsigned integers $R, G, B \in [0, 2^N - 1]$, the JPEG 2000 `RCT` components satisfy $Y \in [0, 2^N - 1]$ and $U, V \in [-(2^N - 1), +(2^N - 1)]$, and prove algebraically that $G = Y - \lfloor (U + V)/4 \rfloor$ holds identically for *all* integer $(R, G, B)$ without overflow or rounding error.
+7. **2-Level Lloyd-Max Quantizer for Laplace Residuals:** Derive analytically the optimal 2-level ($L = 2$, symmetric levels $\pm y_1$ with threshold $t_1 = 0$) Lloyd-Max quantizer for a zero-mean Laplacian PDF $f(x) = \frac{\lambda}{2}e^{-\lambda |x|}$, compute the resulting MSE distortion, and compare it against a fixed uniform step $\Delta = 1/\lambda$ (and a 4-level uniform quantizer over $[-2/\lambda, 2/\lambda]$).
+
+## References {#sec-ch04-references}
+
+::: {#refs}
+:::

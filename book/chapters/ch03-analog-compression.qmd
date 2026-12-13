@@ -1,0 +1,222 @@
+---
+title: "Chapter 3: Analog Compression and Pre-Digital Bandwidth Reduction"
+subtitle: "Part I — Foundations: Information, Signals, and Analog Origins"
+---
+
+**In this chapter.** Long before transistors, CPUs, or JPEG files existed, telegraphers, printers, radio engineers, and optical physicists had to squeeze enormous physical signals through narrow copper wires, paper sheets, radio channels, and photographic plates. Every major idea in modern digital compression—variable-length entropy coding, perceptual quantization, chroma subsampling, nonlinear companding, transform decorrelation, and sparse recovery—was pioneered first in analog mechanics, chemistry, electronics, and optics. You will hand-calculate how NTSC television packed three color channels into a single black-and-white channel's bandwidth, trace the math of Morse telegraphy, optical halftoning, microform reduction, Group 1/2 analog fax, MUSE/HD-MAC sub-Nyquist HDTV, $\mu$-law/A-law companding, chirp radar pulse compression, and Abbe/VanderLugt optical Fourier filtering, and bridge into modern compressed sensing and single-pixel imaging. Relevant to **Track A (Zero-to-Practitioner)**, **Track B (Geospatial & Remote Sensing)**, and **Track E (Full Reference)**.
+
+## 3.1 Core Intuition: Compressing Before Transistors Existed {#sec-ch03-intuition}
+
+Picture a television broadcast engineer in 1953 staring at an impossible puzzle. The United States already has millions of black-and-white television sets tuned to $6\text{ MHz}$ VHF channels carrying a $4.2\text{ MHz}$ brightness signal. Now the FCC insists that **color television** must transmit *three* separate images—Red, Green, and Blue—inside that exact same $4.2\text{ MHz}$ video bandwidth, with zero extra spectrum and full backward compatibility so old monochrome sets still show a crisp black-and-white picture!
+
+If you tried to send full-resolution Red ($4.2\text{ MHz}$), Green ($4.2\text{ MHz}$), and Blue ($4.2\text{ MHz}$) signals side by side, you would need $12.6\text{ MHz}$—triple the available $4.2\text{ MHz}$ video baseband (more than double the entire $6\text{ MHz}$ RF channel). Yet there are no digital frame buffers, no RAM chips, no discrete cosine transforms, and no entropy coders. Only vacuum tubes, delay lines, resistors, and analog filters exist.
+
+How did analog engineers achieve a $3\times$ compression ratio (and $6\times$ when counting $2:1$ interlace) purely in continuous electronics? By exploiting the exact same two levers we saw in Chapter 1: **decorrelating the three color axes into luminance plus color differences** (spectral redundancy) and **discarding high-frequency color detail that human eyes cannot see** (psychophysical irrelevance).
+
+::: {.callout-note title="Intuition Check"}
+Digital compression did not invent data reduction; it **digitized and automated** physical bandwidth-reduction tricks that had already operated in telegraph offices, printing presses, telephone exchanges, radar receivers, and broadcast studios for over a century. Recognizing the analog ancestors makes modern digital codecs feel completely natural rather than arbitrary recipes.
+:::
+
+## 3.2 Worked Example: NTSC Bandwidth Allocation & Radar Matched Filtering {#sec-ch03-worked}
+
+Let us work through two concrete hand calculations showing how analog systems compressed bandwidth and energy before digital memory existed.
+
+### Part A: NTSC YIQ Luminance–Chroma Bandwidth Slicing (1953)
+
+Under NTSC System M [@itu_bt470; @itu_bt1700], a camera produces gamma-corrected voltage signals $(R', G', B') \in [0, 1]^3$, each occupying $4.2\text{ MHz}$ of video bandwidth ($12.6\text{ MHz}$ total). Instead of transmitting $(R', G', B')$, a simple resistor matrix computes **luminance** $Y'$ and two **chrominance** signals $(I, Q)$:
+
+$$\begin{bmatrix} Y' \\ I \\ Q \end{bmatrix} = \begin{bmatrix} 0.299 & 0.587 & 0.114 \\ 0.5959 & -0.2746 & -0.3213 \\ 0.2115 & -0.5227 & 0.3112 \end{bmatrix} \begin{bmatrix} R' \\ G' \\ B' \end{bmatrix}.$$ {#eq-ch03-ntsc-yiq}
+
+Let us evaluate @eq-ch03-ntsc-yiq on a pure neutral gray pixel $(R', G', B') = (0.5, 0.5, 0.5)$:
+* $Y' = 0.299(0.5) + 0.587(0.5) + 0.114(0.5) = 1.000 \times 0.5 = 0.500$
+* $I = (0.5959 - 0.2746 - 0.3213) \times 0.5 = 0.000$
+* $Q = (0.2115 - 0.5227 + 0.3112) \times 0.5 = 0.000$
+
+Both chroma channels drop identically to **zero** on neutral grays! Now notice how NTSC low-pass filters the three channels asymmetrically according to human visual acuity:
+* **$Y'$ (luminance):** Keeps full **$4.2\text{ MHz}$** sharpness.
+* **$I$ (in-phase orange–cyan axis):** Low-pass filtered to **$1.3\text{ MHz}$** (roughly $31\%$ of $Y'$ bandwidth).
+* **$Q$ (quadrature purple–green axis):** Low-pass filtered to **$0.5\text{ MHz}$** (barely $12\%$ of $Y'$ bandwidth, because the eye's spatial acuity along purple–green is weakest!).
+
+Summing the baseband widths gives $4.2 + 1.3 + 0.5 = 6.0\text{ MHz}$—already cutting analog bandwidth more than in half. Next, NTSC modulates $I$ and $Q$ in quadrature onto a **color subcarrier** $f_{\mathrm{sc}} = \frac{455}{2} f_H \approx 3.579545\text{ MHz}$ (where the horizontal scan frequency is $f_H \approx 15{,}734.26\text{ Hz}$). Because $455/2$ is an *odd half-integer multiple* of the line frequency $f_H$, the chroma frequency harmonics fall strictly *in the empty gaps between* the luminance line harmonics $n f_H$! Thus three $4.2\text{ MHz}$ channels fit inside a single $4.2\text{ MHz}$ baseband envelope—a conceptual analog precursor to frequency-domain transform coding and `4:2:0` chroma subsampling.
+
+### Part B: Chirp Radar Time-Bandwidth Pulse Compression
+
+Now step to a radar receiver in 1960 [@klauder1960]. To detect a distant target without exceeding transmitter peak-power limits (which arc inside waveguides), the radar emits a long radio pulse of duration $T = 100\text{ }\mu\text{s}$. Yet a simple unmodulated $100\text{ }\mu\text{s}$ pulse has terrible range resolution: $\Delta R = \frac{c T}{2} = \frac{(3\times 10^8)(10^{-4})}{2} = 15\text{ km}$—smearing entire mountain ranges together!
+
+Instead, the transmitter sweeps the carrier frequency linearly across bandwidth $B = 10\text{ MHz}$ during the $100\text{ }\mu\text{s}$ pulse (**linear FM chirp**). Passing the long received echo through an analog dispersive delay line (**matched filter** $h(t) = s^*(-t)$) aligns all frequency components in phase simultaneously, collapsing the $100\text{ }\mu\text{s}$ echo into a sharp $\operatorname{sinc}$ spike of width $\Delta t \approx 1 / B = 0.1\text{ }\mu\text{s}$ ($\Delta R = 15\text{ m}$!). The **pulse compression ratio** equals the **time-bandwidth product**:
+
+$$\mathrm{PCR} = \frac{T}{\Delta t} = T \cdot B = (100 \times 10^{-6}\text{ s})(10 \times 10^6\text{ Hz}) = \mathbf{1000\times}.$$ {#eq-ch03-chirp-pcr}
+
+In one passive analog filter, energy spread over $15\text{ km}$ of range time is compressed $1000\times$ in time without losing signal energy!
+
+## 3.3 Morse Telegraphy, Optical Halftoning, Film Grain, and Microform {#sec-ch03-early-analog}
+
+Long before radio or television, three 19th-century media already embodied core compression principles.
+
+### Morse & Vail Variable-Length Telegraphy (1838–1844)
+
+Patented by Samuel F. B. Morse in 1840 [@morse1840] and refined operationally with Alfred Vail (and standardized today in Recommendation ITU-R M.1677-1 [@itu_m1677]), Morse code is the world's first widely deployed **entropy-aware variable-length code**. Rather than assigning every English letter an equal 5-bit fixed-width pattern (as Émile Baudot's 1874 fixed 5-bit teleprinter code later did), Vail reportedly guided letter durations by counting lead type-case frequencies in print shops so common vowels and consonants required minimal telegraph keystrokes!
+
+Under standard timing ($\text{dot} = 1\tau$, $\text{dash} = 3\tau$, intra-character gap $= 1\tau$, inter-character pause $= 3\tau$, inter-word pause $= 7\tau$):
+* Common letters receive ultra-short patterns: `E` (`.`, $1\tau$), `T` (`-`, $3\tau$), `I` (`..`, $3\tau$), `A` (`.-`, $5\tau$).
+* Rare letters receive long patterns: `Q` (`--.-`, $13\tau$), `J` (`.---`, $13\tau$), `Y` (`-.--`, $13\tau$).
+
+Notice the information-theoretic subtlety: Morse dots and dashes are **not prefix-free** on their own (`.` is a prefix of `..` and `.-`). Morse achieves unique decodability by turning a binary alphabet into a **ternary** code `{dot, dash, 3*tau-pause}`—paying an explicit delimiter tax between characters that digital Huffman coding (Chapter 6) eliminates via prefix-free trees.
+
+### Optical Halftoning & Photographic Film Grain
+
+Printing presses and offset lithographic plates are strictly **1-bit binary devices**: each point on paper either receives black ink or remains white paper. How can a newspaper print smooth continuous-tone shades of gray without grayscale ink?
+
+In U.S. Patents 237,664 and 245,501 of 1881 [@ives1881], Frederic E. Ives patented an **early mechanical-photographic halftoning process** in which a gelatine relief plate was inked and impressed with a patterned dot or stipple surface to convert continuous photograph tones into printable black-and-white dots (a precursor to the later crossline glass halftone screens adopted across commercial printing in the late 1880s and 1890s). Bright regions collapse to tiny isolated ink dots; dark regions grow into large overlapping ink dots. Halftoning is a textbook **spatial-resolution-for-bit-depth trade**: it quantizes continuous luminance down to **1 bit per spot** while relying on the human eye's spatial low-pass filter (the Contrast Sensitivity Function, Chapter 11) to integrate local dot area back into smooth gray!
+
+Silver-halide photographic film similarly achieves continuous analog tone through **stochastic grain size and density**—in effect nature's own stochastic (white-noise-like) dithered quantizer, where graininess establishes the physical high-frequency noise floor that limits how much true signal remains when film is later scanned digitally.
+
+### Microform Optical Reduction (1859–1871)
+
+In 1859, French photographer René Dagron patented microphotography (French Patent No. 23,115), and during the 1870–1871 Siege of Paris [@dagron1871] he photographed thousands of pages of dispatches onto tiny collodion pellicles weighing fractions of a gram so carrier pigeons could fly 50,000+ messages into the besieged city per bird. Analog **microfilm and microfiche** compress archival storage volume by $24\times$ to $48\times$ linearly ($576\times$ to $2304\times$ in area!) purely through diffraction-limited lens demagnification, trading physical lens/film grain resolution for extreme storage density and century-scale durability without software decoders.
+
+## 3.4 Analog Facsimile and Analog Television Bandwidth Reduction {#sec-ch03-fax-tv}
+
+### Electromechanical & Group 1/2 Analog Facsimile (1843–1976)
+
+Scottish clockmaker Alexander Bain patented the earliest facsimile concept in 1843 (British Patent No. 9,745; followed by U.S. Patent 5,957 in 1848 [@bain1848]), synchronizing pendulums to scan metallic type onto chemically treated paper line by line—inventing **raster scanning** nearly a century before television.
+
+Standardized over analog telephone lines ($300\text{–}3400\text{ Hz}$ voice band), early CCITT fax standards reduced transmission time purely via analog modulation and scan tricks:
+* **CCITT Group 1 (`T.2`, 1968 [@itu_t2]):** Frequency modulation (`1300 Hz` white, `2100 Hz` black), $3.85\text{ lines/mm}$, **6 minutes per page**.
+* **CCITT Group 2 (`T.3`, 1976 [@itu_t3]):** Amplitude/phase vestigial-sideband (AM/PM-VSB) modulation **doubles throughput to 3 minutes per page** without digitizing pixels—and introduced **analog white-line skipping** (jumping rapidly across blank margins, an electromechanical precursor to Run-Length Encoding before Group 3 `T.4` and Group 4 `T.6` replaced analog modulation with 1D/2D digital Huffman RLE).
+
+### Analog Broadcast Television: Interlace, Chroma Subsampling, MUSE, and HD-MAC
+
+Conventional analog TV systems (NTSC, PAL, SECAM [@itu_bt470]) stacked three distinct analog compressions:
+1. **$2:1$ Interlaced Scanning:** Instead of sending 60 full progressive frames per second (which would double horizontal sweep rate and video bandwidth), each frame splits into two half-resolution fields—odd scanlines in field 1 ($1/60\text{ s}$), even scanlines in field 2 ($1/60\text{ s}$)—halving RF bandwidth ($2\times$ compression) while retaining $60\text{ Hz}$ flicker fusion, at the cost of interlace "comb" artifacts on fast horizontal motion.
+2. **Luminance/Chroma Bandwidth Reduction:** NTSC (`YIQ`) and PAL (`YUV`, alternating $V$ phase by $180^\circ$ every scanline to cancel transmission phase hue errors) restricted chroma bandwidth to $\sim 0.5\text{–}1.3\text{ MHz}$ and interleaved the color subcarrier inside luma spectral gaps, whereas SECAM (`YDbDr`) transmitted alternating FM chroma subcarriers (`4.25/4.406 MHz`) on successive scanlines without spectral interleaving.
+3. **Sub-Nyquist Analog HDTV (`MUSE` and `HD-MAC`):** In the late 1980s, Japan's NHK **MUSE** system [@ninomiya1987] squeezed a $1125$-line HDTV signal ($\sim 30\text{ MHz}$ uncompressed baseband) into an **$8.1\text{ MHz}$** analog baseband for a single $27\text{ MHz}$ FM satellite channel ($\approx 3.7\times$ bandwidth compression!). MUSE transmitted only one-quarter of the pixels per field using a **4-field spatial-temporal quincunx (dot-interlace) sub-Nyquist lattice**, reconstructing full resolution for stationary scenes via 4-field temporal accumulation and falling back to $2\times$ spatial resolution plus motion vectors on moving regions, while multiplexing compressed chroma in the blanking interval (Time-Compressed Integration). Europe's **HD-MAC** [@haghiri1990] similarly achieved $\sim 4\times$ reduction using 3 motion-adaptive branches ($80\text{ ms}$, $40\text{ ms}$, $20\text{ ms}$) guided by a small digital DATV control channel—a true hybrid bridge to MPEG-2 digital video.
+
+## 3.5 Nonlinear Companding ($\mu$-law, A-law, Dolby) and Chirp Radar {#sec-ch03-companding}
+
+Even when bandwidth is fixed, **dynamic range** wastes precision if small quiet signals and loud peaks use identical step sizes.
+
+### Logarithmic Instantaneous Companding (Smith 1957; ITU-T G.711)
+
+Analyzed mathematically by Bernard Smith in 1957 [@smith1957] and approximated by the 8-segment piecewise-linear tables of ITU-T Recommendation G.711 [@itu_g711], continuous **companding** (COMPressing before transmission/quantization, exPANDING at the receiver) warps signal amplitude logarithmically so small values get fine spacing and large values get coarse spacing. For normalized input $x \in [-1, 1]$:
+
+* **$\mu$-law ($\mu = 255$, North America / Japan):**
+  $$F_\mu(x) = \operatorname{sgn}(x)\,\frac{\ln(1 + \mu |x|)}{\ln(1 + \mu)}, \qquad F_\mu^{-1}(y) = \operatorname{sgn}(y)\,\frac{(1 + \mu)^{|y|} - 1}{\mu}.$$ {#eq-ch03-mulaw}
+* **A-law ($A = 87.6$, Europe / International):** Uses a linear segment near zero to avoid infinite slope at the origin:
+  $$F_A(x) = \operatorname{sgn}(x)\begin{cases} \dfrac{A |x|}{1 + \ln A}, & 0 \le |x| < \dfrac{1}{A} \\[8pt] \dfrac{1 + \ln(A |x|)}{1 + \ln A}, & \dfrac{1}{A} \le |x| \le 1. \end{cases}$$ {#eq-ch03-alaw}
+
+In 8-bit `G.711` PCM (1 sign bit, 3 chord/exponent bits, 4 step/mantissa bits), companding yields roughly **14-bit dynamic range in 8 bits**—an early **logarithmic floating-point representation** whose exact descendant lives inside `TIFF` `PIXARLOG` (11-bit log) and `SGILOG` (LogLuv HDR) in Chapter 14!
+
+### Syllabic Companding: Dolby Noise Reduction (1967)
+
+Whereas $\mu$-law reacts instantaneously sample-by-sample, Ray Dolby's 1967 noise-reduction system [@dolby1967; @dolby1971] operated dynamically across frequency bands on analog magnetic tape. Tape hiss dominates high frequencies at low signal levels. Dolby A (4-band) and Dolby B (sliding high-pass) **boosted quiet high-frequency passages during recording** above the analog tape hiss floor and **attenuated them identically on playback**—simultaneously pushing hiss down by $10\text{–}15\text{ dB}$ without clipping loud transients.
+
+### Chirp Pulse Compression in Radar & SAR
+
+As derived in @eq-ch03-chirp-pcr, LFM chirp pulse compression [@klauder1960] concentrates long low-power RF pulses into narrow range bins via matched filtering. Every modern spaceborne Synthetic Aperture Radar (`Sentinel-1`, `NISAR`) relies on two-dimensional (range + azimuth Doppler) chirp pulse compression to form imagery before raw I/Q quantization (`BAQ`/`FDBAQ`) compresses the telemetry downlink (Chapter 18).
+
+## 3.6 Optical Fourier Filtering and Compressed Sensing [*] {#sec-ch03-optics-cs}
+
+*Advanced mathematical/physical section (`[*]`): Track A readers may skim directly to Benchmark Spotlight.*
+
+### Optical $4f$ Fourier Spatial Filtering (Abbe 1873; VanderLugt 1964)
+
+In 1873, Ernst Abbe [@abbe1873] discovered that a microscope objective lens forms a physical **2D spatial Fourier diffraction pattern** in its back focal plane before refocusing light into a magnified image. In 1964, Anthony VanderLugt [@vanderlugt1964] turned this physics into a general analog spatial computer—the **$4f$ coherent optical correlator**:
+
+1. Place an input transparency $g(x, y)$ one focal length $f$ in front of Lens 1.
+2. At distance $f$ *behind* Lens 1 (the Fourier plane, coordinates $(u, v)$), scalar diffraction yields the exact continuous 2D Fourier transform:
+   $$G(f_x, f_y) \propto \iint_{-\infty}^{\infty} g(x, y)\exp\!\left[-i 2\pi(f_x x + f_y y)\right]dx\,dy, \qquad f_x = \frac{u}{\lambda f},\; f_y = \frac{v}{\lambda f}.$$ {#eq-ch03-4f-optics}
+3. Placing an opaque aperture (low-pass filter), central stop (edge high-pass), or holographic VanderLugt complex mask $H(f_x, f_y)$ in the Fourier plane multiplies $G \cdot H$ at the **speed of light** with zero digital memory, and Lens 2 computes the inverse Fourier transform onto the sensor plane!
+
+Optical spatial filtering physically strips high-frequency sensor noise or periodic raster scanlines *before* light ever hits a film plate or CCD pixel.
+
+### The Analog-to-Digital Bridge: Compressed Sensing & Single-Pixel Cameras
+
+Traditional digital imaging obeys a wasteful ritual: acquire $N = 10^6$ Nyquist pixels via an expensive focal-plane array, compute a wavelet or DCT transform, keep the largest $k = 50{,}000$ coefficients, and throw $95\%$ away! **Compressed Sensing (CS)**—proven by Emmanuel Candès, Justin Romberg, and Terence Tao [@candes2006] and David Donoho [@donoho2006]—asks: *why not measure just $m \ll N$ random linear projections directly in the analog domain and reconstruct $\mathbf{x}$ computationally?*
+
+Suppose $\mathbf{x} \in \mathbb{R}^N$ is $k$-sparse in a known transform basis $\Psi$ ($\mathbf{x} = \Psi \boldsymbol{\alpha}$ with $\|\boldsymbol{\alpha}\|_0 \le k$), and an analog optical modulator measures $m$ inner products $\mathbf{y} = \Phi \mathbf{x} \in \mathbb{R}^m$ using random patterns $\Phi \in \mathbb{R}^{m \times N}$ (e.g., binary Walsh-Hadamard mirrors on a Texas Instruments DMD in the **Rice single-pixel camera** [@duarte2008]). When the composite sensing matrix $\Theta = \Phi \Psi$ satisfies the **Restricted Isometry Property (RIP)**—preserving Euclidean norms of all $2k$-sparse vectors within $(1 \pm \delta_{2k})$ with Candès's sufficient condition $\delta_{2k} < \sqrt{2} - 1$ [@candes2008], achieved with overwhelming probability for $m = \mathcal{O}(k \log(N/k))$ random measurements—exact recovery is guaranteed by convex **$\ell_1$ minimization (Basis Pursuit)**:
+
+$$\hat{\boldsymbol{\alpha}} = \arg\min_{\boldsymbol{\alpha} \in \mathbb{R}^N} \|\boldsymbol{\alpha}\|_1 \quad \text{subject to} \quad \Phi \Psi \boldsymbol{\alpha} = \mathbf{y}.$$ {#eq-ch03-compressed-sensing}
+
+Notice the architectural reversal: compressed sensing shifts computational work from the sensor (which takes only $m$ measurements using *one* infrared/THz photodiode) to the decoder (which solves convex optimization). Its limitation is equally clear: when a scene is dense white noise rather than sparse in $\Psi$, $k \approx N$ and CS fails—reaffirming Shannon's and Kolmogorov's limits once again.
+
+::: {.callout-warning title="Trap Alert"}
+**Compressed sensing is NOT magic sub-Nyquist sampling of arbitrary images!** It works *only* when the signal is genuinely sparse in some transform basis $\Psi$ and the measurement matrix $\Phi$ is incoherent with $\Psi$ (such as random projections vs. Fourier/DCT spikes). Measuring regular subsampled grid pixels directly is *coherent* with spikes and produces classical Nyquist aliasing, not sparse recovery.
+:::
+
+## Benchmark Spotlight {#sec-ch03-benchmark}
+
+How do analog ideas map onto measurable digital tradeoffs? In Phase 3, `bench/results/` will quantify two direct descendants of analog compression:
+1. **Chroma Subsampling (`4:2:0` vs. `4:4:4`) Distortion:** Comparing NTSC-inspired `YCbCr` `4:2:0` in `JPEG` and `AVIF` against full-chroma `4:4:4` across natural photos vs. UI screenshots (`img_text`) and categorical maps—demonstrating empirically where NTSC's psychophysical assumption holds and where it catastrophically bleeds 1-pixel text and map boundaries (`(verify)` Phase 3 values).
+2. **Logarithmic Companding vs. Linear Float Quantization:** Comparing `PIXARLOG`/`SGILOG` log-domain coding against uniform `LERC` quantization across high-dynamic-range `float32` imagery spanning $10^{-6}$ to $10^6$ (`(verify)` Phase 3 values).
+
+| Analog Precursor | Direct Digital Descendant | Shared Mechanism | Primary Failure Mode (`(verify)` Phase 3 Check) |
+| :--- | :--- | :--- | :--- |
+| **Morse / Vail Code (1840)** | Huffman, Golomb-Rice, `tANS`/`FSE` | Shorter codes for common symbols | Delimiter overhead ($3\tau$ pause) vs. prefix-free trees |
+| **Ives Halftoning (1881)** | Floyd-Steinberg dithering, 1-bit `JBIG2` | Spatial 1-bit trade for grayscale tone | Moiré interference against periodic line art `(verify)` |
+| **NTSC `YIQ` Subcarrier (1953)** | `JPEG` `YCbCr` `4:2:0`, `JPEG XL` `XYB` | Luminance/chroma separation + chroma blur | Chroma bleed on RGB screenshots & maps `(verify)` |
+| **G.711 $\mu$-law / A-law (1972)** | `TIFF PIXARLOG`, `SGILOG`, `fp16` | Log mantissa-like dynamic-range warping | Non-uniform $L_\infty$ error at high amplitudes `(verify)` |
+| **Compressed Sensing (2006)** | Single-pixel IR/THz cameras, MRI `k`-space | Incoherent random projections + $\ell_1$ | Reconstruction artifacts on non-sparse noise |
+
+## Media, Hardware & Access {#sec-ch03-media-hardware}
+
+Analog compression evolved directly from physical medium constraints that still echo in hardware design today:
+
+* **Zero Random Access in Analog Streams:** A Group 1/2 fax scanline, NTSC raster sweep, or MUSE 4-field broadcast is strictly sequential in time—you cannot seek to row 300 without waiting for the raster beam or scan drum to pass rows `0..299`. Ironically, modern single-pixel compressed sensing also destroys local spatial random access because every measurement $y_j$ sums across *every* pixel in the scene!
+* **Analog-to-Digital Conversion (ADC) Power Bottlenecks:** In high-speed radar, millimeter-wave imaging, and hyperspectral focal planes, high-bit-depth ADCs consume far more power and silicon area than digital logic. Applying analog logarithmic companding (or compressed-sensing optical modulation) *before* digitization cuts ADC bit width and sample rate directly at the physical interface.
+* **Passive Speed-of-Light Compute:** A $4f$ optical Fourier lens or surface-acoustic-wave (SAW) chirp dispersive filter computes a continuous transform or matched filter with **zero clock cycles and zero DRAM traffic**, an architectural advantage now inspiring optical and analog in-memory AI accelerators (Chapter 44).
+
+## Failure, Security & Lineage {#sec-ch03-failure-security}
+
+Analog bandwidth tricks leave stubborn ghosts inside digital systems:
+
+1. **Interlace & Telecine Ghosts in Digital Archives:** Digitizing historical NTSC/PAL broadcasts without proper deinterlacing leaves permanent sawtooth "combing" artifacts that defeat modern 2D spatial predictors (`JPEG`, `PNG`) and split static edges into alternating high-frequency stripes.
+2. **NTSC "Never Twice the Same Color" Phase Drift:** Because NTSC encoded hue inside the *phase* of the $3.58\text{ MHz}$ subcarrier relative to a tiny colorburst reference, minor analog transmission phase distortion rotated skin tones green or purple—forcing PAL to invert $V$-phase every scanline at the cost of paired-line chroma loss.
+3. **Lineage Loss from Analog-Era Chroma Assumptions:** Applying NTSC-derived `4:2:0` chroma subsampling silently inside modern conversion pipelines (`ffmpeg` defaults, web JPEG presets) permanently blurs single-pixel satellite masks, medical color overlays, and subpixel-antialiased text, a lineage corruption indistinguishable without checking metadata or chrominance spectra (Chapter 37).
+
+::: {.callout-note title="Historical Note"}
+See **Appendix A** for the complete chronological timeline linking Morse (`US1647A`, 1840), Bain (`UK 9745`, 1843), Dagron (`FR 23115`, 1859), Abbe (1873), Ives (`US237664A`, 1881), Klauder (1960), Smith (1957) / G.711 (1972), MUSE (1987), HD-MAC (1990), and Compressed Sensing (2006) alongside the rise of digital standards.
+:::
+
+## Try It Yourself {#sec-ch03-try-it}
+
+The companion script [`code/ch03/demo_analog_cs.py`](../../code/ch03/demo_analog_cs.py) simulates three analog-to-digital compression mechanisms in pure Python/SciPy, letting you inspect exact signal recovery, small-signal error suppression, and matched-filter compression ratios directly in your terminal:
+1. LFM **chirp radar pulse compression** ($T B = 256$), computing the complex cross-correlation matched filter and measuring the resulting main-lobe narrowing alongside peak-to-sidelobe ratio (`dB`);
+2. Continuous **$\mu$-law companding** ($\mu = 255$, the analytical curve approximated by ITU-T G.711's piecewise segment tables), comparing small-signal 8-bit quantization accuracy near zero amplitude against uniform linear 8-bit PCM;
+3. **Compressed sensing $\ell_1$ Basis Pursuit** via `scipy.optimize.linprog`, recovering a $k=6$ sparse DCT signal of length $n=128$ from only $m=40$ random incoherent linear projections ($3.2\times$ sub-Nyquist!).
+
+```bash
+.venv/bin/python code/ch03/demo_analog_cs.py
+.venv/bin/pytest -v code/ch03/test_ch03.py
+```
+
+## Key Takeaways {#sec-ch03-takeaways}
+
+* **Compression predates digital computers:** Telegraphy, halftoning, microform, fax, analog TV, companding, chirp radar, and Fourier optics all reduced physical bandwidth or storage using the same redundancy principles formalized later by Shannon.
+* **NTSC & MUSE pioneered perceptual subsampling:** Exploiting luminance-chroma decorrelation, asymmetric `I/Q` filtering, half-line frequency interleaving, and 4-field quincunx sub-Nyquist sampling packed color and HDTV into fixed RF channels.
+* **Companding warps precision logarithmically:** $\mu$-law and A-law preserve small-signal SNR across wide dynamic ranges within 8 bits—an analog bridge to floating-point exponents and HDR log codecs.
+* **Physical transforms run at wave speed:** Chirp matched filters collapse long pulses by $T B$, and $4f$ optical lenses execute exact 2D Fourier spatial filtering before detection.
+* **Compressed sensing acquires compressed projections directly:** When signals are $k$-sparse in basis $\Psi$, $\ell_1$ minimization reconstructs length-$N$ grids from $m = \mathcal{O}(k \log(N/k))$ incoherent analog measurements.
+
+## Exercises {#sec-ch03-exercises}
+
+### Novice (Conceptual)
+
+1. **Morse vs. Prefix Codes:** Encode the 4-letter word `"EAST"` in International Morse (`E=.`, `A=.-`, `S=...`, `T=-`) including inter-element ($1\tau$) and inter-character ($3\tau$) pauses, and compute total duration in units of $\tau$. Why would the decoder fail if you omitted the $3\tau$ pauses between letters?
+2. **Why `Q` Gets Less Bandwidth than `I`:** In NTSC television, why did engineers allocate $4.2\text{ MHz}$ to $Y'$, $1.3\text{ MHz}$ to $I$, and only $0.5\text{ MHz}$ to $Q$? What happens if you display a sharp purple-and-green spreadsheet or terminal window over an NTSC RF modulator?
+3. **Microform vs. Digital Archival:** Compare René Dagron's microfilm reduction with a modern `JPEG 2000` digital archive across three axes: storage density, human readability without complex software, and risk of generation loss during copying.
+
+### Intermediate (Coding & Empirical)
+
+4. **$\mu$-Law vs. Linear SNR Curve:** Using `mu_law_compand` and `mu_law_expand` from `code/ch03/demo_analog_cs.py`, generate sine waves at amplitudes $A \in \{10^{-3}, 10^{-2}, 10^{-1}, 0.5, 1.0\}$, quantize each to 8 bits (`round(127 * val) / 127`) both linearly and after $\mu$-law companding, and plot the resulting Signal-to-Quantization-Noise Ratio (SQNR in dB) vs. amplitude $A$. Explain why $\mu$-law stays flat across 30+ dB of dynamic range while linear PCM collapses for small $A$.
+5. **Phase Transition in Compressed Sensing:** Sweep the number of random measurements $m \in [10, 80]$ in `compressed_sensing_l1_recover(n=128, k=8, m=m)` over 10 random seeds per $m$, and find the empirical $m / n$ threshold where exact recovery (`rel_err < 1e-5`) jumps from $0\%$ to $100\%$.
+
+### Expert (Research & Mathematics)
+
+6. **Chirp Matched-Filter Resolution & Sidelobes:** Prove analytically that for a rectangular LFM pulse $s(t) = \operatorname{rect}(t/T)\exp(i \pi \frac{B}{T} t^2)$ with large $T B \gg 1$, the autocorrelation $|(s \star s)(\tau)|$ approximates $T |\operatorname{sinc}(B \tau)|$, giving first-null half-width $1/B$ and peak-to-first-sidelobe ratio $\approx 13.26\text{ dB}$. Why do SAR processors apply a Hamming or Taylor window to $H(f)$ before pulse compression, and what trade-off does windowing introduce?
+7. **2D Optical Low-Pass vs. Digital Decimation:** Using @eq-ch03-4f-optics, calculate the physical radius $r$ (in millimeters) of a circular pinhole aperture placed in the Fourier plane of a $4f$ optical system with focal length $f = 200\text{ mm}$ and laser wavelength $\lambda = 632.8\text{ nm}$ if you wish to pass spatial frequencies up to $f_{\max} = 20\text{ line-pairs/mm}$ while blocking higher frequencies prior to sampling on a $25\text{ }\mu\text{m}$ pixel detector. Verify whether $20\text{ lp/mm}$ satisfies the Nyquist limit of a $25\text{ }\mu\text{m}$ sensor!
+
+## References {#sec-ch03-references}
+
+::: {#refs}
+:::

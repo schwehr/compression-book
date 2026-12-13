@@ -1,0 +1,243 @@
+---
+title: "Chapter 13: Bi-Level, Document, Line-Art, and Palette Codecs"
+subtitle: "Part IV — Major Raster Image Compression Algorithms in Use"
+---
+
+**In this chapter.** Photographs vary smoothly across shades of light, but a huge share of the world's most critical rasters—architectural CAD blueprints, scanned engineering plans, nautical charts, categorical land-cover maps, desktop screenshots, and user-interface icons—are fundamentally *discrete*: flat runs of pure color, razor-sharp 1-pixel edges, repeated typographic glyphs, and sparse indexed palettes. Compressing these images with smooth wavelets or `8×8` DCTs smears crisp strokes into ringing halos while failing to match the ratios of simple run-length or dictionary schemes. Starting from physical intuition and tracing a complete byte-for-byte `QOI` encoding by hand, this chapter dissects `PackBits`, `CCITT Group 3` (`T.4` MH/MR) and `Group 4` (`T.6` MMR), `JBIG` (`T.82`), `JBIG2` (`T.88`) symbol matching, `GIF89a` (`LZW`), `PNG` Third Edition (scanline filters `0..4`, `Adam7`, `cICP`/`mDCV`/`APNG`), `WebP` lossless (`VP8L`), and `QOI`. Relevant to **Track A (Zero-to-Practitioner)**, **Track D (Security & Preservation)**, and **Track E (Full Reference)**.
+
+## 13.1 Core Intuition: Exploiting Sparsity, Runs, and Repeated Glyphs {#sec-ch13-intuition}
+
+Imagine faxing an architectural floor plan across a telephone line in 1980, or streaming a 4K software dashboard over a remote desktop session today. Nearly 95% of the architectural blueprint is blank white paper (`0`), punctuated by thin 1-pixel black ink walls and repeating dimension labels (`"12'-0"`, `"DOOR"`, `"WALL"`). Similarly, 90% of a code editor screenshot consists of solid flat background rectangles, sharp 1-pixel window borders, and repeating anti-aliased glyphs (`e`, `t`, `a`, `o`) rendered from the exact same subpixel font rasterizer.
+
+Why do classic photographic transforms struggle here? A `1`-pixel step edge between `0` and `255` has infinite bandwidth—its Discrete Cosine Transform or Daubechies wavelet spreads energy across every high-frequency coefficient, forcing lossy encoders to spend huge bitrates or blur the line into gray fog. By contrast, bi-level, line-art, and palette codecs replace smooth frequency approximation with four discrete modeling strategies:
+
+1. **1D and 2D Run-Length / Transition Coding (`PackBits`, `CCITT T.4`, `T.6`):** Instead of encoding every white pixel individually, transmit how many white pixels occur before the next black pixel—or even better, encode only where a black/white boundary shifts left or right relative to the scanline immediately above it!
+2. **2D Context & Symbol Dictionaries (`JBIG`, `JBIG2`):** Predict each bit from a causal neighborhood template of surrounding pixels (`JBIG`), or segment repeating letters into a shared glyph dictionary and transmit `(symbol_ID, x, y)` coordinates (`JBIG2`)—achieving **`2×–5×` higher compression** on text pages than `CCITT Group 4`, unless lossy symbol matching crosses the fatal threshold into digit substitution.
+3. **Byte-Stream Scanline Filtering + LZ77 (`PNG`, `GIF`):** Subtract spatial neighbors (`Left`, `Up`, `Average`, `Paeth`) per scanline so flat rectangles turn into runs of `0x00` bytes, then let `DEFLATE` collapse repeated patterns (`PNG`).
+4. **Pixel-Memory Hash & Micro-Delta Opcodes (`QOI`, `WebP` Lossless):** Maintain a tiny rolling cache of recently seen RGBA colors and emit 1-byte opcodes (`INDEX`, `DIFF`, `LUMA`, `RUN`, plus `RGB`/`RGBA` literals) whenever pixels repeat, step by 1–2 counts, or match a recent palette color—trading roughly `~5%–15%` in file size (`QOI`) for `20×–50×` faster encoding and `3×–4×` faster decoding than `libpng` [@ch13_szablewski_qoi]!
+
+::: {.callout-note title="Intuition Check"}
+Think of **line-art and UI compression** as giving directions along a city street grid rather than painting a watercolor: you do not specify the brightness of every paving stone along Fifth Avenue—you say *"walk straight 400 meters, turn left at the 1-pixel black curb, and paste the letter `A` from pocket slot 12."* Whenever an image has exact flat fills, crisp edges, or repeating symbols, discrete structural coding beats continuous transform approximation on both file size and exact fidelity.
+:::
+
+## 13.2 Worked Example: Hand-Tracing `QOI` Byte Opcodes on a `4×2` RGBA Patch {#sec-ch13-worked}
+
+The **Quite OK Image Format (`QOI`)** [@ch13_szablewski_qoi] fits its entire specification on a single page and its clean-room encoder/decoder in roughly 300 lines of C. Let us encode a concrete $4 \times 2$ `uint8` RGBA UI patch (`32` raw bytes) entirely by hand and verify every single output byte against [`code/ch13/qoi_trace.py`](../../code/ch13/qoi_trace.py).
+
+Consider this $4 \times 2$ RGBA patch (row-major scan order, `8` pixels total):
+
+| Pixel # | `(r, g, b, a)` | Relation to `prev` / `index[64]` | `QOI` Opcode Selected | Emitted Byte(s) (Hex) |
+| :---: | :--- | :--- | :--- | :--- |
+| **Init** | `prev=(0,0,0,255)` | `index[0..63]` all zeroed | — | 14-B header `"qoif" + w=4 + h=2 + c=4 + cs=0` |
+| **0** | `(100, 120, 140, 255)` | Large jump (`dr=+100`) | `QOI_OP_RGB` (`0xFE`) + `r,g,b` | `fe 64 78 8c` |
+| **1** | `(101, 119, 140, 255)` | `dr=+1, dg=-1, db=0` ($\in [-2..1]$) | `QOI_OP_DIFF` (`01\|11\|01\|10`) | `76` |
+| **2** | `(101, 119, 140, 255)` | Identical to `prev` (run = 1) | *(accumulating run)* | — |
+| **3** | `(101, 119, 140, 255)` | Identical to `prev` (run = 2) | *(flush before pix 4)* `QOI_OP_RUN` (`11\|000001`) | `c1` |
+| **4** | `(111, 130, 148, 255)` | `dg=+11, dr_dg=-1, db_dg=-3` | `QOI_OP_LUMA` (`10\|101011`, `0111\|0101`) | `ab 75` |
+| **5** | `(100, 120, 140, 255)` | Hash `(100*3+120*5+140*7+255*11)%64 = 13` hits! | `QOI_OP_INDEX` (`00\|001101`) | `0d` |
+| **6** | `(100, 120, 140, 255)` | Identical to `prev` (run = 1) | `QOI_OP_RUN` (`11\|000000`) | `c0` |
+| **7** | `(200, 50, 10, 128)` | Alpha changed (`255 -> 128`) | `QOI_OP_RGBA` (`0xFF`) + `r,g,b,a` | `ff c8 32 0a 80` |
+
+: Exact hand trace of `QOI` opcodes on a $4 \times 2$ RGBA UI screenshot patch (`15` payload bytes). {#tbl-ch13-qoi-trace}
+
+Let us verify the arithmetic of three key steps in @tbl-ch13-qoi-trace:
+
+1. **Pixel 1 (`QOI_OP_DIFF`):** `prev = (100, 120, 140, 255)`. The differences are `dr = +1`, `dg = -1`, `db = 0`, all within `[-2, +1]`. Biased by `+2`, they become `(3, 1, 2)` (`0b11`, `0b01`, `0b10`). Packing into `01 | dr | dg | db` produces `0b01110110 = 0x76`. One byte replaces four!
+2. **Pixels 2–3 (`QOI_OP_RUN` and Why Runs Cap at `62`):** Notice that `QOI_OP_RUN` uses top two bits `11` (`0xC0..0xFD`), encoding `run - 1` in the lower 6 bits. Why does the `QOI` specification cap `QOI_OP_RUN` at `62` (`0xFD`, representing 62 repeated pixels) instead of `64`? Because `0xFE` (`0b11111110`) and `0xFF` (`0b11111111`) are reserved as the full-byte escape opcodes `QOI_OP_RGB` and `QOI_OP_RGBA`! When a flat solid background spans `200` pixels, `QOI` simply emits three `0xFD` bytes (`62 + 62 + 62`) followed by `0xCD` (`14` pixels).
+3. **Pixel 4 (`QOI_OP_LUMA`):** Notice `prev = (101, 119, 140, 255)` and pixel 4 is `(111, 130, 148, 255)`—a bright anti-aliased edge where all channels step up together (`dr=+10, dg=+11, db=+8`). Although `dg=+11` exceeds `DIFF`, relative to green we have `dr - dg = -1` and `db - dg = -3`, both inside `[-8, +7]`! Biased by `+32` for `dg` (`11+32 = 43 = 0b101011`) and `+8` for `dr_dg` (`7 = 0b0111`) and `db_dg` (`5 = 0b0101`), we emit `0xAB 0x75` (`2` bytes instead of `4`).
+4. **Pixel 5 (`QOI_OP_INDEX`):** Earlier, pixel 0 `(100, 120, 140, 255)` was stored in the 64-entry running palette at slot `(100*3 + 120*5 + 140*7 + 255*11) mod 64 = 4685 mod 64 = 13`. When pixel 5 returns to that background color, `QOI` emits a single byte `0x0D` (`13`). Note that `QOI` never checks `QOI_OP_INDEX` if `px == prev`—runs always take top priority so a solid background does not spam repeated `INDEX` bytes.
+
+Summing the payload bytes yields `fe 64 78 8c 76 c1 ab 75 0d c0 ff c8 32 0a 80` (`15` bytes—matching [`code/ch13/qoi_trace.py`](../../code/ch13/qoi_trace.py) bit for bit!), plus the 14-byte header and 8-byte `0x00..01` end marker (`37` bytes total on a tiny 8-pixel patch where headers dominate, shrinking dramatically on full-screen `1920×1080` UI screenshots).
+
+## 13.3 Bi-Level and Document Codecs: `PackBits`, `CCITT T.4/T.6`, `JBIG`, and `JBIG2` [*] {#sec-ch13-bilevel}
+
+Before continuous-tone grayscale displays became cheap, document scanning, engineering CAD plots, and facsimile machines needed compact lossless compression for 1-bit (`black/white`) bitmaps at `200–600 DPI`.
+
+### `PackBits` (Byte-Oriented Run-Length Encoding)
+
+Standardized in Macintosh QuickDraw and TIFF (`COMPRESSION_PACKBITS = 32773` [@ch13_tiff6]), `PackBits` scans raw byte strings using a signed 8-bit control header byte $n \in [-127, 127]$:
+* If $0 \le n \le 127$: copy the next $n + 1$ literal bytes verbatim.
+* If $-127 \le n \le -1$: repeat the single following byte $1 - n$ times (`2..128` copies).
+* $n = -128$ (`0x80`): reserved no-op.
+
+`PackBits` is trivial to implement (`< 40` lines of C) and handles large solid byte runs (`0x00` or `0xFF`) cleanly, but because it operates byte-by-byte along 1D rows, isolated 1-pixel dots or alternating vertical lines degrade toward `1.0×` or slight expansion.
+
+### `CCITT Group 3` (`T.4` MH/MR) and `Group 4` (`T.6` MMR)
+
+The International Telecommunication Union (ITU-T) facsimile standards exploit the asymmetric run statistics of black text on white paper:
+
+* **`CCITT T.4` 1D Modified Huffman (`MH`, Group 3 [@ch13_itu_t4]):** Each scanline is decomposed into alternating white and black runs (always starting with a white run, length `0` if the row starts black). Run lengths `0..63` use **Terminating Codes** from separate white and black static Huffman tables; runs $\ge 64$ prepend **Make-up Codes** for multiples of `64` (`64, 128, ..., 2560`). Every scanline ends with a `12`-bit End-of-Line (`EOL = 0b000000000001`) synchronization marker so noisy telephone line hits affect at most one scanline.
+* **`CCITT T.4` 2D Modified READ (`MR`):** Encodes every $K$-th line with 1D `MH` (typically $K=2$ at 100 dpi or $K=4$ at 200 dpi for error containment) and intermediate lines relative to the previous reference line using five exact transition markers—`a0` (the current coding pixel), `a1` (next changing pixel to the right of `a0` on the coding line), `a2` (next changing pixel after `a1`), `b1` (first changing pixel on the reference line above with opposite color to `a0` and strictly right of `a0`), and `b2` (next changing pixel after `b1` on the reference line)—choosing among three modes:
+  1. **Pass Mode (`P`, code `0001`):** Fires when `b2` lies strictly to the left of `a1`, skipping the isolated reference run by advancing `a0` directly beneath `b2`.
+  2. **Horizontal Mode (`H`, code `001` + `MH(a0a1)` + `MH(a1a2)`):** Fires when `|a1 - b1| > 3`, emitting two explicit 1D `MH` run lengths.
+  3. **Vertical Mode (`V(0)` code `1`, `V_R(1..3)` codes `011, 000011, 0000011`, `V_L(1..3)` codes `010, 000010, 0000010`):** Fires whenever `|a1 - b1| <= 3`. Because crisp lines, ruled CAD tables, and vertical font stems align cleanly across consecutive scanlines, `V(0)` (a single `1`-bit codeword!) dominates CAD and document streams.
+* **`CCITT T.6` Modified Modified READ (`MMR`, Group 4 [@ch13_itu_t6]):** Designed for error-free digital storage (`TIFF COMPRESSION_CCITTFAX4 = 4`) rather than analog phone lines, `T.6` drops the periodic `1D` `K`-line refresh and per-line `EOL` markers entirely, encoding *every* row in 2D relative to the preceding row (starting from an imaginary all-white row above row 0) and ending with an End-of-Facsimile-Block (`EOFB`, two consecutive `EOL` codes `000000000001000000000001`). On clean `400 DPI` architectural blueprints, `CCITT Group 4` routinely achieves **`15×–40×` lossless compression** with minimal memory (`1` reference line buffer!).
+
+Let us trace one `CCITT T.6` transition by hand to see why it shrinks vertical edges so dramatically. Suppose the reference row above has white pixels `0..99` and black pixels `100..150` (`b1 = 100`, `b2 = 151`), while the current row transitions to black at column `101` (`a1 = 101`, starting from `a0 = 0`). Because `a1 - b1 = +1 <= 3`, `T.6` emits **`V_R(1)` (`011` — just 3 bits!)** instead of encoding a 101-pixel white run length (`12+` bits in 1D `MH`), and advances `a0 = 101` immediately. If the black bar continues to column `151` (`a1 = 151`; with `a0 = 101` now black, the next opposite-color transition on the reference row is `b1 = 151`), `a1 - b1 = 0`, so `T.6` emits **`V(0)` (`1` — a single bit!)**. An entire 50-pixel vertical bar edge on a CAD plan encodes in just `4` bits total!
+
+### `JBIG` (`T.82`) and `JBIG2` (`T.88`)
+
+* **`JBIG` (`ISO/IEC 11544` / `ITU-T T.82` [@ch13_itu_t82]):** Replaces fixed Huffman tables with a **10-pixel causal context template** (covering `2` pixels to the left on the current line and `8` pixels across the two lines above, including an adaptive "AT" floating pixel to capture periodic halftoning screen pitches up to `±127` pixels!) driving the binary adaptive **QM arithmetic coder** (the direct predecessor to JPEG 2000's MQ-coder). In addition to single-resolution bi-level coding, `JBIG` supports progressive multi-resolution pyramid coding (`PRES` layers) using deterministic `3×3` downsampling rules so coarse readable page thumbnails arrive first. By modeling halftone dot periodicity directly, `JBIG` beats `T.6` by `20%–50%` on scanned magazines and dithered engineering drawings.
+* **`JBIG2` (`ISO/IEC 14492` / `ITU-T T.88` [@ch13_itu_t88]):** Segments a page into three region types—**Generic** (QM/MQ arithmetic coding with `10`, `13`, or `16`-pixel contexts, plus Typical Prediction row-skip flags), **Halftone** (de-screening periodic dot patterns into grayscale indices coded across bit-planes), and **Text/Symbol Dictionaries**. In **lossless mode**, identical glyphs still use exact residual refinement bitmaps (`Symbol Refinement` coding each symbol conditional on its dictionary prototype plus causal neighbors); in **lossy pattern-matching mode**, an encoder matches visually similar connected components against a shared dictionary entry without encoding residual differences. That can shrink multi-page scanned PDFs `2×–5×` overall relative to `CCITT Group 4`—at the catastrophic risk of substituting an `"8"` for a `"6"` or a `"3"` when ink smudges slightly (the infamous 2013 Xerox WorkCentre disaster examined in Chapter 39).
+
+### Practical Decision Rule: `CCITT4` vs. `JBIG` vs. `JBIG2` vs. `PNG` on Bi-Level Data
+
+When should a practitioner pick each bi-level codec?
+* **Inside `GeoTIFF` / `TIFF` pipelines:** `CCITTFAX4` (`Tag 4`) is universally supported across `libtiff`, `GDAL`, `Pillow`, PDF readers, and archival validators (`JHOVE`), requiring zero patent concerns and tiny memory—though it assumes `MINISWHITE` photometric convention by default (`0 = white`, `1 = black`) and expands on dense photographic dithering. Always verify `PHOTOMETRIC=MINISWHITE` vs. `MINISBLACK` when exporting binary flood or building masks so downstream viewers do not invert ink and background!
+* **Inside `PDF` document archives:** `JBIG2` **strictly lossless** (generic or lossless refinement mode) substantially outperforms `CCITT4` (typically `2×–5×` smaller on multi-page text [@ch13_itu_t88]), provided symbol-matching tolerance is strictly zero and embedded page dictionaries isolate fonts per page.
+* **For `1`-bit scientific/CAD rasters needing web viewing:** `PNG` (`bit_depth=1`, `Filter 0` or `Sub`) gives clean browser rendering and CRC-32 chunk checks, typically sitting `1.3×–2×` larger than `CCITT4` on sparse line art yet beating `CCITT4` on dense checkerboard/halftone noise because `DEFLATE` falls back gracefully to raw uncompressed blocks on high-entropy strips.
+
+::: {.callout-warning title="Trap Alert"}
+**Never Enable Lossy `JBIG2` Pattern Matching on Engineering Drawings, Legal Documents, or Medical Forms:** Even a `0.1%` symbol-substitution rate can silently turn dimension `6.85 mm` into `8.85 mm` on a CAD blueprint while preserving crisp, razor-sharp typography that fools human proofreaders completely. If using `JBIG2`, enforce strictly **lossless generic/refinement coding** (`lossless=True`) or verify pixel-by-pixel zero difference (`L_inf == 0`).
+:::
+
+## 13.4 Palette and Scanline-Filter Codecs: `GIF` (`LZW`) and `PNG` {#sec-ch13-gif-png}
+
+When rasters step beyond `1`-bit monochrome to indexed palettes (`2..256` colors), UI graphics, or `8/16`-bit RGB/RGBA, two web pioneers—`GIF` and `PNG`—dominate legacy and modern workflows.
+
+### `GIF89a` (`LZW` + Indexed Palette Traps)
+
+Published by CompuServe in 1987/1989 [@ch13_gif89a], **GIF89a** supports up to `256` RGB entries (`8`-bit palette) plus a single `1`-bit transparent color index (`Graphic Control Extension`). Pixel indices are compressed with variable-width **Lempel-Ziv-Welch (`LZW`)**, starting at code width `min_code_size + 1` (minimum `3` bits for 1-bit palettes) and growing up to **`12` bits (`4,096` dictionary entries)**, with explicit $\mathrm{Clear} = 2^{\text{min\_code\_size}}$ and $\mathrm{EOI} = \mathrm{Clear} + 1$ control codes packed **LSB-first** into sub-blocks of at most `255` bytes each. Notice how `GIF` handles palette color limits on 24-bit photos: each frame must undergo color quantization (median-cut or octree) down to 256 entries, optionally paired with spatial dithering.
+
+Two severe limitations restrict `GIF` to legacy animations and tiny icons today:
+1. **No Spatial Filter Before LZW:** Because `GIF` runs `LZW` directly on raw 1D palette indices without `PNG`-style spatial prediction, even a smooth gradient quantized to a 256-entry palette (especially with Floyd-Steinberg error-diffusion dithering!) destroys repeated strings and inflates `GIF` file sizes far beyond `PNG`.
+2. **Patent History & Color Limit:** Unisys's enforcement of its LZW patent (`US4558302A`, expired 2003–2004) catalyzed the creation of `PNG` in 1995–1996, and `GIF`'s hard `256`-color cap cannot represent continuous-tone `24`-bit RGB, `16`-bit scientific data, or `8`-bit smooth alpha channels.
+
+### `PNG` Third Edition (Scanline Filters `0..4`, `Adam7`, and HDR Chunks)
+
+**Portable Network Graphics (`PNG`)** (`RFC 2083` [@ch13_boutell1997] and the **W3C PNG Specification Third Edition** [@ch13_w3c_png3]) wraps chunked payloads (`89 50 4E 47 0D 0A 1A 0A` signature; `IHDR`, `PLTE`, `IDAT`, `IEND`) protected by per-chunk `CRC-32` checksums. It supports `1, 2, 4, 8, 16` bits per channel across grayscale, RGB, indexed palette, grayscale+alpha, and RGBA.
+
+Inside `IDAT`, `PNG` first runs a **per-scanline byte-wise predictor** (prepending `1` filter-type byte `0..4` to every row) before handing the filtered byte stream to `zlib`/`DEFLATE` (`RFC 1951` [@ch13_rfc1951]):
+
+| Filter Type | Name | Prediction $\hat{x}$ from `Left` ($a$), `Up` ($b$), `Upper-Left` ($c$) | Best Input Pattern |
+| :---: | :--- | :--- | :--- |
+| **`0`** | `None` | $0$ (raw byte emitted unchanged) | Indexed palettes (`PLTE`), binary/random data |
+| **`1`** | `Sub` | $a$ (left pixel, matching channel byte) | Horizontal gradients and solid runs |
+| **`2`** | `Up` | $b$ (above pixel, same column) | Vertical bars and column-aligned tables |
+| **`3`** | `Average` | $\lfloor (a + b) / 2 \rfloor$ | Smooth diagonal textures / mild noise |
+| **`4`** | `Paeth` | Closest of $\{a, b, c\}$ to linear plane $p = a + b - c$ | Natural photos, 2D curves, anti-aliased UI |
+
+: The five `PNG` scanline filter strategies defined in `RFC 2083` and W3C PNG 3rd Edition. {#tbl-ch13-png-filters}
+
+To understand why `Filter 4 (Paeth)` works so effectively on smooth curves and anti-aliased graphics without floating-point math, look at Alan Paeth's exact integer predictor defined in `RFC 2083` [@ch13_boutell1997]:
+$$p = a + b - c, \quad d_a = |p - a|, \quad d_b = |p - b|, \quad d_c = |p - c|,$$
+selecting whichever neighbor (`a` if $d_a \le d_b$ and $d_a \le d_c$, else `b` if $d_b \le d_c$, else `c`) sits closest to the bilinear planar extrapolation $p = a + b - c$. Because `Paeth` snaps cleanly to either horizontal (`a`) or vertical (`b`) edges instead of averaging across sharp step boundaries, it avoids inventing blur residuals on diagonal window corners and tracks purely horizontal or vertical ramps with zero residual ($x - a = 0$ or $x - b = 0$), while oblique planes leave a small residual equal to the smaller gradient component.
+
+::: {.callout-tip title="Bits on the Wire"}
+Why does **`PNG Filter 0` (`None`) beat `Paeth` on indexed-palette images** (`NLCD` land cover, nautical charts)? Because palette indices are *arbitrary categorical integers* (`index 14 = red`, `index 15 = neon green`)! Subtracting `index 14` from `index 15` or averaging `(14 + 200) // 2` creates meaningless arithmetic differences that scramble LZ77 dictionary matches. Production encoders (`libpng`, `oxipng`, `zopflipng`) disable spatial filters (`Filter 0`) on palette/low-bit-depth images and test adaptive per-row heuristics (minimum sum of absolute signed residuals) on continuous `8/16`-bit channels.
+:::
+
+Three additional `PNG` mechanisms matter for systems engineers:
+* **`Adam7` Progressive Interlacing:** Splits every $8 \times 8$ tile into 7 nested passes ordered by `(row_start, row_step, col_start, col_step)`: Pass 1 `(0,8,0,8)`, Pass 2 `(0,8,4,8)`, Pass 3 `(4,8,0,4)`, Pass 4 `(0,4,2,4)`, Pass 5 `(2,4,0,2)`, Pass 6 `(0,2,1,2)`, and Pass 7 `(1,2,0,1)` (`1/64`, `1/64`, `1/32`, `1/16`, `1/8`, `1/4`, `1/2` of pixels). This lets slow browsers display a recognizable coarse preview after receiving only `~1.5%`–`12%` of `IDAT` bytes—though breaking horizontal adjacency across passes typically costs `10%–25%` worse compression ratio because `Sub` and `Paeth` predictors must cross 4- or 8-pixel gaps!
+* **`libdeflate` / `zopfli` Asymmetry:** Because `PNG` decodes standard `RFC 1951` `DEFLATE`, an encoder can spend extra CPU via `Zopfli` or `libdeflate` (`level 12`) to shrink archival sprites `5%–10%` smaller with zero change to browser decoding speed!
+* **PNG Third Edition (`w3.org/TR/png-3/`):** Formally standardizes **Animated PNG (`APNG`: `acTL`/`fcTL`/`fdAT`)**, embedded `eXIf` metadata, and High Dynamic Range / Wide Color Gamut signaling via **`cICP`** (4-byte Coding Independent Code Points for `Rec. 2100 PQ`/`HLG`), **`mDCV`**, and **`cLLI`** chunks.
+* **Sub-Byte Packing Trap:** On `1`, `2`, and `4`-bit grayscale or indexed `PNG`s, multiple pixels pack MSB-first into each byte before filtering (`Filter` always operates byte-by-byte, never across sub-byte nibbles!). Consequently, spatial prediction (`Sub`/`Up`/`Paeth`) on `4`-bit images compares adjacent *byte pairs* rather than individual nibbles—another reason `Filter 0` frequently outperforms `Paeth` on sub-byte maps.
+
+## 13.5 Modern Lossless Screen and Graphics Codecs: `WebP` Lossless (`VP8L`) and `QOI` {#sec-ch13-webp-qoi}
+
+While `PNG` remains universally supported, its byte-oriented scanline filters and 1990s `DEFLATE` backend leave two major gaps: mediocre compression on complex RGBA graphics and slow single-threaded `zlib` encode/decode speeds. Two modern lossless formats attack opposite corners of that Pareto frontier:
+
+### `WebP` Lossless (`VP8L`) — Maximum Density for Web UI & Sprites
+
+Inside WebP's `RIFF` container (`WEBP` + `VP8L` chunk [@ch13_webp_riff; @ch13_webp_lossless], starting with signature byte `0x2F`), **VP8L** applies a cascade of up to **four** reversible image transforms (signaled via a 2-bit transform header `0..3`) before entropy coding:
+
+1. **Predictor Transform (`14` spatial modes):** Divides the image into $2^k \times 2^k$ blocks and picks the best ARGB spatial predictor (`Black`, `L`, `T`, `TR`, `TL`, `Average`, `ClampAddSubtractFull`, etc.) per block.
+2. **Cross-Color (Color-Space) Transform:** Decorrelates RGB channels locally per block using integer multipliers $R \leftarrow R - \text{round}(g_{\text{to\_r}} \cdot G)$ and $B \leftarrow B - \text{round}(g_{\text{to\_b}} \cdot G + r_{\text{to\_b}} \cdot R)$—a huge win over `PNG`, which leaves R, G, and B channels un-decorrelated!
+3. **Subtract-Green Transform:** Fast global decorrelation $R' = (R - G) \bmod 256$, $B' = (B - G) \bmod 256$.
+4. **Color-Indexing (Palette) Transform:** Automatically detects $\le 256$ unique RGBA colors and **packs multiple pixels into one byte** (`1, 2, or 4 bits/px` when $\le 2, 4, \text{ or } 16$ colors exist!).
+
+These four transforms feed `VP8L`'s **2D LZ77 + Color Cache + Canonical Huffman** entropy stage: replacing 1D byte distances with 2D `(dx, dy)` pixel offsets (matching vertical/2D UI sprites directly via a 120-entry 2D distance lookup table!), caching recently seen colors in a `1..11`-bit hash cache (`(0x1e35a7bd * argb) >> (32 - cache_bits)`), and packing tokens into up to `5` canonical Huffman prefix trees per meta-group (separating literal Green+Length+Cache, Red, Blue, Alpha, and Distance alphabets so low-entropy alpha channels compress cleanly).
+
+As a result, `WebP` lossless routinely achieves **`20%–35%` smaller files than `PNG`** on web graphics, screenshots, and categorical maps—with the important operational nuance that its encoder/decoder is substantially more complex than `PNG` or `QOI`, and its `TIFFTAG_WEBP_LOSSLESS_EXACT` (`0` vs `1`) option warns callers when transparent `alpha = 0` pixels discard RGB payload values to improve compressibility!
+
+### Comparing `PNG`, `WebP` Lossless (`VP8L`), and `QOI` Side by Side
+
+| Feature | `PNG` (Third Edition) | `WebP` Lossless (`VP8L`) | `QOI` (`qoiformat.org`) |
+| :--- | :--- | :--- | :--- |
+| **Supported Bit Depths** | `1, 2, 4, 8, 16` bpc + palette | `8`-bit RGBA only | `8`-bit RGB / RGBA only |
+| **Color Decorrelation** | None (filters run per-channel) | `SubtractGreen` + `CrossColor` | Implicit via `DIFF` / `LUMA` (`dr-dg`) |
+| **Spatial Prediction** | `5` per-row filters (`None..Paeth`) | `14` per-block predictors + 2D LZ77 | `prev` pixel + `64`-entry hash `INDEX` |
+| **Entropy Backend** | `DEFLATE` (LZ77 + Huffman) | 5 canonical Huffman prefix trees | None (byte-aligned 2-bit tag opcodes) |
+| **HDR / Animation** | `cICP`/`mDCV`/`cLLI` + `APNG` | Animation via `ANMF` chunks | None (still 8-bit frames only) |
+| **Reference Complexity** | Moderate (`libpng` + `zlib`) | High (`libwebp` `VP8L`) | Minimal (`~300` LOC C single header) |
+
+: Architectural comparison of `PNG`, `WebP` lossless (`VP8L`), and `QOI`. {#tbl-ch13-png-webp-qoi}
+
+::: {.callout-note title="Historical Note"}
+The lineage of bi-level and lossless graphics codecs reflects two recurring forces: **patent pressure** and **implementation simplicity**. CompuServe's 1987 `GIF87a` (revised in 1989 as `GIF89a` [@ch13_gif89a]) used `LZW` (`US4558302A`), and when Unisys began enforcing royalties on `LZW` encoders and decoders in late 1994, an ad-hoc Internet working group designed `PNG` (`RFC 2083`) in weeks using patent-free `DEFLATE` and `Paeth` filtering. A quarter-century later, Dominic Szablewski designed `QOI` (2021) in response to the opposite pain point—not patents, but multi-thousand-line `libpng` and `libwebp` codebases whose encode latency stalled real-time pipelines (`Appendix A`).
+:::
+
+### `QOI` — Extreme Speed and Simplicity
+
+When decoding speed and clean-room auditability matter more than squeezing the final 20% of file size (e.g., real-time game asset caches, IPC screenshot buffers, embedded telemetry displays), `QOI` drops entropy trees (`Huffman`, `ANS`, `LZ77` sliding windows) completely in favor of fixed byte-aligned tags (`INDEX`, `DIFF`, `LUMA`, `RUN`, `RGB`, `RGBA`). Every pixel emits or consumes `1` to `5` bytes with zero bit-level barrel shifting—delivering `20×–50×` faster encoding and `3×–4×` faster decoding than `libpng` [@ch13_szablewski_qoi] while keeping file sizes within roughly `~5%–15%` of standard `zlib` `PNG` on typical UI graphics.
+
+## Benchmark Spotlight {#sec-ch13-benchmark}
+
+Phase 3 (`bench/results/bench_results.parquet`) evaluates `PackBits`, `CCITT3`/`CCITT4`, `JBIG2`, `GIF`, `PNG` (filters `0..4` & adaptive), `WebP` lossless, `QOI`, and `JPEG XL Modular` across CAD blueprints, UI screenshots, maps/charts, and rasterized vectors.
+
+| Corpus Category | Expected Size Winner (`bpp`, Phase 3 `(verify)`) | Expected Throughput Winner (`MB/s`, `(verify)`) | Key Failure / Trap to Watch |
+| :--- | :--- | :--- | :--- |
+| **1-Bit CAD / Blueprints** | `JBIG2` (lossless) $\prec$ `CCITT4` $\prec$ `PNG (1-bit)` `(verify)` | `CCITT4` / `PackBits` `(verify)` | Lossy `JBIG2` symbol substitution on numerals |
+| **Screenshots & UI** | `WebP` lossless / `JXL Modular` $\prec$ `PNG (Paeth)` `(verify)` | `QOI` (`>10×` faster than `PNG`) `(verify)` | `JPEG 4:2:0` chroma bleed; `WebP` `EXACT=0` zeroing hidden RGB |
+| **Indexed Maps (`NLCD`)** | `WebP` (`ColorIndexing`) / `PNG (Filter 0)` `(verify)` | `QOI` / `PNG (Filter 0)` `(verify)` | `PNG Paeth` expanding palette indices; `GIF LZW` penalty |
+
+: Expected lossless ratio and speed hierarchy across bi-level, palette, and UI domains (Phase 3 values marked `(verify)`). {#tbl-ch13-benchmark-spotlight}
+
+## Media, Hardware & Access {#sec-ch13-media-hardware}
+
+* **Memory & Line-Buffer Footprint:** `CCITT T.4/T.6`, `PNG`, and `QOI` are pure streaming row codecs requiring only `1–2` scanlines of RAM (`O(W)` memory rather than `O(H×W)`), making them ideal for embedded printer ASICs, microcontroller displays, and gigapixel streaming pipelines. By contrast, `JBIG2` text dictionaries and `VP8L` global color-indexing require holding whole page segments or full framebuffers in memory—making `VP8L` unsuitable for streaming multi-gigapixel rasters in a single frame.
+* **Remote Desktop (`VDI`/`RFB`) and UI Framebuffers:** Remote desktop protocols (`VNC`, `RDP` GFX, `Wayland` screen capture) stream rapidly changing UI rectangles where CPU encode time directly drives glass-to-glass latency. Sending `PNG` at `ZLEVEL=6` stalls interactive frame rates, whereas `QOI` or fast `LZ4`/`ZSTD` over `Sub`-filtered tiles keeps latency sub-millisecond across gigabit LANs while keeping `1`-pixel text crisp.
+* **Lack of Native Tile Random Access:** Neither `PNG`, `GIF`, `QOI`, nor `VP8L` supports independent spatial random-access tiles inside a single codestream; cropping a `256×256` region out of an `8192×8192` PNG blueprint requires decoding from scanline `0` down to row `y + 256`! For gigapixel blueprints or categorical maps on S3/GCS, wrap `PNG`/`DEFLATE`/`WebP` tiles inside `COG` or `Zarr` (Chapters 29 and 31). Furthermore, note that `WebP` caps maximum image dimensions at `16,383 × 16,383` pixels for lossy `VP8` (14-bit width/height), whereas lossless `VP8L` stores `width - 1` and `height - 1` in 14 bits (`max 16,384 × 16,384`), and `PNG` supports up to $2^{31}-1$ pixels per axis in `IHDR` (subject to memory caps).
+
+## Failure, Security & Lineage {#sec-ch13-failure-security}
+
+::: {.callout-important title="Security & Resilience"}
+Bi-level and web lossless decoders sit directly on untrusted document and browser ingestion surfaces, producing high-severity CVE classes (detailed in Chapter 36 and Appendix F):
+1. **`JBIG2` Turing-Complete VM Exploit (`CVE-2021-30860`, FORCEDENTRY):** Apple's CoreGraphics/Xpdf `JBIG2` parser exposed integer overflows in symbol-dictionary segment composition sufficient to build an entire sandbox-escape NAND-gate computer inside a single `.gif`-disguised PDF! Disabling dynamic symbol refinement outside trusted archival viewers or migrating to memory-safe parsers eliminates this entire bug class.
+2. **`libwebp` `VP8L` Huffman Table Overflow (`CVE-2023-4863`):** Constructing oversized canonical Huffman code-length tables in a malicious `VP8L` lossless WebP image triggered an out-of-bounds heap write affecting browsers, Electron apps, and image toolkits worldwide. Because `VP8L` packs up to 5 nested prefix-code trees per meta-group, off-by-one table sizing checks in C proved notoriously subtle to audit.
+3. **`PNG` `IDAT` Decompression Bombs:** A few kilobytes of `DEFLATE`-compressed `0x00` scanlines can declare a `100,000 × 100,000` `IHDR` canvas (`40 GB` RGBA RAM allocation), trivially crashing unprotected web upload workers unless strict `MAX_IMAGE_PIXELS` limits and streaming chunk caps are enforced before calling `zlib` inflate.
+:::
+
+* **Error Resilience and Partial Recovery:** `PNG` detects bit flips immediately per chunk via `CRC-32`, yet a single bit flip inside a huge monolithic `IDAT` stream corrupts every scanline downstream of the flip because `DEFLATE`'s LZ77 back-references and Huffman codes lose synchronization instantly. Splitting large PNGs into multiple `IDAT` chunks does *not* reset the `zlib` LZ77 sliding window unless explicitly flushed (`Z_FULL_FLUSH`), whereas wrapping tiles inside `TIFF`/`COG` isolates corruptions to individual rectangular tiles. Similarly, `QOI` lacks built-in chunk CRCs, so a single flipped byte mid-stream shifts pixel alignment (`QOI_OP_LUMA` vs. `QOI_OP_RGB` lengths differ!) and corrupts all subsequent pixels unless tiled externally.
+
+## Try It Yourself {#sec-ch13-try-it}
+
+The companion script [`code/ch13/qoi_trace.py`](../../code/ch13/qoi_trace.py) implements a complete clean-room `QOI` RGBA encoder and decoder in ~125 lines of Python and verifies the exact `15`-byte payload of @tbl-ch13-qoi-trace (`fe 64 78 8c 76 c1 ab 75 0d c0 ff c8 32 0a 80`):
+
+```bash
+.venv/bin/python code/ch13/qoi_trace.py
+.venv/bin/pytest -v code/ch13/test_ch13.py
+```
+
+Try generating a `512×512` synthetic UI screenshot (solid background + colored 1-px gridlines + anti-aliased boxes) and compare `len(qoi_encode_rgba(img))` against `PIL.Image` `PNG` (`optimize=True`) and `WebP` (`lossless=True`) sizes and wall-clock encode times. Also verify how `PNG Filter 0 (None)` vs. `Filter 4 (Paeth)` behaves when you replace smooth boxes with a 16-color indexed categorical map.
+
+## Key Takeaways {#sec-ch13-takeaways}
+
+* **Match the codec to discrete structure:** Never feed 1-bit blueprints, categorical palettes, or sharp 1-px UI text into continuous lossy DCT/wavelet transforms.
+* **2D transition coding (`CCITT T.6` / `JBIG`) dominates 1-bit CAD:** Relative vertical transition coding (`V(0)`) shrinks sparse blueprints `15×–40×` losslessly with `1`-line memory; avoid lossy `JBIG2` symbol matching where numeric accuracy is mandatory.
+* **Never filter indexed palettes arithmetically:** Use `PNG Filter 0 (None)` on categorical/palette data, reserving `Sub`/`Up`/`Average`/`Paeth` for continuous-tone `8/16`-bit channels.
+* **Understand the `VP8L` vs. `QOI` tradeoff:** `WebP` lossless (`VP8L`) achieves top lossless web density via four coupled spatial/color/palette transforms plus 2D-LZ77/Huffman at higher code complexity and CVE surface; `QOI` trades ~5%–15% size for extreme speed and ~300-LOC auditability.
+* **Guard untrusted parsers:** Enforce strict `width × height` pixel caps, validate Huffman table bounds, and keep `libwebp`/`libpng`/PDF `JBIG2` decoders updated and sandboxed.
+
+## Exercises {#sec-ch13-exercises}
+
+### Novice (Conceptual)
+
+1. **Why `GIF` Bloats on Dithered Gradients:** Explain why converting a smooth 24-bit sunset into a 256-color Floyd-Steinberg dithered `GIF` produces a much larger file than saving the exact same 256-color image as a `PNG` (or even better, 24-bit `PNG` with `Paeth` filtering).
+2. **`T.4` vs. `T.6` Error Resilience Tradeoff:** Why does `CCITT Group 3` (`T.4`) include per-line `EOL` sync markers and periodic 1D `MH` refresh lines every $K = 2$ or $4$ rows, whereas `CCITT Group 4` (`T.6`) omits them completely? What happens if a single bit flips in row 10 of a `T.6` TIFF strip?
+3. **`PNG Filter 0` on Land Cover:** A GIS engineer saves an `NLCD` land-cover classification (`uint8` codes `11, 21, 41, 82, 95`) as `PNG` with forced `Paeth` filtering vs. `Filter 0 (None)`. Which file will usually be smaller, and why?
+
+### Intermediate (Coding & Empirical)
+
+4. **Clean-Room `PNG` Filter Evaluator:** Implement all five `PNG` scanline filters (`None`, `Sub`, `Up`, `Average`, `Paeth`) in Python over a `256×256` `uint8` synthetic gradient and a `256×256` categorical Voronoi map. Measure `zlib.compress` sizes for each fixed filter and verify that `Paeth` wins on the gradient while `None` wins on the random-index Voronoi map.
+5. **Hash Collision Inspection in `QOI`:** Instrument `qoi_encode_rgba` in `code/ch13/qoi_trace.py` to count how often `QOI_OP_INDEX`, `QOI_OP_DIFF`, `QOI_OP_LUMA`, `QOI_OP_RUN`, `QOI_OP_RGB`, and `QOI_OP_RGBA` fire on (a) a natural `uint8` gradient image vs. (b) a synthetic terminal/code-editor image with 12 distinct syntax colors.
+
+### Expert (Research & Mathematics)
+
+6. **`QOI` Hash Function Properties:** Examine `QOI`'s 64-entry hash $h(r,g,b,a) = (3r + 5g + 7b + 11a) \bmod 64$. Explain why prime odd multipliers `{3, 5, 7, 11}` ensure uniform single-channel coverage modulo $64$, yet construct a large family of distinct opaque RGB colors $(r, g, b, 255)$ that collide into the exact same slot `0`.
+7. **2D `MMR` Coding Efficiency Bound:** Consider a $W \times H$ binary image containing a single diagonal `1`-pixel black line of slope $1$ (`x[r, r] = 1`, `0` elsewhere). Compute the exact bit cost per scanline under `CCITT T.4` 1D `MH` vs. `CCITT T.6` 2D `MMR` (`V_R(1)` mode), and show why `T.6` drops from $O(\log_2 W)$ bits/row to $O(1)$ bits/row asymptotically.
+
+## References {#sec-ch13-references}
+
+::: {#refs}
+:::

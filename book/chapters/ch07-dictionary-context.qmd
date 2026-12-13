@@ -1,0 +1,265 @@
+---
+title: "Chapter 7: Run-Length, Dictionary, and Context-Modeling Compressors"
+subtitle: "Part II — Core Building Blocks: Entropy Coding, Dictionaries, Predictors, and Transforms"
+---
+
+**In this chapter.** You will learn how compression moves beyond coding isolated symbols one at a time to exploiting repeating sequences, runs, and multi-symbol context. Starting from everyday dictionary intuition and a hand-worked trace of **`LZ77`**, **`LZW`**, and **`BWT` + `MTF`**, we examine **Run-Length Encoding (RLE / `PackBits`)**, 1D/2D **bi-level facsimile and document standards** (`CCITT T.4 MH`, `T.6 MMR`, `JBIG1`, `JBIG2`), sliding-window and trie dictionary algorithms (**`LZ77`**, **`LZ78`**, **`LZW`**, **`LZSS`**, **`LZMA`**), **block-sorting and statistical context models** (**`BWT`**, **`PPM`**, **`PAQ`/`CMIX`** `[*]`), and modern high-throughput compressors (**`LZ4`**, **`Zstandard`**), exposing why 2D rasters defeat naive 1D sliding windows unless preceded by a spatial predictor. Designed for Track A (Linear Core), Track D (Security & Preservation), and Track E (Full Reference), this chapter connects entropy coding (Chapter 6) to spatial predictors (Chapter 8) and bi-level/TIFF ecosystems (Chapters 13–14).
+
+## 7.1 Core Intuition: Replacing Repeated Phrases with Back-References {#sec-ch07-intuition}
+
+In Chapter 6, entropy coders treated each symbol as an independent draw from a static probability table: `"A"`, then `"B"`, then `"A"`, then `"C"`. Yet real data—text, UI screenshots, indexed land-cover maps, and byte-shuffled rasters—contains **sequential correlation**: `"AB"` is far more likely to be followed by `"AB"` again than by `"XZ"`, and a map of lakes contains runs of `100` identical `water` pixels in a row!
+
+Dictionary and context compressors exploit those multi-symbol patterns through three distinct mental models:
+
+1. **Run-Length Encoding (RLE)**: Don't emit `0, 0, 0, 0, 0, 0, 0` seven times; emit `(count=7, value=0)`. Brilliant for flat margins, bi-level fax scanlines, and constant map polygons—catastrophic on noisy photos where runs have length `1`.
+2. **Dictionary Back-References (`LZ77` / `LZW`)**: Instead of repeating a sequence you saw 50 bytes ago, emit a compact pointer `(distance_back=50, length=12)` meaning *"copy 12 bytes starting 50 bytes back"* (`LZ77`), or assign an integer code `256` to `"AB"` in a growing phrasebook (`LZW`).
+3. **Context Modeling (`BWT`, `PPM`, `PAQ`)**: Ask *"Given the last $k$ bytes I just saw, what is the probability distribution of the next byte?"* Grouping or modeling symbols by their preceding context squeezes far more predictability out of structured rasters and mixed binaries than a single global histogram.
+
+::: {.callout-note title="Intuition Check"}
+**Why 1D Sliding Windows Miss 2D Vertical Lines.** Imagine a `128 × 128` grayscale image containing a smooth vertical gradient (`row 0 = 0`, `row 1 = 1`, ..., `row 127 = 127`, constant horizontally). In row-major order, row `r` repeats byte `r` 128 times—easy for `LZ77`! Now transpose that exact same image so values change pixel-by-pixel along each row (`0, 1, 2, ..., 127`) and repeat vertically every `128` bytes (`0, 1, 2, ..., 127` again on row 1). A small or greedy `LZ77` matcher must search `width` (`128`, or `65,536` bytes on a 16K satellite image!) back to find the previous row—and if a tiny 1-bit sensor noise difference flips pixel `(1, 42)` from `42` to `43`, the entire 128-byte cross-row string match shatters into literals! Prepending a simple spatial predictor (Chapter 8) turns both into streams of `0`s before `LZ77` even starts.
+:::
+
+---
+
+## 7.2 Worked Example: Tracing `LZ77`, `LZW`, and `BWT + MTF` on `"ABABABABCABABABC"` {#sec-ch07-worked}
+
+Let us trace three iconic non-probabilistic stages by hand on the 16-byte sequence `S = "ABABABABCABABABC"`, verifying every step against `code/ch07/dictionary_bwt_demo.py`.
+
+### Step 1: `LZ77` Sliding-Window Tokenization
+
+Represent each output token as `(offset, length, next_byte)` (`(0, 0, b)` for a literal byte when no match of length $\ge 2$ exists in the lookback window):
+
+1. Pos `0` (`'A'`): empty history $\to$ **`(0, 0, 'A')`**. Buffer: `"A"`.
+2. Pos `1` (`'B'`): `'B'` not in `"A"` $\to$ **`(0, 0, 'B')`**. Buffer: `"AB"`.
+3. Pos `2` (`"ABABAB"`): look back `offset = 2` (`"AB"`). Watch **overlap matching**: copying 6 bytes starting 2 bytes back reads `'A'` (from pos 0), `'B'` (pos 1), then `'A'` (newly written pos 2!), `'B'` (pos 3), `'A'` (pos 4), `'B'` (pos 5)! Match length = `6`, followed by literal `'C'` at pos `8` $\to$ **`(2, 6, 'C')`**. Buffer: `"ABABABABC"`.
+4. Pos `9` (`"ABABABC"`): look back `offset = 7` (`pos 2`, `"ABABABC"`), match length = `7` to end of input $\to$ **`(7, 7, None)`**.
+
+Only **4 tokens** represent all 16 bytes! Notice that overlap matching (`offset < length`, e.g., `(2, 6)`) acts automatically as a general multi-byte **run-length encoder** for repeating patterns!
+
+### Step 2: `LZW` Phrase-Trie Encoding
+
+Initialize a dictionary with single bytes `0..255` (`'A'=65`, `'B'=66`, `'C'=67`), `next_code = 256`, and empty prefix `w = ""`:
+
+| Step | Current `w` | Next `k` | `w + k` in Table? | Output Code | New Dictionary Entry |
+| :---: | :---: | :---: | :---: | :---: | :--- |
+| 1 | `""` | `'A'` | Yes (`65`) | — | — |
+| 2 | `"A"` | `'B'` | No | **`65`** (`"A"`) | `256 = "AB"` |
+| 3 | `"B"` | `'A'` | No | **`66`** (`"B"`) | `257 = "BA"` |
+| 4 | `"A"` | `'B'`..`'A'` | `"AB"` in (`256`), `"ABA"` no | **`256`** (`"AB"`) | `258 = "ABA"` |
+| 5 | `"A"` | `'B'`..`'B'` | `"AB"` in, `"ABA"` in (`258`), `"ABAB"` no | **`258`** (`"ABA"`) | `259 = "ABAB"` |
+| 6 | `"B"` | `'C'` | No | **`66`** (`"B"`) | `260 = "BC"` |
+| 7 | `"C"` | `'A'` | No | **`67`** (`"C"`) | `261 = "CA"` |
+| 8 | `"A"`.. | `'B'..'A'..'B'..'A'` | `"ABAB"` in (`259`), `"ABABA"` no | **`259`** (`"ABAB"`) | `262 = "ABABA"` |
+| 9 | `"A"`.. | `'B'..'C'` | `"AB"` in (`256`), `"ABC"` no | **`256`** (`"AB"`) | `263 = "ABC"` |
+| 10 | `"C"` | EOF | — | **`67`** (`"C"`) | — |
+
+Resulting 9-code output: `[65, 66, 256, 258, 66, 67, 259, 256, 67]`—reconstructed *without transmitting the dictionary* because the decoder mirrors the exact table insertions one step behind!
+
+Now look at the notorious **`LZW` `KwKwK` edge case** on `"ABABABA"` starting from a fresh byte table (`next_code = 256`): reading `'A'`, `'B'` emits `65`, `66` (adding `256 = "AB"`, `257 = "BA"`), then matching `256 = "AB"` before `'A'` emits `256` and inserts `258 = "ABA"`. Immediately on the trailing `"ABA"`, the encoder emits **`258`** (`[65, 66, 256, 258]`, also hit at Step 5 of our table above!). When the decoder receives `258`, `258` is *not yet* in its table (`next_code == 258`)! Because the encoder can emit `next_code` immediately after creating it only when the new entry starts and ends with the same first character (`KwKwK` = previous string `K` + `K[0]`), the decoder handles `code == next_code` cleanly by emitting `prev_string + prev_string[0]` (`"AB" + "A" = "ABA"`), adding `258 = "ABA"`, and staying bit-synchronized.
+
+### Step 3: `BWT + MTF` Block Sorting and `LF`-Mapping Inversion
+
+Sorting all 16 cyclic rotations of `"ABABABABCABABABC"` lexicographically and extracting the last character of each sorted rotation produces:
+* `BWT = "CCBBBBBAAAAAAABB"` (`primary_idx = 0`, matching `code/ch07/dictionary_bwt_demo.py`).
+* Notice how sorting grouped the `'C'`s, `'B'`s, and `'A'`s into long contiguous runs (`C x 2`, `B x 5`, `A x 7`, `B x 2`)! Applying **Move-to-Front (`MTF`)** (`0..255` list, moving each emitted byte to front `index 0`) transforms `"CCBBBBBAAAAAAABB"` into `[67, 0, 67, 0, 0, 0, 0, 67, 0, 0, 0, 0, 0, 0, 1, 0]`---twelve zeros out of sixteen bytes ready for RLE + Huffman (`bzip2`)!
+
+Let us trace **why `BWT` inversion works** on a 6-byte toy string `S = "BANANA"`:
+1. Sort the 6 rotations: `(0)"ABANAN"`, `(1)"ANABAN"`, `(2)"ANANAB"`, `(3)"BANANA"`, `(4)"NABANA"`, `(5)"NANABA"`.
+2. First column $F = \text{"AAABNN"}$; last column $L = \text{"NNBAAA"}$, with `primary_idx = 3` (pointing to `"BANANA"`).
+3. Observe the rank invariant: the 1st `'N'` in $L$ (row `0`) corresponds to the 1st `'N'` in $F$ (row `4`); the 1st `'B'` in $L$ (row `2`) corresponds to the 1st `'B'` in $F$ (row `3`). Starting at `row = 3` (`F[3] = 'B'`), its preceding byte in $S$ is `L[3] = 'A'` (the 1st `'A'` in $L$, which sits at `F[0]`), whose preceding byte is `L[0] = 'N'` (`F[4]`), yielding `"BANANA"` backward in $O(N)$ time!
+
+---
+
+## 7.3 RLE, `PackBits`, and Bi-Level Facsimile Coding (`CCITT T.4/T.6`, `JBIG`, `JBIG2`) {#sec-ch07-rle-fax}
+
+### 7.3.1 `PackBits` and Byte RLE
+
+Macintosh / TIFF **`PackBits`** (`COMPRESSION=32773`, Chapter 14) solves RLE's worst-case expansion trap (where random alternating bytes double in size if every byte carries a `count=1` prefix) using a signed 8-bit control byte `n`:
+* `0 <= n <= 127`: copy the next `n + 1` literal bytes verbatim (`1..128` bytes), bounding incompressible noise expansion to just `1/128 = 0.78%`!
+* `-127 <= n <= -1`: repeat the single following byte `1 - n` times (`2..128` copies).
+* `n = -128`: no-op.
+
+Notice two operational limits of `PackBits` on modern scientific rasters: first, `PackBits` runs strictly per-row without cross-row memory, so a `2`-pixel repeating checkerboard (`0x00 0xFF 0x00 0xFF`) or `16`-bit integer ramp (`0x00 0x01 0x00 0x02`) contains zero `1`-byte repeats and stays uncompressed (`~1.01×` expansion!). Second, unlike `TGA` or `BMP` RLE variants that encode `24`-bit or `32`-bit pixel runs, `PackBits` operates strictly at 8-bit byte granularity, making it unsuitable for `RGB` or `float32` imagery. Keep `PackBits` strictly for reading legacy scanned/paletted TIFFs; replace it with `DEFLATE` or `Zstd` in new pipelines.
+
+### 7.3.2 1D and 2D Bi-Level Coding: `CCITT T.4`, `T.6`, `JBIG1`, and `JBIG2`
+
+Scanned engineering drawings, blueprints, faxes, and binary land/cloud masks compress extraordinarily well with specialized 1-bit codecs (Chapter 13):
+
+* **CCITT Group 3 (`ITU-T T.4`)** [@ch07_itut_t4]: Supports **1D Modified Huffman (`MH`)** (run-length coding alternating white and black run lengths with fixed Huffman terminating `0..63` + make-up `64..2560` tables calibrated to scanned English/Latin text!) and **2D Modified READ (`MR`)** (Relative Element Address Designate). Rather than coding absolute run lengths on every scanline, `MR` tracks the current position `a0` and next color transitions `a1, a2` on the coding line relative to reference transitions `b1, b2` on the scanline immediately above:
+  * **Pass Mode (`P`, code `0001`)**: skips a white/black blob on the row above that terminates before `a1` (`b2 < a1`).
+  * **Vertical Modes (`V(0)`, `V(±1..3)`, `1`–`7` bits)**: encodes `a1 - b1 in {-3..+3}` directly—meaning a vertical or diagonal engineering blueprint line traces downward row-by-row using **1 to 3 bits per scanline**!
+  * **Horizontal Mode (`H`, prefix `001`)**: falls back to two 1D `MH` runs (`a0..a1`, `a1..a2`) whenever edges diverge by `> 3` pixels, resetting to 1D `MH` every $K=2$ or $K=4$ lines for fax line-noise resilience.
+* **CCITT Group 4 (`ITU-T T.6`, `MMR`)** [@ch07_itut_t6]: Removes 1D `EOL` sync headers and periodic $K$-line resets from `MR` (*Modified Modified READ*), treating a white reference row above row 0 and coding the entire page cleanly in 2D---ubiquitous in archival bi-level TIFF (`COMPRESS=CCITTFAX4`) and PDF. Notice the exact tradeoff behind removing `EOL` markers: `CCITT Group 4` systematically outcompresses `Group 3` by eliminating per-scanline sync tags and periodic 1D resets [@ch07_itut_t6], yet because every scanline depends on the decoded row above it with zero sync markers, a single flipped bit inside a single-strip `Group 4` TIFF corrupts every remaining scanline down to the bottom of the page---which is why production `libtiff` archives wrap `CCITTFAX4` inside fixed-height strips (`RowsPerStrip=64` or `128`) or tiles (`256 x 256`) rather than one monolithic strip!
+* **JBIG1 (`ITU-T T.82`)** [@ch07_itut_t82]: Replaces run-lengths with a 10-pixel 2D neighborhood context template (plus an adaptive "AT" floating pixel that automatically locates halftone screen periods!) feeding an adaptive binary arithmetic coder (`QM-coder`), supporting progressive multi-resolution layers.
+* **JBIG2 (`ITU-T T.88`)** [@ch07_itut_t88]: Splits pages into three specialized region types: **generic regions** (10–16-bit context arithmetic coding), **halftone regions** (periodic grid descreens), and **text symbol dictionaries** (segmenting connected components/glyphs, storing each unique glyph bitmap once, and referencing occurrences by `(symbol_id, dx, dy)`). In *lossless* mode, any residual difference between a matched symbol and the input glyph is refinement-coded; in *lossy* mode without refinement, mismatched glyphs cause silent digit substitutions (Chapter 39!).
+
+---
+
+## 7.4 Sliding Windows, Tries, and Markov Models: `LZ77`, `LZ78`/`LZW`, `LZSS`, and `LZMA` {#sec-ch07-theory}
+
+In 1978, Ziv and Lempel proved `LZ78` asymptotically optimal for any stationary ergodic source [@ch07_ziv1978], and Wyner and Ziv (1994) later proved the same universal asymptotic optimality for sliding-window `LZ77` [@ch07_wyner1994], without requiring prior source probabilities:
+
+1. **`LZ77` (Sliding Window)** [@ch07_ziv1977]: Searches a fixed-size recent history buffer (window size $W$, e.g., `32 KiB` in `DEFLATE`, `64 KiB` in `LZ4`, up to gigabytes in `Zstd`/`LZMA`) for the longest prefix matching the lookahead buffer.
+   * **`LZSS` (Storer & Szymanski, 1982)** [@ch07_storer1982]: Fixes `LZ77`'s waste of emitting `(0, 0, literal)` tuples on non-matching bytes and forcing a literal after every match. `LZSS` prefixes tokens with a 1-bit flag (`0` + raw byte vs. `1` + `(offset, length)`) and suppresses matches shorter than a minimum threshold (`min_match = 3` or `4`).
+   * **Hash Chains & Lazy Matching (`zlib` / `Zstd`)**: How does an `LZ77` encoder find matches inside a `32 KiB`–`8 MiB` window without scanning $O(W)$ bytes per position? It hashes 3- or 4-byte prefixes (`H(b[i..i+2])`) into a fixed hash table pointing to the most recent occurrence, chaining older occurrences via a `prev[]` array bounded by `max_chain_length`. At moderate levels (`zlib -6`, `Zstd -6..12`), **lazy matching** checks position $i+1$ before committing a match at $i$: if $i+1$ finds a strictly longer match (say `length = 12` vs `length = 3` at $i$), the encoder emits byte $i$ as a literal and takes the longer match at $i+1$!
+   * **Optimal Parsing (`Zopfli`, `libdeflate`, `Zstd --ultra`)**: Greedy matching always takes the longest local match, ignoring symbol-cost variation across Huffman/`FSE` bit lengths. Dynamic programming over the directed acyclic graph of candidate matches prices exact `(literal, offset, length)` bit costs to find the minimum-bit path in $O(n)$ or $O(n \log n)$ time.
+
+::: {.callout-tip title="Bits on the Wire"}
+**Inside a `DEFLATE` (`RFC 1951`) Match Token.** Rather than burning 285 raw length symbols plus `32,768` offset symbols in its Huffman trees, `DEFLATE` encodes `(length, distance)` pairs with compact logarithmic base codes plus raw **extra bits** packed LSB-first:
+* **Literal / Length alphabet (`0..285`)**: `0..255` are raw literal bytes; `256` is End-of-Block (`EOB`); `257..285` encode match lengths `3..258` using `0..5` extra bits (`257` = length `3`, `265` + `1` extra bit = lengths `11..12`, `285` = length `258`).
+* **Distance alphabet (`0..29`)**: encodes lookback offsets `1..32,768` using `0..13` extra bits (`0` = offset `1`, `4` + `1` extra bit = offsets `5..6`, `29` + `13` extra bits = offsets `24,577..32,768`).
+Separating base magnitude (Huffman-coded) from low-entropy fine offset bits keeps `DEFLATE` header tables tiny!
+:::
+2. **`LZ78` and `LZW` (Explicit Phrase Trie)** [@ch07_ziv1978; @ch07_welch1984]: Instead of searching a sliding window of raw bytes, `LZ78` builds an explicit tree of seen phrases; Terry Welch (`LZW`, 1984) [@ch07_welch1984] pre-populated the tree with all 256 single bytes (`0..255`) and removed explicit next-character emissions.
+   * *Why `LZW` lost to `LZ77`/`DEFLATE`*: (a) Sperry/Unisys `US4558302A` patent enforcement on GIF/TIFF (Chapter 39); (b) fixed dictionary limits (`12`-bit `4096` entries in `TIFF`/`GIF`) saturate on long files, forcing either stale dictionaries or full dictionary clears (`CLEAR_CODE`), whereas `LZ77`'s sliding window automatically adapts to changing image regions!
+3. **`DEFLATE` (`RFC 1951`) Block Modes and `zlib` vs. `libdeflate`**: Combining `LZ77` (`32 KiB` window, match lengths `3..258`) with canonical Huffman (`<= 15`-bit codes), `DEFLATE` splits streams into self-contained blocks using a 3-bit header (`BFINAL` + 2-bit `BTYPE`):
+   * `BTYPE = 00` (**Stored Uncompressed**): byte-aligns and writes a `<= 65,535`-byte raw payload preceded by `LEN` and its one's-complement `NLEN`—guaranteeing that incompressible random noise expands by at most `5 bytes` per `64 KiB` (`0.008%`)!
+   * `BTYPE = 01` (**Fixed Huffman**): omits header tables by using a hardcoded RFC 1951 Huffman tree, ideal for tiny `100`–`500`-byte payloads.
+   * `BTYPE = 10` (**Dynamic Huffman**): transmits two compact code-length trees (up to `286` literal/length symbols + `30` distance symbols) themselves compressed via a tiny 19-symbol run-length code (`CL` codes `0..18`). Whole-buffer **`libdeflate`** [@ch07_libdeflate] achieves substantially higher throughput and tighter ratios than incremental `zlib` on the exact same `DEFLATE` wire format by eliminating streaming state-machine overhead, packing multi-byte loads, and using 4-byte hash chains + greedy/near-optimal parsing.
+4. **`LZMA` (Lempel-Ziv-Markov Chain Algorithm)** [@ch07_pavlov_lzma]: Combines a massive sliding window (up to `4 GiB`), three context-bit parameters (`lc` for previous byte's upper bits, `lp` for literal position alignment, `pb` for match/length position states), a 4-slot recent-offset cache (`rep0..rep3`---crucial for fixed-stride 2D raster scanlines and struct arrays!), and a bit-level range coder (Chapter 6). `LZMA` achieves exceptional ratios on multi-megabyte rasters at slow encode speeds.
+
+::: {.callout-note title="Historical Note"}
+**How Patent Enforcement Shaped Dictionary Coding.** In 1987, CompuServe adopted `LZW` (`US4558302A`) inside `GIF87a`. When Unisys began enforcing royalties on commercial GIF encoders in December 1994, developers rapidly rallied around Phil Katz's unpatented `DEFLATE` (`RFC 1951`) and created `PNG` (`RFC 2083`) in 1995–1997—cementing `LZ77` + Huffman (`zlib`/`DEFLATE`) as the universal lossless raster baseline long before the `LZW` patent expired in 2003 (Chapter 39, Appendix A).
+:::
+
+::: {.callout-warning title="Trap Alert"}
+**The `LZW` Early-Change Convention in `TIFF` vs. `GIF`.** In `LZW`, the encoder inserts a new entry into its table *before* reading the follow-on code, whereas the decoder inserts one code later. Consequently, `TIFF 6.0` switches code bit-width from `9` to `10` bits as soon as the next free table code reaches `511` (`EarlyChange=1` in PDF nomenclature, one entry earlier than power-of-two `512`), whereas `GIF` switches at `512`! Historically, incompatible `EarlyChange` conventions broke interoperability across early TIFF writers---always rely on `libtiff` rather than rolling a custom LZW encoder.
+:::
+
+---
+
+## 7.5 Block-Sorting and Statistical Context Models: `BWT`, `PPM`, and `PAQ` [*] {#sec-ch07-bwt-ppm-paq}
+
+### 7.5.1 Burrows-Wheeler Transform (`BWT`)
+
+Introduced by Burrows and Wheeler in 1994 (`SRC-124`) [@ch07_burrows1994bwt], `BWT` is a **zero-compression reversible permutation** of a $N$-byte block that groups bytes sharing identical *following* contexts together!
+* Sort all $N$ cyclic shifts of block $S$ (`suffix array` construction in $O(N)$ worst-case time via `SA-IS` induced sorting—critical because naive quicksort degrades to $O(N^2)$ on blocks containing long repeating runs!). In fact, `bzip2` applies an **Initial Run-Length Pre-pass (`RLE1`)** before `BWT` (collapsing runs of `4..255` identical bytes into `4` bytes + `1` count byte) specifically to bound pathological worst-case suffix-sorting runtime on blank masks or constant margins.
+* Emit the last column $L[i] = S[(SA[i] - 1) \bmod N]$ plus the single index `primary_idx` where $SA[i] = 0$.
+* **LF-Mapping Inversion**: Because stable sorting preserves relative order of identical characters across the first column $F$ (simply sorted $L$) and last column $L$, the $k$-th `'A'` in $L$ is the *exact same byte* as the $k$-th `'A'` in $F$! Stepping backward from `primary_idx` reconstructs $S$ in $O(N)$ time with zero search.
+* Passing $L$ through `MTF` + **Zero-Run Encoding (`RLE0` / `ZLE`)** (encoding runs of zeros compactly in binary using symbols `RUNA` and `RUNB`, representing powers of two!) + multi-table canonical Huffman (`bzip2`) compresses structured text and smooth byte-shuffled rasters strongly, though large `BWT` blocks (`900 kB`) incur slower `O(N)` random-memory cache misses during `LF` inversion than `Zstd`.
+
+Notice why `BWT` was once king of archival rasters and text in the late 1990s–2000s, yet declined relative to `Zstd` and `LZMA`: `BWT` cannot easily run in a streaming fixed-RAM pipeline without buffering an entire `100–900 kB` block in memory for both encode and decode, and its `LF`-mapping scatter-reads hit DRAM latency walls on modern multi-gigabyte-per-second CPUs.
+
+### 7.5.2 Prediction by Partial Matching (`PPM`) and Context Mixing (`PAQ` / `CMIX`)
+
+Whereas `LZ77` searches only for *exact* repeating strings, statistical context models estimate the probability $P(x_t \mid x_{t-k}, \dots, x_{t-1})$ directly and feed it to an arithmetic coder:
+* **`PPM` (Cleary & Witten, 1984)** [@ch07_cleary1984ppm]: Looks up the longest matching order-$k$ context ($k \le 5..16$). If $x_t$ has appeared in that context, it emits its empirical probability; otherwise it emits an **escape** token and backs off to order $k-1$ (with exclusion so symbols already ruled out at order $k$ receive zero probability mass at $k-1$). Variants (`PPMA`, `PPMB`, `PPMC`, `PPMD`, `PPMII`) differ primarily in how much pseudo-count mass they reserve for unseen escape events ($p_{\text{esc}} \propto \frac{u}{n + u}$ where $u$ is unique symbols observed in that context). On small text, categorical maps, or structured headers, `PPM` often beats `DEFLATE` and `Zstd` cleanly by modeling conditional byte transitions directly; its operational bottleneck is maintaining millions of context trie nodes in DRAM (`16–256 MiB` heap per stream) with pointer-heavy cache misses during both encode and decode.
+* **Context Mixing (`PAQ`, Matt Mahoney)** [@ch07_mahoney_paq]: Pushes compression near empirical Kolmogorov limits by decomposing compression to **bit-level prediction** across hundreds of heterogeneous models simultaneously—order-$n$ bit contexts, 2D *stride/image row contexts* (matching pixels directly above and diagonally in uncompressed rasters!), match models, and sparse contexts. Each model emits a probability $p_i \in (0, 1)$, transformed into log-odds $x_i = \operatorname{stretch}(p_i) = \ln(p_i / (1 - p_i))$, combined via online logistic regression $\sigma(\sum_i w_i x_i)$, and updated immediately after seeing the true bit $y \in \{0, 1\}$ (`w_i <- w_i + eta * (y - p_mix) * x_i`) before feeding an arithmetic coder! Although `PAQ`/`CMIX` runs `100×–1000×` slower than `Zstd`, it serves as our empirical yardstick for how close practical codecs sit to true statistical redundancy bounds (Chapter 42).
+
+### 7.5.3 Comparative Dictionary & Context Ecosystem
+
+| Algorithm / Codec | Matching / Modeling Core | Window / Block Memory | Entropy Stage | Ideal Raster / Scientific Use |
+| :--- | :--- | :--- | :--- | :--- |
+| **`PackBits`** | Byte RLE (`-127..+127` control byte) | `128 B` | None | Legacy simple margins / 1-bit runs |
+| **`CCITT4` (`T.6`)** [@ch07_itut_t6] | 2D edge transitions (`V(0), V(±1..3), P, H`) | 1 scanline | Fixed MH Huffman | Archival bi-level scanned maps & CAD |
+| **`JBIG2` (Lossless)** [@ch07_itut_t88] | 2D context + symbol dict + **refinement** | Page / dict | `MQ` binary arithmetic | Dense scanned text & line art (never lossy!) |
+| **`LZW`** [@ch07_welch1984] | Growing 12-bit prefix trie (`4096` codes) | Fixed `4096` entries | Fixed-width codes (`9..12` b) | Legacy `GIF`/`TIFF` compatibility only |
+| **`DEFLATE` (`RFC 1951`)** | `LZ77` (`32 KiB` window) | `32 KiB` | Canonical Huffman (`<=15` b) | Universal baseline (`PNG`, `ZIP`, `COG`) |
+| **`LZMA`** [@ch07_pavlov_lzma] | `LZ77` + 4 rep-offsets + context literals | `1 MiB`–`4 GiB` | Bit-level range coder | Max ratio archival (`TIFF+LZMA`, `.7z`) |
+| **`BWT` (`bzip2`)** [@ch07_burrows1994bwt] | Suffix block-sort + `MTF` + RLE0 | `100–900 kB` | Multi-table Huffman | Largely superseded by `Zstd`/`LZMA` |
+| **`LZ4`** [@ch07_lz4_repo] | Fast `LZ77` (`64 KiB` window) | `64 KiB` | **None** (byte-aligned tokens) | Multi-GB/s DRAM/NVMe (`Blosc2`, `Zarr`) |
+| **`Zstandard`** [@ch07_zstd_repo] | `LZ77` + 3 rep-offsets (`128 KiB` blocks) | `128 KiB`–`128 MiB` | Huffman literals + `FSE` seqs | **Modern general-purpose lossless default** |
+
+---
+
+## 7.6 Modern High-Throughput LZ (`LZ4`, `Zstandard`) and Why 2D Rasters Defeat Naive 1D Windows {#sec-ch07-lz4-zstd}
+
+Modern systems codecs (`LZ4` [@ch07_lz4_repo] and `Zstandard` [@ch07_zstd_repo]) redesign `LZ77` around CPU branch predictors, wide loads, and entropy separation:
+
+* **`LZ4` (Yann Collet)**: Omits Huffman/ANS entropy coding entirely. Every token begins with a 1-byte `token` (`4-bit literal_len | 4-bit match_len - 4`), optional `255`-saturating additive extra length bytes, raw literal bytes, and a fixed 16-bit little-endian match offset (`<= 64 KiB` window). Because decoding copies 8-byte/16-byte chunks with zero bit-unpacking or Huffman lookups, `LZ4` hits **multi-GB/s per core**---saturating DRAM and NVMe buses effortlessly (Chapter 21 `Blosc2`).
+* **`Zstandard` (`Zstd`, `RFC 8878`)** [@ch07_zstd_repo]: Separates decoded literals (`Huffman` coded, 4 parallel streams) from `(literal_length, offset, match_length)` sequences (`FSE`/`tANS` coded, Chapter 6), adds a **3-slot repeat-offset cache** (`rep1, rep2, rep3`---mirroring `LZMA`'s stride trick so 2D scanlines or structured `RGB`/`RGBA` pixels reference row-above matches in 1–2 bits!), and scales cleanly across strategies from levels `1..2` (`fast`), `3..4` (`dfast`), `5` (`greedy`), `6..7` (`lazy`), `8..12` (`lazy2`), `13..15` (`btlazy2`), `16..17` (`btopt`), and `18` (`btultra`) up to levels `19..22` (`btultra2` binary-tree optimal parsing).
+
+### 7.6.1 `Zstandard` Frame Anatomy and Pre-Trained Dictionaries
+
+Every standard `Zstd` frame begins with the 4-byte little-endian magic number `0xFD2FB528` (`28 B5 2F FD`), followed by a 1-byte **Frame Header Descriptor** (`Single_Segment_Flag`, `Content_Checksum_Flag`, optional `Dictionary_ID`), an optional `Window_Descriptor` byte encoding window size $(1 \ll (10 + \text{exponent})) + \text{mantissa} \cdot (1 \ll (7 + \text{exponent}))$, and a sequence of blocks whose **uncompressed** size (`Block_Maximum_Size`) is capped at $\min(\text{Window\_Size}, 128\text{ KiB})$ per `RFC 8878` §3.1.1.2.3--4 (keeping decoder ring-buffer memory predictable and enabling seekable multi-frame wrappers). When `Content_Checksum_Flag = 1`, `Zstd` appends the low 32 bits of an **`XXH64`** digest at frame end for fast integrity verification.
+
+Furthermore, for fleets of tiny `1 KiB`–`16 KiB` raster chips, telemetry headers, or JSON STAC records that are individually too short for `LZ77` to warm up a dictionary, `Zstd --train` builds a shared **pre-trained dictionary** (`<= 112,640 B` / `110 KiB` default in `zstd`) containing common header motifs and entropy tables. Passing that shared dictionary to `Zstd` lets each tiny tile reference cross-file patterns from byte `0`, frequently improving compression ratio substantially on small messages!
+
+### 7.6.2 Why 2D Rasters Defeat Naive 1D Windows
+
+Recall `demo_2d_vertical_lz_trap()` in `code/ch07/dictionary_bwt_demo.py`: even on a clean `128 × 128` row-constant vertical linear ramp (`16,384` bytes), raw `Zstd` emits `232` bytes (`128` distinct row patterns), whereas adding a 1-line `Up` row-difference filter drops output to **`23` bytes** ($10\times$ smaller)! On general 2D and 3D rasters, three geometric obstacles defeat naive 1D sliding windows simultaneously:
+1. **Scanline Stride Reaches or Exceeds Hash-Window Reach**: On an `8192 × 8192` `float32` elevation model, a single scanline spans `32,768` bytes---sitting *right at* `DEFLATE`'s `32 KiB` window ceiling (`1..32,768` bytes in `RFC 1951`); on a `16384 × 16384` `float32` raster (`65,536` bytes/row), `(r-1, c)` lies strictly outside `DEFLATE`'s `32 KiB` window and cannot be matched at all!
+2. **1-LSB Noise Breaks Exact Substring Matches**: Even when `Zstd`'s `8 MiB` window reaches `row - 1`, `LZ77` requires **exact `3`- or `4`-byte identical runs**. In real noisy imagery or `float32` fields, 1-LSB thermal noise breaks nearly every vertical byte-match, dropping `Zstd` back to emitting raw literal tokens.
+3. **Channel Interleaving (`BIP` vs. `BSQ`)**: In `BIP` (`RGBRGB...`) or `float32` arrays, adjacent bytes belong to *different color channels or different bit-significance positions*---only spatial predictors and byte/bit shuffles (Chapter 8) restore 1D locality before dictionary coding runs.
+
+::: {.callout-tip title="Bits on the Wire"}
+**Zstd Repeat Offsets (`rep1, rep2, rep3`) on 2D Rasters.** In `Zstd` (`RFC 8878` §3.1.1.5), sequence `Offset_Value` `1, 2, 3` do *not* mean "1, 2, or 3 bytes back"---they index the 3 most recently used offsets, while any literal new offset encodes as `Offset_Value = offset + 3` (`Offset_Value > 3`, decoded back via `offset = Offset_Value - 3`)! When a 2D image has row stride $W = 4096$ bytes, encoding the first row-above match pays for `Offset_Value = 4096 + 3 = 4099`, after which every subsequent match along that scanline can reference `rep1` in just a couple of `FSE` bits---until a 1-byte noise spike breaks the match!
+:::
+
+---
+
+## Benchmark Spotlight {#sec-ch07-benchmark}
+
+*Phase 3 runs (`bench/results/bench_results.parquet`) will compare `PackBits`, `CCITT3`/`CCITT4`, `JBIG2`, `LZW`, `DEFLATE` (`zlib` vs `libdeflate`), `LZ4`, `ZSTD` (levels `1`, `9`, `22`), and `LZMA` across `example_grid` and all 15 corpus domains—specifically isolating the exact compression gain when `PREDICTOR=1/2/3` is toggled on and off (verify).*
+
+From our executed companion check (`code/ch07/dictionary_bwt_demo.py`):
+* `LZ77` reduced 16 bytes of `"ABABABABCABABABC"` to **4 tokens** via overlap matching (`(2, 6, 'C')` and `(7, 7, None)`).
+* `BWT + MTF` turned the same 16 bytes into a sequence containing **12 zeros** (`75%` zero symbols).
+* Adding a 1-line vertical `Up` difference filter before `Zstd` on a `128 × 128` smooth gradient shrunk the output from `232 B` to **`23 B`**.
+
+---
+
+## Media, Hardware & Access {#sec-ch07-media-hardware}
+
+1. **Window Size vs. Random Access RAM**: `LZMA` with a `64 MiB` dictionary forces every decoder to allocate `64 MiB` of history RAM even to read a small block; `Zstd` defaults to `<= 8 MiB` windows (configurable) and uses `128 KiB` independent blocks inside seekable/chunked containers so worker RSS stays small.
+2. **Parallel Frame Chunking (`pigz`, `pzstd`, Seekable `Zstd`)**: Because `LZ77` state is strictly sequential inside one stream, single-stream `.gz` or `.zst` files cannot scale across 16 CPU cores during decompression. Multi-threaded tools (`pigz`, `pzstd`, `zstd -T0`) and **seekable `Zstd`** [@ch07_zstd_repo] split gigabyte rasters into independent `1 MiB`–`4 MiB` frames with a compact trailing seek table---unlocking near-linear multi-core speed and sub-second byte-range seeking with minimal framing overhead (Chapters 20 and 31).
+3. **CPU vs. Storage Crossover**: On fast NVMe SSDs (`3–7 GB/s`) or DRAM, `LZMA` and `bzip2` (`BWT`) bottleneck pipelines at `20–100 MB/s` decode, whereas `LZ4` (`> 2 GB/s/core`) and `Zstd` levels `1–3` (`> 1 GB/s/core`) finish decompression faster than disk or network delivery (Chapters 30 and 32).
+4. **Hardware Dictionary Engines**: Hardware accelerators (`Intel QAT`, `AMD/Samsung SmartSSD`, SSD controllers) implement `DEFLATE`, `LZ4`, and `Zstd` in silicon using small fixed hash-table matchers (`32 KiB`–`64 KiB`), making sliding-window `LZ77` far more ASIC-friendly than pointer-heavy `BWT` or `PAQ` neural mixers (Chapter 34).
+
+---
+
+## Failure, Security & Lineage {#sec-ch07-failure-security}
+
+1. **Zipbombs and Overlapping `LZ77` Amplification**: Because a single 3-byte `LZ77` token `(offset=1, length=258)` expands 1 byte into 258 bytes, nested or maximally overlapping `DEFLATE` streams achieve decompression ratios above $1{,}000\times$ (`zbsm.zip` / `1032×` DEFLATE ceiling, Chapter 36), exhausting RAM on naive readers that allocate unbounded output buffers.
+2. **`JBIG2` Semantic Substitution Disaster**: As documented in Chapter 39, `JBIG2` lossy symbol-dictionary matching without lossless refinement (`T.88`) silently swapped numerals (`6` $\leftrightarrow$ `8`) on scanned engineering blueprints and invoices [@ch07_kriesel2013]. Always disable lossy symbol matching (`lossless` refinement or `CCITT4`/`PNG`) on archival documents.
+3. **`LZW` Patent Legacy**: Although `US4558302A` expired in 2003, legacy `LZW` remains inferior to `DEFLATE` and `Zstd` in both ratio and speed; retain `LZW` only when reading legacy `GIF`/`TIFF` files or targeting obsolete readers.
+
+::: {.callout-important title="Security & Resilience"}
+**Bounds-Check Sliding-Window Back-References (`offset > pos`).** In any custom `LZ77`/`LZ4`/`Zstd` decoder, a corrupted or malicious token declaring `offset > current_output_pos` attempts an out-of-bounds read *before* the start of the output buffer (an instant information-leak or segfault vector). Similarly, `offset == 0` in `LZ77` reads uninitialized, not-yet-written output at the current cursor and must be rejected upfront.
+:::
+
+---
+
+## Try It Yourself {#sec-ch07-try-it}
+
+Run the Chapter 7 companion module to inspect `LZ77` overlap tokens, `LZW` dictionary codes, `BWT + MTF` inversion, and the 2D gradient trap:
+
+```bash
+.venv/bin/python code/ch07/dictionary_bwt_demo.py
+.venv/bin/pytest -v code/ch07/test_ch07.py
+```
+
+Extend `demo_2d_vertical_lz_trap()` with a 1-LSB uniform random noise overlay (`±1`) on `grad_2d` and watch raw `Zstd` balloon compared to `Up`-filtered `Zstd`!
+
+---
+
+## Key Takeaways {#sec-ch07-takeaways}
+
+1. **RLE and `PackBits` Excel Only on Flat Runs**: Use `PackBits` for simple margins, and `CCITT4` / lossless `JBIG2` for bi-level line art and scanned documents.
+2. **Sliding Windows Beat Fixed Tries**: `LZ77`/`LZSS` (`DEFLATE`, `LZ4`, `Zstd`, `LZMA`) adapt continuously via moving history without `LZW`'s fixed-table saturation traps.
+3. **`BWT` and `PAQ` Trade Speed for Modeling Power**: Sorting or context-mixing bytes exposes deep statistical redundancy at high CPU/RAM cost (`bzip2` is largely superseded by `Zstd`/`LZMA`).
+4. **`LZ4` and `Zstd` Dominate Modern Systems**: Choose `LZ4` for multi-GB/s RAM/SSD bandwidth, and `Zstd` (with repeat-offset caching + `FSE`) as the general-purpose lossless default.
+5. **1D Windows Still Need 2D Predictors**: Raw `LZ77` struggles across 2D scanline strides—pair it with spatial predictors and byte/bit shuffles (Chapter 8).
+
+---
+
+## Exercises {#sec-ch07-exercises}
+
+### Novice (Conceptual)
+1. Trace `LZ77` overlap matching on `"AAAAAAA"` (`7` bytes) starting from `(0, 0, 'A')`. Why can a single `(offset=1, length=6)` token decode correctly even though position `1..5` hasn't been written before the match starts?
+2. Why does `TIFF PackBits` limit literal runs to 128 bytes (`0 <= n <= 127`) and cap worst-case expansion on incompressible noise to `< 1%`?
+
+### Intermediate (Coding & Empirical)
+3. Modify `code/ch07/dictionary_bwt_demo.py` to count how many bytes `imagecodecs.zstd_encode` uses on a `256 × 256` `uint8` vertical gradient (`y[:, None] + x[None, :]`) serialized in (a) row-major order, (b) Hilbert curve order, and (c) row-major after PNG `Paeth` filtering (reusing `code/ch08/predictors_demo.py`).
+4. Implement the standard `LZW` **KwKwK** edge case in `lzw_decode` (where the decoder receives a code equal to `next_code` before adding it to the dictionary, e.g., `"ABABABA"`), and test it on `"ABABABABCABABABC"`.
+
+### Expert (Research & Mathematics)
+5. Prove that the `LF`-mapping property in `BWT` (`rank` preservation between first column $F$ and last column $L$) is a bijection whose single cycle starting at `primary_idx` recovers the exact input string $S$ when $S$ has a unique end-of-block marker (or explicit `primary_idx` disambiguating periodic shifts).
+6. Explain why `DEFLATE` (`RFC 1951`) max window size `32 KiB` limits its compression ratio on a `16384 × 16384` `uint16` raster (`32,768` bytes/row) or `16384 × 16384` `float32` raster (`65,536` bytes/row), and compute the maximum image width (`uint8` vs `float32`) for which a `32 KiB` window can reach even **one scanline back** (`row - 1`).
+
+---
+
+## References {#sec-ch07-references}
+
+::: {#refs}
+:::

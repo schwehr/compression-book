@@ -1,0 +1,274 @@
+---
+title: "Chapter 20: Multidimensional Containers, Chunking, and Array Storage Systems"
+subtitle: "Part V — Multidimensional Matrices, Scientific Arrays, and Tensor Compression"
+---
+
+**In this chapter.** You will learn how multidimensional scientific array containers separate logical $N$-dimensional ($N$D) coordinate indexing from physical compressed byte payloads, why chunk geometry often governs I/O latency and bandwidth far more strongly than the choice of compression algorithm, and how cloud object stores reshaped container design. Moving from everyday warehouse analogies through hand-worked chunk-amplification arithmetic and binary shard-index layouts, we examine **HDF5**, **NetCDF-4** with Climate and Forecast (CF) conventions, **WMO FM 92 GRIB2**, **Zarr v2** and **Zarr v3** (`sharding_indexed`), **TileDB**, **OpenVDB/NanoVDB**, and virtual reference layers (**Kerchunk** and **VirtualiZarr**). This chapter serves Track B (Geospatial & Remote Sensing), Track C (Scientific Computing & Multidimensional Arrays), and Track E (Full Reference), bridging the raster codec chapters of Part IV with the floating-point and lossy tensor compressors of Chapters 21–23 and the cloud range-read architectures of Chapters 29 and 31.
+
+## 20.1 Core Intuition: Separating the Container Index from the Chunk Codec {#sec-ch20-intuition}
+
+Beginners frequently conflate a **container format** with a **compression codec**, asking questions such as "Should we compress our ocean model with NetCDF or Zarr?" That question mixes two independent architectural layers. A container is a shipping manifest and shelving system: it defines array dimensions, data types (`dtype`), coordinate metadata, and a directory mapping logical sub-regions of an $N$-dimensional matrix to byte ranges on disk or object storage. A codec—covered in Part II and Chapters 21–22—is the packing rule applied *inside* each individual box (such as DEFLATE, Zstandard, Blosc2, or ZFP).
+
+To build concrete intuition, picture a meteorological archive storing a global temperature forecast over an entire year: `365` days $\times$ `40` atmospheric pressure levels $\times$ `720` latitude rows $\times$ `1440` longitude columns of 32-bit floats (`float32`, 4 bytes each). Uncompressed, that single 4D tensor occupies:
+
+$$
+365 \times 40 \times 720 \times 1440 \times 4\text{ bytes} = 60,549,120,000\text{ bytes} \approx 60.55\text{ GB} \text{ (56.39 GiB)}.
+$$
+
+Suppose you compress the entire 60.55 GB array as a single monolithic `zstd` stream. Every time a scientist wants to inspect a single weather station's 365-day temperature time series at one `(level, lat, lon)` grid cell—just $365 \times 4 = 1,460$ bytes—the reader must decompress gigabytes of preceding data because LZ77 and entropy coders maintain sequential state from byte zero onward. Conversely, if you split the 4D array into small independent **chunks** (analogous to 2D GeoTIFF tiles in Chapter 14, generalized to $N$ dimensions), each chunk is compressed and decompressed independently. You never touch chunks outside your query bounding box.
+
+Yet splitting an array into chunks creates a famous geometric dilemma. Two analysts interrogate the exact same 4D climate dataset in orthogonal ways:
+
+1. **The map viewer** requests a single global horizontal slice `(1, 1, 720, 1440)` at one timestamp and altitude (`4.15 MB`).
+2. **The time-series analyst** drills vertically through time at one geographic point `(365, 1, 1, 1)` (`1,460 bytes`).
+
+If the container stores one 2D map per chunk—shape `(1, 1, 720, 1440)`—the map viewer reads 1 chunk with zero waste, while the time-series analyst must read and decompress **365 entire global maps** ($1.51\text{ GB}$ uncompressed equivalent) just to extract 1,460 bytes! That penalty is **read amplification** (and **decode amplification**), exceeding $1{,}000{,}000\times$. Conversely, if the container stores one 1D time-pillar per chunk—shape `(365, 1, 1, 1)`—the time-series analyst is delighted, while the map viewer must issue $720 \times 1440 = 1{,}036{,}800$ tiny metadata lookups and decompression calls to render one map.
+
+::: {.callout-note title="Intuition Check"}
+**Container vs. Codec vs. Chunking.** Think of a container (`HDF5`, `Zarr`, `COG`, `GRIB2`) as a filing cabinet with an index map; **chunking** is the physical size and orientation of each folder (`(1, 512, 512)` vs. `(64, 64, 64)`); and the **codec** (`ZSTD`, `Bitshuffle`, `ZFP`, `SZ3`) is how tightly papers inside one folder are folded. A brilliant codec inside badly oriented chunks still loses to disk or network amplification by orders of magnitude.
+:::
+
+On local POSIX filesystems, a single file (`HDF5`, `NetCDF-4`) holding millions of chunks works moderately well because `lseek()` + `pread()` cost microseconds. On cloud object storage (`Amazon S3`, `Google Cloud Storage`, `Azure Blob Storage`), every HTTP `GET` request incurs tens of milliseconds of time-to-first-byte (TTFB) latency and per-request billing [@abernathey2021cloud; @aws2024s3perf]. That physical shift from local seek latency to cloud HTTP request latency drove the evolution from pointer-chasing `HDF5` B-trees to flat `Zarr v2` chunk objects, and finally to **Zarr v3 sharding** (`sharding_indexed`) and virtual reference catalogs (`Kerchunk`, `VirtualiZarr`) [@zarr2023sharding; @kerchunk2024repo].
+
+::: {.callout-warning title="Trap Alert"}
+**Default Contiguous Storage.** Creating an `HDF5` or `NetCDF-4` dataset without explicitly enabling chunking writes one **contiguous** C-order (row-major) blob (`T` slowest, `X` fastest). Contiguous storage cannot be compressed with `HDF5` filters at all, and an orthogonal slice along the slowest axis triggers scattered byte reads across the entire file. Always verify chunk geometry with `h5dump -pH` or `ncdump -hs` before writing production archives.
+:::
+
+---
+
+## 20.2 Worked Example: Chunk Read Amplification and Zarr v3 Sharding Byte Math {#sec-ch20-worked}
+
+Let us work two concrete numerical examples by hand and verify both with our runnable Python module in `code/ch20/chunk_amplification_demo.py`.
+
+### Part A: Chunk Amplification on a `512 × 512 × 512` `float32` Cube
+
+Consider a 3D spatiotemporal cube of shape $(T, Y, X) = (512, 512, 512)$ with `float32` elements (`itemsize = 4` bytes; total raw size $512^3 \times 4 = 536{,}870{,}912\text{ B} = 512\text{ MiB}$). Compare two chunking choices:
+
+* **Slab chunks** $\mathbf{c}_{\text{slab}} = (1, 512, 512)$: each chunk holds $1{,}048{,}576\text{ B} = 1\text{ MiB}$.
+* **Cubic chunks** $\mathbf{c}_{\text{cube}} = (64, 64, 64)$: each chunk holds $64^3 \times 4 = 1{,}048{,}576\text{ B} = 1\text{ MiB}$.
+
+Notice both designs have the **exact same chunk byte size** ($1\text{ MiB}$), so compression ratios inside a chunk will be comparable. Now compute the number of chunks touched and the uncompressed **read amplification** $\text{Amp}_{\text{read}} = B_{\text{read}} / B_{\text{req}}$ for an axis-aligned query of shape $\mathbf{q} = (q_T, q_Y, q_X)$ starting on a chunk boundary:
+
+$$
+N_{\text{chunks}} = \left\lceil \frac{q_T}{c_T} \right\rceil \left\lceil \frac{q_Y}{c_Y} \right\rceil \left\lceil \frac{q_X}{c_X} \right\rceil, \qquad \text{Amp}_{\text{read}} = \frac{N_{\text{chunks}} \cdot \text{prod}(\mathbf{c}) \cdot \text{itemsize}}{\text{prod}(\mathbf{q}) \cdot \text{itemsize}}.
+$$ {#eq-ch20-amp}
+
+Evaluate two canonical queries:
+
+1. **Single $XY$ spatial map slice**, $\mathbf{q}_{XY} = (1, 512, 512)$ ($B_{\text{req}} = 1{,}048{,}576\text{ B} = 1\text{ MiB}$):
+   * *Slab chunks*: $N_{\text{chunks}} = 1 \times 1 \times 1 = 1$. Bytes decoded $= 1\text{ MiB}$, $\text{Amp}_{\text{read}} = \mathbf{1.0\times}$.
+   * *Cubic chunks*: $N_{\text{chunks}} = \lceil 1/64 \rceil \times \lceil 512/64 \rceil \times \lceil 512/64 \rceil = 1 \times 8 \times 8 = 64$. Bytes decoded $= 64\text{ MiB}$, $\text{Amp}_{\text{read}} = \mathbf{64.0\times}$.
+2. **Single $T$-axis time-series drill**, $\mathbf{q}_{T} = (512, 1, 1)$ ($B_{\text{req}} = 2{,}048\text{ B} = 2\text{ KiB}$):
+   * *Slab chunks*: $N_{\text{chunks}} = 512 \times 1 \times 1 = 512$. Bytes decoded $= 512\text{ MiB}$ (the *entire* cube!), $\text{Amp}_{\text{read}} = 536{,}870{,}912 / 2{,}048 = \mathbf{262{,}144\times}$.
+   * *Cubic chunks*: $N_{\text{chunks}} = \lceil 512/64 \rceil \times 1 \times 1 = 8$. Bytes decoded $= 8\text{ MiB}$, $\text{Amp}_{\text{read}} = 8{,}388{,}608 / 2{,}048 = \mathbf{4{,}096\times}$ ($64\times$ less work than slabs!).
+
+If the dataset lives on object storage where $512 \times 1\text{ MiB}$ HTTP `GET`s cost $\sim 50\text{ ms}$ each serially, slab chunking forces 512 separate chunks through the decoder just to plot one station's time series, whereas cubic chunks touch only 8 chunks.
+
+### Part B: Hand-Decoding a Zarr v3 `sharding_indexed` Binary Index
+
+Suppose we want small $8\times 8\times 8$ inner chunks ($2\text{ KiB}$ each) for fine-grained time-series drills, *without* creating millions of tiny objects on S3. Using Zarr v3 `sharding_indexed` (ZEP0002) [@zarr2023sharding], we group $2 \times 2 \times 2 = 8$ inner chunks of shape $(8, 8, 8)$ into one outer shard of shape $(16, 16, 16)$.
+
+Each shard file packs the compressed inner chunks sequentially, followed (when `index_location="end"`, the default) by a fixed-size binary index table of shape $(2, 2, 2, 2)$ of little-endian `uint64` pairs `(offset, nbytes)` plus a 4-byte `CRC32C` checksum:
+
+$$
+\text{Index Size} = \left(2 \times 2 \times 2\right) \times 16\text{ bytes} + 4\text{ bytes} = 128 + 4 = \mathbf{132\text{ bytes}}.
+$$
+
+When `code/ch20/chunk_amplification_demo.py` creates a `32×32×32` `float32` array (`ZstdCodec(level=3)` inside `(16, 16, 16)` shards with `(8, 8, 8)` inner chunks), the first shard file `c/0/0/0` measures `9,619` bytes (`1.70×` smaller than the raw `16,384`-byte shard on `np.arange` ramp data). Its trailing `132` bytes hold 8 `(offset, nbytes)` pairs starting at `(offset=0, nbytes=1207)` followed by the 4-byte `CRC32C` trailer. Any missing or all-`fill_value` inner chunk is marked in the index with both `offset` and `nbytes` set to `0xFFFFFFFFFFFFFFFF` ($2^{64}-1$), avoiding any payload bytes altogether!
+
+::: {.callout-tip title="Bits on the Wire"}
+**Zarr v3 Shard Index Entry Layout (`ZEP0002`).** Each inner chunk coordinate $(i, j, k)$ inside a shard of inner grid shape $(S_0, S_1, S_2)$ occupies 16 bytes in row-major (`C`) order: bytes `[0..7]` are little-endian `uint64` byte offset from shard start; bytes `[8..15]` are little-endian `uint64` compressed payload length (`0xFFFFFFFFFFFFFFFF` in both fields denotes an empty/fill-value inner chunk). The default `crc32c` codec appends a 4-byte Castagnoli CRC over the entire index array, enabling single suffix-range validation (`Range: bytes=-N`) on S3/GCS/Azure.
+:::
+
+---
+
+## 20.3 HDF5, NetCDF-4, and WMO GRIB2 Internals [*] {#sec-ch20-theory}
+
+### 20.3.1 HDF5 File Format and B-Tree Chunk Indexing
+
+The **Hierarchical Data Format version 5 (HDF5)** [@hdfgroup2024spec] organizes datasets inside a single self-describing POSIX-oriented binary file resembling an embedded filesystem. Every valid HDF5 file starts (at byte offset `0`, `512`, `1024`, $\dots$, $2^k$) with the 8-byte superblock signature `\211HDF\r\n\032\n` (`0x89 0x48 0x44 0x46 0x0d 0x0a 0x1a 0x0a`). The superblock points to the root group symbol table or object header, from which a reader traverses a directed acyclic graph of **Groups** and **Datasets**.
+
+For a **chunked** HDF5 dataset, the dataset's object header contains a data-layout message specifying the chunk dimensions and the file offset of a **chunk index**:
+
+* **v1 B-tree / v2 B-tree**: Maps each chunk's $N$D coordinate tuple $(c_0, c_1, \dots, c_{N-1})$ to its `(file_offset, byte_length, filter_mask)` record. Because chunks can be written in arbitrary order, compressed to variable lengths, or left unallocated (sparse), B-trees allow dynamic updates and partial writes without rewriting the file.
+* **Extensible Array / Fixed Array** (HDF5 1.10+): For datasets with fixed shapes or a single unlimited dimension, HDF5 1.10 added direct O(1) array-based chunk indices to eliminate multi-level B-tree pointer chasing.
+* **Filter Pipeline (`H5Z`)**: Each chunk passes sequentially through a user-configured filter stack—for example, `H5Z_FILTER_SHUFFLE` (byte transposition) $\to$ `H5Z_FILTER_DEFLATE` (`zlib`), or third-party dynamically loaded plugins via `hdf5plugin` (`Blosc2`, `Bitshuffle`, `ZFP`, `SZ3`, `SPERR`, `SZIP`/`libaec`). Each chunk record stores one 32-bit `filter_mask` (with bit $i$ set when filter $i$ is skipped) so the writer can transparently bypass a filter when an edge chunk fails to compress.
+
+::: {.callout-note title="Historical Note"}
+**From Classic NetCDF to NetCDF-4 and CF Conventions.** The classic netCDF format (1989) [@unidata2024netcdf] lacked internal compression and hierarchical groups, storing variables in flat fixed headers plus contiguous data blocks. In 2008, NetCDF-4 [@unidata2024netcdf] adopted HDF5 as its storage layer (using HDF5 dimension scales to represent shared named axes such as `time`, `lev`, `lat`, `lon`), while pairing it with the **Climate and Forecast (CF) Metadata Conventions** [@cfconventions2024]. CF conventions standardize coordinate variables, physical `units`, `_FillValue`, `scale_factor`/`add_offset` packing, and the global `:history` provenance attribute (Chapter 37).
+:::
+
+### 20.3.2 Inspecting NetCDF-4, HDF5, and Cloud GeoTIFF Structures
+
+Because NetCDF-4 is an opinionated semantic layer built atop HDF5, inspecting a NetCDF-4 file with HDF5 low-level tools (`h5dump -pH`) reveals internal attributes that NetCDF tools hide:
+
+* **Dimension Scales**: Every coordinate axis (`lat`, `lon`, `time`) is an HDF5 dataset flagged with `CLASS="DIMENSION_SCALE"`. Data variables store an attribute `DIMENSION_LIST` containing object references linking each axis index to its coordinate scale.
+* **Packed Integer Attributes**: Many atmospheric archives store `int16` temperatures rather than `float32`, accompanied by CF attributes `scale_factor` and `add_offset` ($x_{\text{phys}} = x_{\text{stored}} \cdot \text{scale\_factor} + \text{add\_offset}$), cutting raw byte size in half before lossless compression even runs.
+* **Comparing 2D COG vs. $N$D Containers**: For purely 2D geospatial imagery (`RGB`, panchromatic satellite scenes, DEMs), **Cloud Optimized GeoTIFF (COG)** [@ogc2023cog] and GDAL's virtual cloud filesystem (`/vsicurl/`, `/vsis3/`) [@gdal2025cog] outperform HDF5 and Zarr because GDAL bundles overview pyramids (`2×`, `4×`, `8×`, `16×`), TIFF IFDs, and multi-range coalescing directly into a single HTTP-friendly file. Once data gains a third or fourth physical dimension (depth $Z$, time $T$, spectral bands $\lambda$, or ensemble member $E$), COG's 2D IFD model turns awkward, and chunked $N$D containers (`Zarr v3`, `HDF5`, `TileDB`) take over.
+
+### 20.3.3 WMO FM 92 GRIB2
+
+Operational numerical weather prediction (NWP) agencies such as ECMWF and NOAA distribute forecasts in **WMO FM 92 GRIB2** (GRIdded Binary Edition 2) [@ncep2024grib2]. Unlike HDF5's random-access tree or Zarr's key-value chunks, a GRIB2 file is a **linear concatenation of independent self-describing 2D messages**. Each message comprises Sections 0 through 8:
+
+| Section | Name | Key Contents |
+| :--- | :--- | :--- |
+| **0** | Indicator | Magic `'GRIB'` (`0x47524942`), discipline, edition (`2`), total message byte length |
+| **1** | Identification | Originating center, reference timestamp, production status |
+| **2** | Local Use | Optional center-specific binary payload |
+| **3** | Grid Definition | Projection template (lat-lon, Lambert conformal, Gaussian, HEALPix), `(Ni, Nj)` dimensions |
+| **4** | Product Definition | Parameter ID, level type, forecast lead time, ensemble member |
+| **5** | **Data Representation** | Packing/compression template: Simple (`5.0`), Complex (`5.2`/`5.3`), **JPEG 2000** (`5.40`), **PNG** (`5.41`), **CCSDS AEC/`szip`** (`5.42`) |
+| **6** | Bit-Map | Optional 1-bit validity mask for missing/land grid points |
+| **7** | Data | Compressed bitstream for this single 2D field |
+| **8** | End | Magic `'7777'` (`0x37373737`) |
+
+Notice why GRIB2 behaves so differently from HDF5/Zarr: because each 2D message (`(lat, lon)` at one variable, level, and forecast hour) is compressed independently, downloading one weather map from a huge forecast file only requires knowing that message's byte offset (usually via an external `.idx` inventory sidecar), making it trivially sliceable over HTTP `Range` requests—provided you only want whole 2D horizontal maps! Conversely, drilling a 1D time series across 100 forecast hours requires fetching 100 separate GRIB2 messages (across 100 files or byte ranges) and decoding every full horizontal grid.
+
+---
+
+## 20.4 Zarr v2/v3, TileDB, OpenVDB, and Virtualization (`Kerchunk` / `VirtualiZarr`) {#sec-ch20-zarr-tiledb-virtual}
+
+### 20.4.1 Zarr v2 vs. Zarr v3 and the Small-Object Cloud Crisis
+
+**Zarr v2** inverted HDF5's design for object stores (`S3`, `GCS`, `Azure Blob`): instead of burying chunk offsets inside a binary B-tree in one giant file, Zarr v2 stored array metadata in small JSON files (`.zarray`, `.zattrs`, plus optional consolidated `.zmetadata`) and mapped every chunk coordinate $(i, j, k)$ directly to an independent object key (`0.0.0`, `0.0.1`, $\dots$) [@abernathey2021cloud]. Because object names are deterministic functions of chunk coordinates, readers compute the exact URL of any chunk in $O(1)$ without pointer-chasing.
+
+However, Zarr v2 created an operational crisis at petabyte scale: **small-object explosion**. Writing a $100{,}000 \times 10{,}000 \times 10{,}000$ array with $(10, 256, 256)$ chunks generates roughly $1.6 \times 10^7$ separate S3 objects ($10{,}000 \times \lceil 10{,}000/256 \rceil^2$). Every metadata `LIST`, bucket replication pass, lifecycle expiration, and tiny `GET` incurs per-object overhead and cloud API charges, while making each chunk larger (e.g., $16\text{ MB}$) destroys fine-grained random access.
+
+**Zarr v3** [@zarr2023core] resolves this tension through two major upgrades:
+
+1. **Unified Typed Codec Pipelines**: Zarr v3 replaces v2's ad-hoc `compressor` + `filters` distinction with an explicit ordered pipeline of typed transforms:
+   * `array -> array` (e.g., `transpose` to permute axis layout from C-order `(T, Y, X)` into `(X, Y, T)` so contiguous time samples sit next to each other before prediction/delta coding, or `bitround` to prune noisy mantissa bits),
+   * `array -> bytes` (e.g., `bytes` endianness serializer, `pcodec`, `zfp`, or **`sharding_indexed`**),
+   * `bytes -> bytes` (e.g., `zstd`, `gzip`, `blosc`, `crc32c`).
+   Notice the subtle architectural power of Zarr v3's `transpose` codec: logical indexing in Python/Xarray still behaves as `(T, Y, X)`, yet inside each compressed chunk the writer can physically serialize `(Y, X, T)` or `(T, Y, X)` to match whichever axis has strongest autocorrelation or highest query locality!
+2. **`sharding_indexed` (ZEP0002)** [@zarr2023sharding]: Decouples the **storage unit** (the outer shard object on S3, sized at $8\text{--}64\text{ MB}$ to match S3 throughput sweet spots [@aws2024s3perf]) from the **compression/access unit** (inner chunks sized at $64\text{ KiB}\text{--}1\text{ MiB}$ for fast selective decoding). Inside a single shard object, `index_location` can be `"end"` (streaming append-friendly, fetched via a suffix byte-range request) or `"start"` (header + index fetched together in one prefix read). Moreover, Zarr v3 writes shard metadata cleanly into `zarr.json` rather than scattered `.zarray`/`.zattrs` pairs, cutting initial cold-open metadata `GET`s per array down to one request.
+
+### 20.4.2 TileDB and OpenVDB / NanoVDB
+
+While Zarr targets dense chunked $N$D arrays (with sparse empty-chunk omission), two specialized engines address mutability, versioning, and extreme spatial sparsity:
+
+* **TileDB** [@tiledb2024repo] supports both **dense** and **sparse** multidimensional arrays using immutable, timestamped **fragments** stored on local or cloud object storage. Updates write new delta fragments rather than mutating existing files in place, supporting lock-free concurrent writes, time-travel queries, and asynchronous fragment consolidation. Sparse fragments index non-empty coordinates with an R-tree over row-major, column-major, or Hilbert cell orders.
+* **OpenVDB** [@museth2013openvdb] replaces uniform dense grids with a shallow, fixed-depth $B^+$ tree (`5-4-3` configuration: root hash table $\to$ `32³` internal nodes $\to$ `16³` internal nodes $\to$ `8³` leaf nodes carrying active-voxel bitmasks). Primarily used for 3D volumetric simulations (smoke, clouds, SDF meshes) and LiDAR voxel fields, OpenVDB achieves $O(1)$ tree-depth traversal while skipping empty space completely. **NanoVDB** linearizes the VDB tree into a single contiguous read-only buffer so CUDA/OpenCL/Vulkan GPU kernels can traverse sparse volumes directly without pointer chasing (Chapter 23).
+
+### 20.4.3 Virtualizing Legacy Archives: Kerchunk and VirtualiZarr
+
+Tens of petabytes of authoritative climate, weather, and satellite data already exist as immutable `HDF5`, `NetCDF-4`, `GRIB2`, and `GeoTIFF` files on S3 or tape-backed object stores. Rewriting those petabytes into Zarr v3 shards wastes storage, compute, and egress. **Kerchunk** [@kerchunk2024repo] and **VirtualiZarr** [@virtualizarr2024repo] solve this by scanning legacy file headers *once* to extract every internal chunk's `(url, byte_offset, byte_length)` tuple into a virtual Zarr reference catalog (JSON or Parquet).
+
+Under the hood, a Kerchunk v1 reference map stores each virtual Zarr chunk key alongside a three-element tuple `["s3://bucket/legacy.nc", byte_offset, byte_length]`. When an analyst opens that reference catalog via `fsspec` or `VirtualiZarr` (which builds clean virtual `xarray.Dataset` views with CF coordinate concatenation across thousands of legacy NetCDF/HDF5 files), slicing `[t0:t1, :, :]` never downloads or parses HDF5 B-trees at query time: the client resolves chunk keys directly from the reference table and issues parallel HTTP `Range: bytes=offset-(offset+len-1)` requests against the untouched archival objects [@durbin2020nasa].
+
+### 20.4.4 Choosing Chunk Shapes for Real-World Workflows
+
+Selecting chunk geometry is an optimization across four competing constraints:
+
+1. **Target Compressed Chunk Size**: Aim for **`1 MiB`–`16 MiB`** compressed per storage object (`S3`/`GCS` object or Zarr v3 shard), and **`64 KiB`–`1 MiB`** per inner decode chunk. Chunks smaller than `16 KiB` suffer heavy header, `tANS`/Huffman dictionary, and HTTP metadata overhead; chunks larger than `100 MiB` risk worker OOM crashes when a Dask worker holds multiple decompressed chunks concurrently.
+2. **Axis Alignment with Access Patterns**: Purely spatial dashboards favor thin-time slabs `(1, 1024, 1024)`; pure station-time extraction favors thin-space pillars `(365, 16, 16)`; mixed exploratory science favors balanced chunks `(32, 128, 128)` or Zarr v3 shards combining `(32, 512, 512)` outer storage shards with `(8, 64, 64)` inner chunks.
+3. **Chunk Boundaries and Compression Ratio**: Predictors (`Lorenzo`, `Pcodec`) and transforms (`ZFP`, `SPERR`) lose efficiency at chunk boundaries where history resets. Making chunks too small (`4×4×4` HDF5 chunks) destroys spatial prediction context and bloats B-tree indices!
+4. **Thread & Worker Concurrency**: Keep each decompressed chunk well below worker RAM (at most `~10%` of per-worker RAM per chunk), because parallel decompression allocates temporary output buffers per active thread.
+
+::: {.callout-warning title="Trap Alert"}
+**When Kerchunk Virtualization Breaks.** Kerchunk relies on Zarr-compatible chunk codecs. If an `HDF5` dataset uses a **contiguous** layout with a single giant block, an `HDF5` filter with no matching `numcodecs`/`zarr` decoder, or non-byte-aligned bit-packing/variable-length string objects, virtualization either falls back to giant reads or fails to decode. Before building a virtual Zarr catalog, audit source files with `h5dump -pH` to verify chunk shapes and filter IDs.
+:::
+
+---
+
+## 20.5 Comparative Architecture Summary {#sec-ch20-summary}
+
+| Container | Primary Target | Indexing Structure | Native Multi-Res / Sparse | Cloud HTTP Range Efficiency | Key Limitation |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **GeoTIFF / COG (`OGC 21-026`)** [@ogc2023cog] | 2D multiband geospatial rasters | Linked IFDs + `TileOffsets` / `TileByteCounts` | Explicit overview IFDs (`2×..32×`) | Excellent (`1–2` initial GETs + coalesced tile ranges) | 2D spatial only; poor for 3D/4D hypercubes |
+| **PMTiles v3** [@protomaps2023pmtiles] | 2D map pyramids `(z, x, y)` | 127 B header + Hilbert-ordered directories (`<= 16 KiB` root) | Zoom pyramid | Optimal (`Range: bytes=0-16383` cold open) | Power-of-two 2D tile pyramids only |
+| **HDF5 / NetCDF-4** [@hdfgroup2024spec] | Arbitrary $N$D scientific hierarchies | Superblock + v1/v2 B-trees or Extensible Arrays | Sparse unallocated chunks | Poor natively (pointer chasing); **fast via Kerchunk** | Multiple metadata hops on high-TTFB S3 |
+| **Zarr v2** [@abernathey2021cloud] | Cloud-native $N$D arrays | Deterministic key template + `.zmetadata` JSON | Empty chunk omission | Good for large chunks; **bad at >10M tiny chunks** | Small-object `LIST`/PUT/GET explosion |
+| **Zarr v3 + Sharding** [@zarr2023sharding] | Cloud-native $N$D arrays (small + large queries) | Outer shard key + binary `(offset, nbytes)` + `CRC32C` index | Empty inner-chunk sentinel (`2^64-1`) | **Optimal** (`8–64 MB` objects + inner byte-range slices) | Extra suffix/prefix GET to fetch shard index |
+| **TileDB** [@tiledb2024repo] | Dense + sparse mutable $N$D arrays | Timestamped fragments + R-tree sparse index | Native sparse + dense | High (consolidated fragment metadata) | Fragment compaction overhead on frequent edits |
+| **WMO GRIB2** [@ncep2024grib2] | Operational 2D meteorology fields | Sequential Sections `0..8` (`GRIB`..`7777`) | Section 6 validity bitmap | Good for 2D horizontal maps with `.idx` sidecar | Poor 1D time-series / vertical column drilling |
+| **OpenVDB / NanoVDB** [@museth2013openvdb] | Sparse 3D volumetric fields | `5-4-3` hierarchical $B^+$ tree (`32³→16³→8³`) | Extreme sparsity ($<1\%$ active voxels) | Specialized (flattened NanoVDB buffer for GPU) | Specialized 3D spatial voxel structure |
+
+---
+
+## Benchmark Spotlight {#sec-ch20-benchmark}
+
+*Phase 3 benchmark runs (`bench/results/random_access.parquet`) will empirically measure read amplification, decode amplification, wall-clock latency, and HTTP `GET` counts across local range-served GeoTIFF strips, OGC COGs, HDF5, Zarr v2, and Zarr v3 sharded arrays (verify).*
+
+To build concrete intuition ahead of full-corpus Phase 3 profiling, @tbl-ch20-amp-demo summarizes the deterministic analytical measurements produced by our `code/ch20/chunk_amplification_demo.py` module on a `512 × 512 × 512` `float32` cube (`512 MiB` raw, `1 MiB` chunks):
+
+| Chunk Geometry | Query Shape | Chunks Touched | Uncompressed Read (`MiB`) | Read Amplification |
+| :--- | :--- | :---: | :---: | :---: |
+| Slab `(1, 512, 512)` | $XY$ Map `(1, 512, 512)` (`1 MiB`) | `1` | `1.0` | `1.0×` |
+| Slab `(1, 512, 512)` | $T$ Drill `(512, 1, 1)` (`2 KiB`) | `512` | `512.0` | `262,144×` |
+| Cubic `(64, 64, 64)` | $XY$ Map `(1, 512, 512)` (`1 MiB`) | `64` | `64.0` | `64.0×` |
+| Cubic `(64, 64, 64)` | $T$ Drill `(512, 1, 1)` (`2 KiB`) | `8` | `8.0` | `4,096×` |
+
+: Exact chunk read amplification from `code/ch20/chunk_amplification_demo.py` on a `512³` `float32` cube. {#tbl-ch20-amp-demo}
+
+Notice how Zarr v3 sharding resolves the trade-off shown in @tbl-ch20-amp-demo: placing `(16, 16, 16)` inner chunks inside `(64, 512, 512)` or `(64, 256, 256)` outer shards keeps object counts small on S3 while cutting $T$-drill decode amplification further to small inner chunks fetched via byte ranges (examined empirically in Chapters 29 and 31).
+
+---
+
+## Media, Hardware & Access {#sec-ch20-media-hardware}
+
+Container metadata directly determines how storage media deliver bytes:
+
+* **Cloud Object Stores (S3, GCS, Azure Blob)**: High TTFB ($20\text{--}100\text{ ms}$) favors large $8\text{--}16\text{ MB}$ parallel byte-range fetches [@aws2024s3perf]. Zarr v3 sharding (`sharding_indexed` with `index_location="start"` or `"end"`) and COG IFD header packing minimize initial round trips [@durbin2020nasa; @ogc2023cog].
+* **NVMe SSDs & DRAM**: Sub-millisecond random reads tolerate smaller $64\text{ KiB}\text{--}1\text{ MiB}$ chunks, where CPU decompression throughput (`LZ4`, `Blosc2`, `ZSTD` level 1–3) becomes the bottleneck rather than disk seek latency (Chapter 30).
+* **Shingled Magnetic Recording (SMR) HDDs & LTO Tape**: Sequential streaming media hate small random overwrites inside mutable containers; immutable append-only formats (`COG`, `Zarr` shards written sequentially, `GRIB2`) align with linear write bands without triggering read-modify-write zone amplification.
+
+---
+
+## Failure, Security & Lineage {#sec-ch20-failure-security}
+
+1. **Corrupted Index Trailers vs. Isolated Chunks**: In Zarr v3 `sharding_indexed`, a corrupted trailing `132`-byte shard index makes every inner chunk in that shard unreachable unless offsets are carved linearly—which is precisely why ZEP0002 places a `crc32c` integrity check on the index table [@zarr2023sharding]. In contrast, Zarr v2 stores every chunk as an independent object, isolating blast radius to a single chunk.
+2. **HDF5 Parser Attack Surface**: Deeply recursive HDF5 group trees, malformed B-tree offsets, and oversized chunk dimension declarations have triggered heap overflows and integer wraparounds in `libhdf5` (Chapter 36, Appendix F). Always validate uncompressed chunk byte counts (`prod(chunk_shape) * itemsize`) before allocating decompression buffers when reading untrusted files.
+3. **Lineage Preservation**: NetCDF-4 / CF conventions maintain explicit `:history` strings, while Zarr v3 stores provenance in `zarr.json` `attributes` and `STAC` zarr extensions. Rewriting or rechunking via Xarray/Dask should always append tool version, timestamp, and rechunk parameters to `:history` rather than silently overwriting metadata.
+
+::: {.callout-important title="Security & Resilience"}
+**HDF5 Single-Writer / Multi-Reader Corruption Hazard.** Standard HDF5 files maintain mutable global B-tree and heap structures. If two processes write concurrently without MPI-IO or SWMR (*Single-Writer / Multiple-Reader*) locking, or if a writer crashes mid-flush before updating the superblock/B-tree, the entire HDF5 file can become unreadable. For parallel distributed writes (Dask, Spark, multi-node HPC), prefer independent-object stores (`Zarr` or `TileDB` immutable fragments) over shared mutable `HDF5` files.
+:::
+
+---
+
+## Try It Yourself {#sec-ch20-try-it}
+
+Run the Chapter 20 companion module (`code/ch20/chunk_amplification_demo.py`) and its pytest suite to compute amplification numbers and inspect an actual Zarr v3 `sharding_indexed` binary shard file:
+
+```bash
+.venv/bin/python code/ch20/chunk_amplification_demo.py
+.venv/bin/pytest -v code/ch20/test_ch20.py
+```
+
+Observed verification output on Python 3.13 / `zarr 3.4.1`:
+* `Slab XY` (`read_amp=1.0`), `Slab T` (`read_amp=262144.0`), `Cubic XY` (`read_amp=64.0`), `Cubic T` (`read_amp=4096.0`).
+* `Zarr v3 shard stats`: `shard_file_bytes=9619`, `inner_chunks_per_shard=8`, `expected_index_bytes=132`, `first_inner_offset=0`, `first_inner_nbytes=1207`.
+
+---
+
+## Key Takeaways {#sec-ch20-takeaways}
+
+1. **Decouple Container from Codec**: Containers (`HDF5`, `Zarr`, `COG`, `GRIB2`, `TileDB`) govern indexing and metadata; codecs (`ZSTD`, `Blosc2`, `Pcodec`, `ZFP`, `SZ3`) compress individual chunks.
+2. **Chunk Geometry Beats Codec Tweaking**: A $262{,}144\times$ amplification mismatch from slab chunking during time-series drills swamps any $2\times$ difference between `zlib` and `Zstd`.
+3. **Choose Chunks for the Dominant Query Mix**: Use isotropic cubic chunks (`64×64×64` or `32×128×128`) for mixed slice/drill workloads, or decouple read granularity from storage object size with **Zarr v3 `sharding_indexed`**.
+4. **Virtualize Before Rewriting**: Use **Kerchunk** or **VirtualiZarr** to expose existing chunked `HDF5`/`NetCDF-4`/`GRIB2` objects on S3/GCS via direct HTTP `Range` fetches before paying to rewrite petabytes.
+5. **Match Container Mutability to Concurrency**: Use `Zarr` or `TileDB` for massively parallel distributed writes; reserve `HDF5` for single-writer or MPI-IO workflows and validate chunk sizes on untrusted inputs.
+
+---
+
+## Exercises {#sec-ch20-exercises}
+
+### Novice (Conceptual)
+1. Explain the difference between a container format (`HDF5`, `Zarr v3`), a chunk shape (`(1, 512, 512)` vs. `(64, 64, 64)`), and an inner codec (`Zstd`, `ZFP`). Why does changing the inner codec from `zlib` to `Zstd` not fix a `262,144×` read-amplification problem?
+2. Why does WMO `GRIB2` perform cleanly for extracting a single global surface temperature map at one timestamp, yet perform poorly for extracting a 10-year hourly time series at a single weather station?
+
+### Intermediate (Coding & Empirical)
+3. Modify `code/ch20/chunk_amplification_demo.py` to test a 4D HYCOM-like array of shape `(32, 40, 512, 512)` (`float32`). Compute exact read amplification for `(1, 1, 512, 512)` map slices, `(32, 40, 1, 1)` water-column time-series drills, and `(1, 40, 512, 1)` meridional cross-sections under three chunk shapes: `(1, 1, 512, 512)`, `(8, 8, 64, 64)`, and `(32, 40, 16, 16)`.
+4. Write a short script using `zarr 3.4.1` that creates an array with `ShardingCodec(chunk_shape=(8, 8, 8), index_location="start")`, writes only 3 of the 8 inner chunks (leaving 5 empty), and parses the leading 132-byte index to verify which slots contain `0xFFFFFFFFFFFFFFFF`.
+
+### Expert (Research & Mathematics)
+5. Derive the closed-form optimal cubic chunk aspect ratio $(c_T, c_Y, c_X)$ minimizing expected bytes read per query when a workload issues fraction $\alpha \in [0, 1]$ of full $XY$ map slices $(1, N_Y, N_X)$ and fraction $1 - \alpha$ of full $T$-axis drills $(N_T, 1, 1)$ under fixed chunk volume $c_T c_Y c_X = V$ on a cube of side $N = N_T = N_Y = N_X$. Evaluate your optimum for $\alpha = 0.5$ and $\alpha = 0.9$.
+6. Compare the S3 cold-open HTTP request count and minimum `Range` bytes fetched for (a) a 3-level HDF5 v1 B-tree file, (b) a Kerchunk JSON virtual store referencing that HDF5 file, and (c) a Zarr v3 sharded store with `index_location="end"` versus `index_location="start"`.
+
+---
+
+## References {#sec-ch20-references}
+
+::: {#refs}
+:::

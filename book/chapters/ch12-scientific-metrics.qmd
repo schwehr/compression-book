@@ -1,0 +1,210 @@
+---
+title: "Chapter 12: Scientific, Engineering, and Downstream-Task Fidelity Metrics"
+subtitle: "Part III — Measuring Distortion: Comparing Original and Lossy Results"
+---
+
+**In this chapter.** Imagine compressing a coastal LiDAR digital elevation model (DEM) with a photographic codec and checking it visually: the hillshade looks crisp, `SSIM` reads `0.996`, and `PSNR` exceeds `48 dB`. Yet when a hydrologist runs a watershed drainage solver over the decompressed elevation grid, every river on the coastal plain breaks into disconnected puddles! Visual resemblance and physical invariance are fundamentally different criteria. This chapter defines the exact mathematical and physical fidelity metrics used across scientific, geospatial, and engineering domains: terrain geomorphometry and D8 hydrology (`Horn` slope/aspect, `O'Callaghan-Mark` flow direction), multispectral and hyperspectral spectroscopy (`SAM`, `SID`, `NDVI` drift), Synthetic Aperture Radar (`ENL`, `RCS`, `InSAR` phase coherence), ocean/atmosphere conservation (`HYCOM` kinetic energy, divergence $\nabla \cdot \mathbf{u}$, vorticity $\zeta$), astronomical photometry (`DAOPHOT`, `Pence-White-Seaman` noise floor), medical Hounsfield Units and segmentation (`Dice`, `ROC AUC`), CAD geometry (`Hausdorff` distance), and machine-learning drift—culminating in a formal **Human vs. Scientific Fidelity Reconciliation Framework**. Relevant to **Track B (Geospatial & Remote Sensing)**, **Track C (Scientific Computing)**, and **Track E (Full Reference)**.
+
+## 12.1 Core Intuition: Why "Visually Identical" Can Mean Scientifically Broken {#sec-ch12-intuition}
+
+When you compress a vacation photograph, the final judge is a human retina looking at reflected light. Everything in the Human Visual System—brightness adaptation, high-frequency roll-off, texture masking, and lower chroma acuity—invites the compressor to throw away subtle differences that eyes cannot resolve.
+
+Scientific and engineering rasters violate *every single premise* of human perception:
+
+* **Non-Linear Derivative Amplifiers:** Terrain hydrologists, oceanographers, and atmospheric physicists rarely consume raw elevation $z$ or velocity $u$ directly. They compute **spatial derivatives** ($\nabla z$, $\nabla \cdot \mathbf{u}$, curvature $\nabla^2 z$, vorticity $\zeta$). Differentiating amplifies high-frequency quantization steps and wavelet ringing by factors proportional to spatial frequency $k$ (or $k^2$ for curvature!).
+* **Invisible Wavelengths & High Dynamic Range:** A 224-band hyperspectral imager records narrow molecular absorption bands in the shortwave infrared ($1.0\text{--}2.5\,\mu\text{m}$) where human cone sensitivities do not even exist. Treating three bands as RGB or quantizing faint bands independently alters inter-band ratios that mineral and vegetation classifiers depend on.
+* **Noise Carrying Physical Signal:** To an HVS metric, Synthetic Aperture Radar (SAR) speckle or Poisson astronomical sky background looks like "ugly static" that should be smoothed away. To a radar scientist or astronomer, that speckle variance encodes the **Equivalent Number of Looks (`ENL`)** and faint sky photons encode the true photometric zero-point!
+* **Discrete Topology & Class Codes:** A single `1`-unit elevation quantization step across a flat floodplain reverses drainage direction; a single `1`-unit interpolation between land-cover codes `41` (deciduous forest) and `43` (mixed forest) invents class `42` where none exists in reality.
+
+::: {.callout-note title="Intuition Check"}
+Never ask *"Does this compressed scientific array look identical?"* Ask instead: **"Does every downstream algorithm—slope, watershed, spectral angle, interferometric phase, mass divergence, star brightness, Hounsfield thresholding, or CAD edge distance—agree with the uncompressed reference within operational tolerance?"** Notice how liberating this rule is once internalized: instead of debating abstract `dB` thresholds, an engineering team can translate physical tolerance directly into codec settings—choosing `LERC` `MAX_Z_ERROR=0.01 m` for `1 m` LiDAR floodplains, `CCSDS 123.0-B-2` relative bounds for shadowed hyperspectral scenes, `FITS q=4` subtractive dithering for `float32` sky exposures, and strictly lossless `DEFLATE`/`ZSTD`/`JXL Modular` for categorical maps and CAD geometry.
+:::
+
+## 12.2 Worked Example: Breaking a D8 Watershed and Corrupting Shadowed `NDVI` {#sec-ch12-worked}
+
+Let us prove with exact arithmetic how tiny, "visually invisible" errors break real scientific workflows.
+
+### Part A: A Gentle Coastal Floodplain Under `1 m` Elevation Quantization
+
+Consider a $16 \times 16$ digital elevation model on a `10 m` grid (`cellsize = 10.0 m`) sloping gently southeast at a $0.5\%$ grade:
+$$z[r, c] = 100.0 - 0.05\,c - 0.05\,r\text{ [m]}.$$
+On the original continuous `float32` DEM:
+* Every interior cell drops smoothly by `0.05 m` eastward, `0.05 m` southward, and `0.10 m` diagonally southeast (`0.10 / (10 * sqrt(2)) = 0.00707` steepest slope).
+* Applying O'Callaghan & Mark's **D8 steepest-descent flow direction** [@ch12_ocallaghan1984], **`100%` (`0.0%` sinks)** of interior cells drain cleanly toward the southeast outlet!
+
+Now quantize this DEM to the nearest integer meter (`z_hat = round(z)`), introducing a modest `RMSE = 0.288 m` (`L_inf <= 0.50 m`)—a tiny fraction of a meter that looks completely smooth on a shaded relief map spanning `98–100 m`. Running [`code/ch12/scientific_metrics_demo.py`](../../code/ch12/scientific_metrics_demo.py) reveals what happens to the hydrology:
+* Because adjacent cells change by only `0.05 m` per pixel, rounding creates wide flat terraces where $z_{\text{hat}}[r, c] = 100$ everywhere for ten pixels in a row!
+* Over **`90.8%` (`178 / 196`)** of interior cells lose all positive downhill drop ($\max_k (\hat{z}[r,c] - \hat{z}_k)/d_k = 0$) and collapse into **flat hydrological sinks**! A river network solver crashes or requires brute-force pit-filling heuristics that invent artificial channels.
+
+### Part B: Sunlit vs. Shadowed Vegetation Under Identical `±2` Count Quantization
+
+Now take a two-band vegetation pixel `(Red, NIR)` with identical true **Normalized Difference Vegetation Index (`NDVI`)** [@ch12_tucker1979]:
+$$\mathrm{NDVI} = \frac{\rho_{\mathrm{NIR}} - \rho_{\mathrm{Red}}}{\rho_{\mathrm{NIR}} + \rho_{\mathrm{Red}}}.$$
+
+Compare a sunlit pixel $\mathbf{s}_{\text{sun}} = (40, 240)$ and a terrain-shadowed pixel $\mathbf{s}_{\text{shad}} = (4, 24)$ (same species, `10×` lower illumination, both $\mathrm{NDVI} = 200/280 = \mathbf{0.7143}$). Suppose a near-lossless codec introduces the exact same tiny quantization perturbation $\Delta \mathbf{s} = (+2, -2)$ (`RMSE = 2.0`, `L_inf = 2.0`):
+
+1. **Sunlit $\hat{\mathbf{s}}_{\text{sun}} = (42, 238)$:**
+   $$\widehat{\mathrm{NDVI}} = \frac{238 - 42}{238 + 42} = \frac{196}{280} = 0.7000 \implies \Delta\mathrm{NDVI} = -0.0143, \qquad \mathrm{SAM} = \mathbf{0.55^\circ}.$$
+2. **Shadowed $\hat{\mathbf{s}}_{\text{shad}} = (6, 22)$:**
+   $$\widehat{\mathrm{NDVI}} = \frac{22 - 6}{22 + 6} = \frac{16}{28} = 0.5714 \implies \Delta\mathrm{NDVI} = \mathbf{-0.1429}, \qquad \mathrm{SAM} = \mathbf{5.79^\circ}.$$
+
+The exact same `2`-count absolute error (`RMSE = 2.0`) caused **10× larger `NDVI` drift** and **10.6× larger Spectral Angle (`SAM`) error** in the shadowed pixel—turning healthy forest into apparent stressed shrubland! This explains why constant-step absolute quantization (`LERC` with fixed `MAX_Z_ERROR`) must be calibrated against the *darkest* scientifically meaningful pixel or paired with relative error bounds (`CCSDS 123.0-B-2` relative mode).
+
+## 12.3 Digital Elevation Models (DEMs) and Hydrology {#sec-ch12-dem}
+
+Digital elevation models and multibeam bathymetry grids are evaluated in [`gdaldem`](https://gdal.org/en/stable/programs/gdaldem.html) [@ch12_gdaldem] using local finite-difference operators on $3 \times 3$ windows:
+$$\begin{pmatrix} a & b & c \\ d & e & f \\ g & h & i \end{pmatrix}.$$
+
+### Horn's Weighted Slope, Aspect, and TPI
+
+Horn (1981) [@ch12_horn1981] weights cardinal neighbors by `2` and diagonal corners by `1` to suppress high-frequency noise in $3 \times 3$ partial derivatives over grid spacing $(\Delta x, \Delta y)$:
+$$\frac{\partial z}{\partial x} = \frac{(c + 2f + i) - (a + 2d + g)}{8\,\Delta x}, \qquad \frac{\partial z}{\partial y} = \frac{(g + 2h + i) - (a + 2b + c)}{8\,\Delta y}.$$ {#eq-ch12-horn}
+From @eq-ch12-horn follow **Slope**, **Aspect**, and **Topographic Position Index (`TPI`)**:
+$$\mathrm{Slope} = \arctan\!\sqrt{\left(\frac{\partial z}{\partial x}\right)^2 + \left(\frac{\partial z}{\partial y}\right)^2}, \quad \mathrm{Aspect} = \mathrm{atan2}\!\left(\frac{\partial z}{\partial y}, -\frac{\partial z}{\partial x}\right), \quad \mathrm{TPI} = e - \frac{a+b+c+d+f+g+h+i}{8}.$$
+Notice the denominator $8\Delta x$: high-frequency wavelet ringing or block boundaries of amplitude $\pm \epsilon$ create slope errors scaling as $\epsilon / \Delta x$—meaning fine `1 m` LiDAR DTMs suffer `10×` worse slope distortion than `10 m` DEMs for the same vertical error $\epsilon$! When evaluating terrain roughness and profile/planform curvature (`Zevenbergen-Thorne` second derivatives $\partial^2 z/\partial x^2$, $\partial^2 z/\partial y^2$, scaling as $\epsilon / \Delta x^2$), block-boundary steps in `JPEG` or `JPEG 2000` produce glaring artificial grid scars across hillslopes and curvature maps even when elevation `RMSE` is tiny. Conversely, Terrain Ruggedness Index (`TRI`, root-mean-square elevation difference from the center cell to its 8 neighbors) drops artificially whenever lossy codecs smooth micro-topography.
+
+### D8 Flow Direction & Stream Connectivity
+
+In O'Callaghan & Mark's **D8** routing algorithm [@ch12_ocallaghan1984], cell $e$ routes water to whichever of its 8 neighbors $k$ maximizes the distance-weighted drop $(e - z_k) / d_k$, where $d_k = 1$ for cardinal neighbors and $d_k = \sqrt{2}$ for diagonals. Once flow direction grids are computed, **flow accumulation** counts upstream contributing area. Small vertical perturbations along flat valley bottoms flip D8 pointers sideways, splitting river channels or creating spurious sinks—making **D8 flow-direction agreement ($\%$ matching cells)**, **watershed boundary IoU**, and **sink count delta** essential downstream validators for DEM compression. Notice why `LERC` with a tight vertical error tolerance (`MAX_Z_ERROR = 0.01 m`, step `0.02 m` below the `0.05 m` hydraulic slope drop per pixel) preserves continuous `0%`-sink drainage on this floodplain, whereas `MAX_Z_ERROR = 0.05 m` (`0.10 m` step, exceeding the `0.05 m` drop) still leaves roughly `~15%` sinks on gentle slopes—and when strictly monotonic floodplains require zero tolerance margin, only lossless (`MAX_Z_ERROR=0` or `ZSTD+PREDICTOR=3`) or sub-millimeter tolerances survive unscathed.
+
+## 12.4 Multispectral, Hyperspectral, and Radar/SAR Metrics {#sec-ch12-spectral-sar}
+
+### Spectral Angle Mapper (`SAM`) and Spectral Information Divergence (`SID`)
+
+Given a $B$-band spectral radiance or reflectance vector $\mathbf{s} \in \mathbb{R}_+^B$ and its reconstruction $\hat{\mathbf{s}}$, two scale-invariant spectral shape metrics dominate remote sensing:
+
+1. **Spectral Angle Mapper (`SAM`, Kruse et al. 1993 [@ch12_kruse1993]):** Measures the high-dimensional angle between $\mathbf{s}$ and $\hat{\mathbf{s}}$, invariant to uniform solar illumination scaling $\alpha \mathbf{s}$:
+   $$\mathrm{SAM}(\mathbf{s}, \hat{\mathbf{s}}) = \arccos\!\left(\frac{\mathbf{s} \cdot \hat{\mathbf{s}}}{\|\mathbf{s}\|_2 \,\|\hat{\mathbf{s}}\|_2}\right) \in [0, \pi/2]\text{ rad}.$$ {#eq-ch12-sam}
+   Operational hyperspectral mineral mapping typically requires tight sub-degree spectral fidelity (on the order of `0.01`–`0.02 rad`, or $\approx 0.6^\circ\text{--}1.15^\circ$ mean `SAM`) and bounded 99th-percentile angle.
+2. **Spectral Information Divergence (`SID`, Chang 2000 [@ch12_chang2000]):** Normalizing each spectrum into a discrete probability mass function $p_b = s_b / \sum_{j=1}^B s_j$ and $q_b = \hat{s}_b / \sum_{j=1}^B \hat{s}_j$, `SID` computes the **symmetric Kullback-Leibler divergence**:
+   $$\mathrm{SID}(\mathbf{s}, \hat{\mathbf{s}}) = D_{\mathrm{KL}}(p \| q) + D_{\mathrm{KL}}(q \| p) = \sum_{b=1}^{B} (p_b - q_b)\ln\!\left(\frac{p_b}{q_b}\right).$$
+   Unlike `SAM`, `SID` penalizes small fractional errors in weak absorption bands heavily—precisely where narrow mineral and gas absorption features sit.
+
+::: {.callout-warning title="Trap Alert"}
+**Why Band-Independent Lossy Codecs Corrupt `SAM` and `NDVI`:** Compressing a 13-band Sentinel-2 or 224-band AVIRIS cube band-by-band with `JPEG` or `JPEG 2000` (without spectral decorrelation `KLT`/`POT`/`CCSDS 123.0`) quantizes high-variance NIR bands and low-variance Red/SWIR bands inconsistently, tilting the vector $\hat{\mathbf{s}}$ away from $\mathbf{s}$ and inflating `SAM` even when per-band `RMSE` looks small.
+:::
+
+### SAR Radiometry (`ENL`, `RCS`) and `InSAR` Phase Coherence
+
+Synthetic Aperture Radar (`SAR`) datasets span raw complex $I/Q$ echoes, focused **Single Look Complex (`SLC`, `complex64`)** arrays, and detected intensity **Ground Range Detected (`GRD`)** images:
+
+* **Equivalent Number of Looks (`ENL`, Anfinsen et al. 2009 [@ch12_anfinsen2009]):** Over a statistically homogeneous distributed target (calm water, uniform bare soil) of intensity $I = |z|^2$:
+  $$\mathrm{ENL} = \frac{\mu_I^2}{\sigma_I^2}.$$
+  For ideal single-look complex circular Gaussian speckle, intensity follows an exponential distribution with $\sigma_I = \mu_I \implies \mathrm{ENL} = 1$. Any lossy wavelet or transform compressor that smooths speckle suppresses $\sigma_I^2$, artificially inflating $\widehat{\mathrm{ENL}} > \mathrm{ENL}_{\text{true}}$ and fooling sea-ice or crop backscatter classifiers.
+* **Complex Interferometric Coherence ($\gamma$) and Phase Error (Bamler & Hartl 1998 [@ch12_bamler1998]):** Given a co-registered interferometric `SLC` pair $(s_1, s_2) \in \mathbb{C}^2$ over an estimation window:
+  $$\gamma = \frac{\mathbb{E}[s_1 s_2^*]}{\sqrt{\mathbb{E}[|s_1|^2]\,\mathbb{E}[|s_2|^2]}}, \qquad \Delta\phi = \arg(\hat{s}_1 \hat{s}_2^*) - \arg(s_1 s_2^*).$$ {#eq-ch12-insar}
+  Because wrapped interferometric phase $\phi \in [-\pi, \pi)$ jumps discontinuously by $2\pi$ across every topographic fringe, compressing wrapped phase directly with smooth wavelets or linear predictors smears the $2\pi$ branch cuts into spurious intermediate values around `0`, destroying phase unwrapping! Complex `SLC` compression must preserve $(I, Q)$ jointly (`BAQ`/`FDBAQ`, or high-precision `LERC`/`ZFP` on `I` and `Q` separately with tight error bounds) and be validated via $|\hat{\gamma}| - |\gamma|$ and phase RMSE ($\Delta \phi$). Similarly, compressing `SLC` imagery in polar `(amplitude, phase)` coordinates rather than Cartesian `(I, Q)` introduces severe nonlinearity around low-amplitude pixels where phase spins rapidly; Cartesian `(I, Q)` compression followed by phase coherence evaluation avoids branch-cut artifacts entirely. Point-target **Radar Cross Section (`RCS`)** impulse-response checks (peak sidelobe ratio `PSLR` and integrated sidelobe ratio `ISLR` on corner reflectors) further verify that high-dynamic-range scatterers (`+40 dB` above clutter) do not saturate or ring into adjacent ocean/land pixels.
+
+### Spectral Unmixing and Band-Ratio Stability
+
+Beyond `SAM` and `SID`, operational multispectral workflows compute nonlinear normalized indices (`NDVI`, `NDWI`, `NBR`) and linear spectral unmixing ($\mathbf{s} = M \mathbf{f} + \boldsymbol{\eta}$ solving for sub-pixel mineral or vegetation abundances $\mathbf{f} \ge 0$, $\sum f_k = 1$). Notice that unmixing solves an ill-conditioned matrix inversion $M^+ \mathbf{s}$: small uncorrelated compression errors along bands where endmember spectra overlap get amplified by the condition number $\kappa(M)$ into large abundance fraction errors! Evaluating abundance RMSE $\|\hat{\mathbf{f}} - \mathbf{f}\|_2$ and verifying $\Delta\mathrm{NDVI}$ across both bright sunlit canopies and dark topographic shadows guarantees that subtle ecological trends (e.g., `0.02` NDVI drought signals) are not drowned in lossy compression noise.
+
+## 12.5 Ocean Physics, Astronomy, Medical, Geometry, and ML Drift [*] {#sec-ch12-physics-astro-med-ml}
+
+### Ocean & Climate Conservation (`HYCOM` & Fluid Dynamics)
+
+For 2D/3D fluid velocity $\mathbf{u} = (u, v)$ on valid ocean domain $\Omega$ (excluding land `NaN` masks, as in `HYCOM` [@ch12_bleck2002], evaluated using ensemble climate compression methodology [@ch12_baker2014]):
+
+* **Kinetic Energy Spectrum & Error:** $\mathrm{KE} = \frac{1}{2}(u^2 + v^2)$, checked both pointwise and across spatial wavenumber spectra to ensure turbulent eddies are not artificially damped.
+* **Horizontal Divergence and Relative Vorticity:**
+  $$\nabla \cdot \mathbf{u} = \frac{\partial u}{\partial x} + \frac{\partial v}{\partial y}, \qquad \zeta = \frac{\partial v}{\partial x} - \frac{\partial u}{\partial y}.$$
+  If $u$ and $v$ are compressed independently with coarse error bounds—or if land-mask `NaN`s bleed across coastlines into coastal ocean cells—spurious horizontal divergence $\nabla_h \cdot \mathbf{u}$ spikes violently near continental shelves, distorting mass and tracer vertical-velocity budgets ($\nabla_h \cdot \mathbf{u} = -\partial w/\partial z$). In hybrid isopycnic-Cartesian ocean models like `HYCOM` [@ch12_bleck2002], vertical layer thicknesses and temperature/salinity profiles also couple tightly to seawater density via the nonlinear equation of state; small independent errors in temperature $T$ and salinity $S$ can invert vertical density stratification ($\partial \rho / \partial z < 0$), triggering spurious convective overturning if a downstream ocean forecast restarts from lossy compressed restart dumps! Consequently, Baker et al. [@ch12_baker2014] recommend validating ocean and climate compression across both pointwise bounds and ensemble-spread statistical equivalence tests rather than single-snapshot `RMSE`.
+
+### Astronomical Noise-Preserving Quantization (`FITS` & `DAOPHOT`)
+
+Astronomical CCD/IR exposures contain faint extended galaxies ($1\sigma$ above sky background) next to bright stars $10^5\times$ brighter, stored in `float32` whose random sky-noise mantissa bits defeat lossless compression [@ch12_pence2009]. Pence, White, and Seaman [@ch12_pence2010] proved a clean statistical law for uniform quantization step $\Delta = \sigma_{\text{sky}} / q$ (used in `FITS` `RICE_1` tiled compression): quantization adds uniform variance $\Delta^2 / 12$, yielding total background noise variance:
+$$\sigma_{\text{tot}}^2 = \sigma_{\text{sky}}^2 + \frac{\Delta^2}{12} = \sigma_{\text{sky}}^2\!\left(1 + \frac{1}{12 q^2}\right).$$ {#eq-ch12-fits-noise}
+
+At the canonical `FITS` `fpack` setting `q = 4` ($\Delta = \sigma_{\text{sky}} / 4$), total variance grows by only $\frac{1}{12 \times 16} = \frac{1}{192} \approx \mathbf{0.52\%}$ (noise standard deviation increases by `0.26%`), yet `RICE_1` compression ratio on the quantized integer tiles improves dramatically compared with coding raw random-mantissa `float32` exposures [@ch12_pence2009; @ch12_pence2010]! Using subtractive dithering (`SUBTRACTIVE_DITHER_1`/`2`) eliminates quantization bias in stacked **aperture photometry (`DAOPHOT` [@ch12_stetson1987])**, star centroids, and Point Spread Function (`PSF`) Full-Width Half-Maximum (`FWHM`) fits. Crucially, notice *why* `FITS` noise quantization succeeds where `JPEG` fails on astronomy: `ZQUANTIZ` acts locally in pixel space with exact, spatially uncorrelated dithered rounding rather than smoothing faint $1\sigma$ sources across $8\times 8$ frequency blocks or introducing Gibbs ringing rings around saturated bright stars! Checking aperture photometry flux error ($\Delta m$ magnitudes), astrometric centroid shift ($\Delta x, \Delta y$ in milli-pixels), and radial PSF FWHM error guarantees that faint galaxy surveys remain scientifically unbiased.
+
+### Medical (`HU`, `Dice`, `ROC`), Geometry (`Hausdorff`), and ML Inference Drift
+
+* **Medical CT/MRI (`DICOM`):** CT pixel values are calibrated physical **Hounsfield Units (`HU`)** (air `-1000`, water `0`, bone `+1000+`). Because radiologists view CT scans through narrow diagnostic contrast windows (e.g., brain stroke window `Level = 40 HU`, `Width = 80 HU`, mapping only `[0, 80] HU` across full white-to-black display contrast!), an innocuous-looking `8 HU` compression error consumes `10%` of the entire diagnostic gray scale! Evaluation tracks `HU` `MAE`/`L_inf`, **Dice similarity coefficient** $\mathrm{DSC} = \frac{2|A \cap B|}{|A| + |B|}$ [@ch12_dice1945] for tumor/organ segmentation, and radiologist **ROC Area Under the Curve (`AUC`)** [@ch12_hanley1982; @ch12_erickson2002].
+* **CAD / Blueprints & Vector Networks:** For binary edge point sets $E$ and $\hat{E}$, small shifts in thin lines do not show up in `RMSE`, yet **bidirectional Hausdorff distance** [@ch12_huttenlocher1993]:
+  $$H(E, \hat{E}) = \max\!\left(\sup_{a \in E} \inf_{b \in \hat{E}} \|a - b\|_2,\; \sup_{b \in \hat{E}} \inf_{a \in E} \|a - b\|_2\right)$$
+  measures the exact worst-case geometric displacement (or broken line topology) in pixels. Combined with connected-component count and Optical Character Recognition (`OCR`) character-error rate on dimension callouts, Hausdorff distance immediately flags symbol-substitution bugs (`JBIG2`) or erased 1-px leader lines.
+* **Categorical Maps (`NLCD`) & ML Inference Drift:** Categorical land-cover maps forbid intermediate invented class integers (`0` non-exact pixels permitted; any lossy or interpolating codec must be strictly rejected in favor of lossless `DEFLATE`, `ZSTD`, `PNG`, or `JXL Modular` lossless), while deep neural networks (CNNs, ViTs) degrade asymmetrically under blur vs. blocking/noise [@ch12_dodge2016], requiring top-1/mIoU drift measurement before deploying lossy training or inference pipelines.
+
+## 12.6 Human vs. Scientific Fidelity Reconciliation Framework {#sec-ch12-reconciliation}
+
+To quantify systematically where visual perception and scientific utility agree or collide (analyzed empirically across the full corpus in Chapter 26), our benchmark pipeline (`bench/metrics/domain_metrics.py`) pairs every HVS metric with a domain task evaluator and computes **Spearman rank correlation ($\rho_s$)** and **Kendall's $\tau$** across codecs $\{c_1, \dots, c_M\}$ at matched bitrates:
+$$\rho_s = 1 - \frac{6 \sum_{m=1}^{M} d_m^2}{M(M^2 - 1)},$$
+where $d_m$ is the difference between codec $m$'s rank under the HVS metric (e.g., `SSIMULACRA2`) and its rank under the downstream scientific metric (e.g., D8 flow-direction agreement or `SAM` spectral angle). This diagnostic cleanly separates every dataset into three operational regimes:
+
+* **Concordant Regime ($\rho_s \gg 0$):** Natural aerial orthophotos, oblique UAV frames, and RGB photography, where `SSIMULACRA2`/`Butteraugli` track human photo-interpretation and object recognition cleanly. Here, modern perceptual codecs (`JPEG XL`, `AVIF`, `HTJ2K`) genuinely deliver higher task utility per bit than legacy `JPEG`.
+* **Weakly Coupled / Orthogonal Regime ($\rho_s \approx 0$):** Multispectral radiance cubes and medical `HU` slices, where visually invisible changes in narrow absorption bands or faint `5–10 HU` soft-tissue windows control scientific outcomes. Perceptual scores provide false reassurance unless paired with strict channel-wise error bounds.
+* **Antagonistic / Divergent Regime ($\rho_s < 0$):** DEM watersheds, wrapped `InSAR` phase, `SAR` speckle `ENL`, `HYCOM` coastal divergence, and categorical land-cover maps—where perceptual smoothing *raises* `SSIM`/`PSNR` (by removing speckle or smoothing terraces) while *destroying* physical invariants and topology.
+
+A rigorous production pipeline enforces a **two-gate contract**: first, verify lossless or bounded mathematical error ($L_\infty \le \epsilon$ and exact mask/class integrity); second, execute the domain-specific physics or geometry validator (`D8`, `SAM`, `InSAR` coherence, `HU`, `Hausdorff`) on representative worst-case tiles before approving any lossy codec configuration. Notice how this two-gate check also resolves disagreements between data engineers and domain scientists: when a data architect proposes switching from lossless `ZSTD` to `LERC_ZSTD` or `JPEG XL`, both teams test candidate parameters directly on the downstream scientific workflow rather than arguing over subjective screenshots or abstract `PSNR` tables.
+
+::: {.callout-tip title="Bits on the Wire"}
+When writing a domain quality gate in CI, **never configure an HVS threshold alone** (`SSIM >= 0.99`) on non-RGB scientific data. Always gate directly on the physical contract: e.g., `|slope_err|_99 <= 0.5°`, `SAM_99 <= 0.02 rad`, `InSAR_phase_rmse <= 0.05 rad`, `HU_Linf <= 5 HU`, or `zero invented class codes`.
+:::
+
+## Benchmark Spotlight {#sec-ch12-benchmark}
+
+Phase 3 runs (`bench/results/distortion_results.parquet`) compute mathematical, HVS, and scientific downstream metrics side by side across all 15 corpus domains.
+
+| Domain Category | Primary Scientific Metric (`domain_metric_name`) | HVS vs. Science Expectation (Phase 3 `(verify)`) |
+| :--- | :--- | :--- |
+| **Elevation DEMs** | Horn slope RMSE, D8 flow-direction agreement, sink count | `SSIM > 0.99` lossy wavelets/JPEG fail D8 on floodplains; `LERC`/`SZ3` preserve slopes `(verify)` |
+| **Hyperspectral** | Mean & 99th-pct `SAM` (rad), `SID`, `NDVI` drift | Band-independent `JP2K` raises `SAM`; `CCSDS 123.0` / 3D `SPERR` preserves spectral angles `(verify)` |
+| **Radar / SAR** | `ENL` bias, target `RCS`, `InSAR` $|\gamma|$ & phase RMSE | Smoothing inflates `ENL` and blurs $2\pi$ fringes; `BAQ`/`FDBAQ`/`LERC` on `(I,Q)` win `(verify)` |
+| **HYCOM Ocean** | $\mathrm{KE}$ rel. error, $\nabla \cdot \mathbf{u}$ RMSE, land `NaN` integrity | Land `NaN` bleed breaks coastal divergence unless masked (`LERC`) or inpainted `(verify)` |
+| **Astronomy (`FITS`)** | Aperture flux bias, centroid shift, noise $\sigma_{\text{tot}}/\sigma_{\text{sky}}$ | `RICE_1` with `q=4` dithering keeps flux unbiased (`~0.52%` var gain) `(verify)` |
+
+: Downstream scientific task evaluators and expected HVS divergence regimes (`(verify)` pending Phase 3 runs). {#tbl-ch12-benchmark-spotlight}
+
+## Media, Hardware & Access {#sec-ch12-media-hardware}
+
+* **Scientific Validation Bandwidth vs. Downlink Savings:** Onboard spacecraft (`CCSDS 123.0`, `FDBAQ`, `BFPQ`) cannot run heavy ground task validators (`DAOPHOT`, D8 watersheds, `InSAR` unwrapping) in real time on radiation-hardened FPGAs. Instead, mission science teams calibrate deterministic **proxy guarantees**—such as `CCSDS 123.0-B-2` absolute/relative error bounds or `FITS` `q=4` noise scaling—in pre-launch ground campaigns so simple integer hardware predictors automatically satisfy downstream science tolerances.
+* **Cloud Subset Consistency (`1`-Pixel Halo Overlaps):** Computing `Horn` $3 \times 3$ slope, `Zevenbergen-Thorne` curvature, or ocean $\nabla \cdot \mathbf{u}$ over tiled cloud datasets (`COG`, `Zarr`) requires fetching at least a `1`-pixel halo overlap across tile boundaries; otherwise tile-edge boundary conditions masquerade as compression artifacts! Similarly, when building cloud overview pyramids (`gdaladdo` / `COG`), choosing `RESAMPLING=AVERAGE` vs. `NEAREST` matters as much as the compression codec itself: bilinear or cubic resampling on categorical NLCD land cover invents illegal intermediate class codes on every overview zoom level even when the compression codec is lossless `DEFLATE` or `ZSTD`.
+* **Regulatory & Clinical Review Thresholds (`DICOM`):** In radiology PACS deployments, clinical acceptability of lossy `JPEG 2000` or `HTJ2K` (historically bounded by guidance from radiological societies such as `8:1`–`15:1` for CT/radiography depending on modality, reviewed via `ROC`/`AUC` reader studies [@ch12_erickson2002; @ch12_hanley1982]) requires strict preservation of original `PixelRepresentation`, `BitsStored`, `RescaleSlope`/`RescaleIntercept`, and explicit `LossyImageCompression` (`0028,2110`) metadata provenance.
+
+## Failure, Security & Lineage {#sec-ch12-failure-security}
+
+* **Historical Scientific Lossy Misuse:** Compressing wrapped `InSAR` phase or categorical maps with `JPEG` or lossy `ECW`/`JP2K` without recording lossy provenance in metadata (`GDAL` history / `CF-NetCDF` `history` / `DICOM` lossy flag `0028,2110`) leads downstream researchers to interpret compression ringing, false contour sinks, or class-code interpolation as real physical phenomena (Chapter 39).
+* **Subtle ML Training Poisoning and Shortcut Learning:** Training geospatial, agricultural, or medical classifiers on mixed lossless/lossy shards without tracking compression lineage biases learned features: neural networks easily latch onto `JPEG` `8×8` blocking grids or codec-specific spectral roll-off rather than true pathology or terrain texture [@ch12_dodge2016]. Worse, when lossy compression varies by geography or hospital scanner (e.g., rural clinics archiving `JPEG` while urban centers archive lossless `DICOM`), a diagnostic classifier can learn to predict the *compression codec* as a spurious proxy for disease prevalence!
+* **Astronomical Astrometry & Photometry Bias:** If floating-point `FITS` frames are compressed without subtractive dithering (`NO_DITHER`) at coarse quantization (`q <= 1`), faint background pixels lock onto discrete plateaus, shifting faint-star centroid estimates and biasing stacked sky-subtraction medians by up to $\Delta / 2$. Always inspect residual histograms and radial PSF profiles whenever switching `ZQUANTIZ` parameters. Furthermore, beware of compressing raw astronomical mosaics with photographic `JPEG` or `WebP`: even at high quality settings, `8×8` DCT blocking introduces faint radial ringing rings around saturated bright stars ($\mathrm{SNR} > 10^4$) that automated source-extraction pipelines (`SExtractor`, `DAOPHOT`) falsely detect as companion stars or gravitationally lensed arcs! Setting strict error bounds or noise-preserving `RICE_1` quantization prevents false astrophysical detections.
+
+## Try It Yourself {#sec-ch12-try-it}
+
+The companion script [`code/ch12/scientific_metrics_demo.py`](../../code/ch12/scientific_metrics_demo.py) runs the `1 m` floodplain DEM quantization experiment (`90.8%` D8 sink collapse at `RMSE = 0.288 m`) and compares sunlit vs. shadowed `SAM` and `NDVI` drift under identical `±2`-count error:
+
+```bash
+.venv/bin/python code/ch12/scientific_metrics_demo.py
+.venv/bin/pytest -v code/ch12/test_ch12.py
+```
+
+Experiment by changing the floodplain quantization step from `1.0 m` down to `0.1 m` and `0.02 m` (`LERC` `MAX_Z_ERROR=0.01`) to locate the exact error-bound threshold where D8 drainage sinks return to `0.0%`.
+
+## Key Takeaways {#sec-ch12-takeaways}
+
+* **Visual similarity does not imply scientific validity:** High `SSIM` or `PSNR` routinely coexists with broken D8 watersheds, corrupted `SAM` spectral angles, biased `SAR` `ENL`, and broken `HYCOM` divergence.
+* **Derivatives amplify high-frequency artifacts:** Slope, curvature, $\nabla \cdot \mathbf{u}$, and vorticity punish wavelet ringing and quantization staircasing far harder than raw pixel `RMSE` predicts.
+* **Relative and shadow regimes dominate spectroscopy:** Identical absolute errors produce `10×` larger `SAM` and `NDVI` errors in shadowed low-radiance pixels than in bright sunlit vegetation.
+* **Preserve statistical noise when noise carries science:** `FITS` `q=4` subtractive dithering keeps background noise inflation to `0.52%` in variance, whereas smoothing `SAR` speckle destroys `ENL`.
+* **Gate production pipelines on domain contracts:** Validate compressed archives with domain-specific invariants (`D8`, `SAM`, `InSAR` phase, `HU`, `Hausdorff`, zero invented classes) alongside mathematical bounds.
+
+## Exercises {#sec-ch12-exercises}
+
+### Novice (Conceptual)
+
+1. **D8 Sink Intuition:** Explain why quantizing a gentle `0.5%` floodplain to `1 m` steps breaks D8 flow routing even though `RMSE` is less than `0.3 m`. What happens if the terrain is instead a steep `45°` canyon?
+2. **Wrapped Phase Hazard:** Why can a standard image compressor (`JPEG`, `JPEG 2000`) never be applied directly to wrapped InSAR phase values in $[-\pi, \pi)$? How should complex `SLC` data be compressed instead?
+3. **Categorical Class Invention:** Suppose a land-cover raster uses `1 = water`, `2 = urban`, `3 = forest`. What happens if you compress it with bilinear overview resampling or lossy `JPEG` and see pixels equal to `2` along a coastline separating `water (1)` and `forest (3)`?
+
+### Intermediate (Coding & Empirical)
+
+4. **LERC Tolerance Sweep on Floodplain Hydrology:** Modify `code/ch12/scientific_metrics_demo.py` to test uniform quantization with `MAX_Z_ERROR` $\in \{0.5, 0.25, 0.1, 0.05, 0.01\}\text{ m}$ on the `0.5%` floodplain DEM and plot D8 sink fraction and Horn slope RMSE vs. `MAX_Z_ERROR`.
+5. **FITS Subtractive Dithering Verification:** Simulate a `256×256` `float32` astronomical sky background ($\mu = 100.0$, $\sigma_{\text{sky}} = 5.0$) plus a faint Gaussian star of total flux `500.0`. Quantize at `q = 4` ($\Delta = 1.25$) without dithering vs. with uniform subtractive dithering $u \sim U(-0.5, 0.5)$, and verify @eq-ch12-fits-noise empirically over 100 trials.
+
+### Expert (Research & Mathematics)
+
+6. **Derivation of Noise-Preserving Quantization Variance:** Derive @eq-ch12-fits-noise ($\sigma_{\text{tot}}^2 = \sigma_{\text{sky}}^2 (1 + \frac{1}{12 q^2})$) from the variance $\Delta^2 / 12$ of an independent uniform rounding error on $[-\Delta/2, \Delta/2]$, and compute the minimum step factor $q$ required to keep standard-deviation inflation below `0.1%`.
+7. **InSAR Phase Variance vs. SNR / Coherence:** Using the Cramér-Rao high-SNR approximation for multi-looked interferometric phase variance $\sigma_\phi^2 \approx \frac{1 - |\gamma|^2}{2 L_{\text{looks}} |\gamma|^2}$ [@ch12_bamler1998], analyze how adding independent `BAQ` quantization noise (lowering effective $|\gamma|$) degrades topographic height precision in an $L$-band repeat-pass `InSAR` mission.
+
+## References {#sec-ch12-references}
+
+::: {#refs}
+:::

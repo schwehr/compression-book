@@ -34,7 +34,7 @@ flowchart TD
 | **Phase 1** | Primary-source research dossiers (`23` dossiers, 100% linked), link check & multi-model review | P0 | `REQ-CONT-02`..`21`, `REQ-PED-04`, `REQ-PED-09` | ✅ Done |
 | **Phase 2** | Benchmark corpus (`example_grid` + 15 domains), adapters, `lang_compare`, metrics & probes | P0 | `REQ-BENCH-01`..`11`, `REQ-BENCH-11`, `REQ-BENCH-13` | ✅ Done |
 | **Phase 3** | Empirical `--full` benchmark runs, cross-language runs, complexity census, figures & multi-model review | P0 | `REQ-BENCH-04`..`11`, `REQ-BENCH-11`, `REQ-BENCH-13`, `REQ-PED-03`, `REQ-PED-09` | ⬜ Not Started |
-| **Phase 4** | Book drafting: Parts I–V (Ch 1–23 `.qmd`) + tested companion code + multi-model review | P0 | `REQ-CONT-01`..`09`, `REQ-PED-01`, `REQ-PED-02`, `REQ-PED-09` | ⬜ Not Started |
+| **Phase 4** | Book drafting: Parts I–V (Ch 1–23 `.qmd`) + tested companion code + multi-model review | P0 | `REQ-CONT-01`..`09`, `REQ-PED-01`, `REQ-PED-02`, `REQ-PED-09` | ✅ Done |
 | **Phase 5** | Book drafting: Parts VI–IX (Ch 24–39 `.qmd`, incl. Ch 28 Languages) + empirical spotlights + multi-model review | P0 | `REQ-CONT-10`..`17`, `REQ-CONT-21`, `REQ-BENCH-12`, `REQ-BENCH-13`, `REQ-PED-01`, `REQ-PED-02`, `REQ-PED-09` | ⬜ Not Started |
 | **Phase 6** | Book drafting: Parts X–XI (Ch 40–44 `.qmd`), Front Matter (`FM-1`–`FM-3`) & Appendices `A`–`J` + multi-model review | P0/P1 | `REQ-CONT-18`..`20`, `REQ-PED-01`, `REQ-PED-08`, `REQ-PED-09` | ⬜ Not Started |
 | **Phase 7** | End-to-end verification, zero-`(verify)` & primary-link audit, final multi-model sign-off, `quarto render` HTML/PDF & git tag | P0 | `REQ-BENCH-12`, `REQ-PED-04`, `REQ-PED-05`, `REQ-PED-06`, `REQ-PED-07`, `REQ-PED-08`, `REQ-PED-09`, M3 Gate | ⬜ Not Started |
@@ -144,38 +144,38 @@ Each dossier logs verified primary citations (specs, papers, source code, patent
 Each task drafts `book/chapters/chNN-slug.qmd` + `chNN-slug.bibtex` (with 100% linked primary references) following `STYLE_GUIDE.md`, adds tested snippets to `code/chNN/`, and is committed atomically to git.
 
 #### Part I: Foundations (`Ch 1`–`Ch 5`)
-- [ ] **4.1** `[D]` `[C]` Draft **Ch 1**: *Why Compression Works — From Everyday Intuition to Redundancy* (`ch01-why-compression-works.qmd`).
-- [ ] **4.2** `[D]` `[C]` Draft **Ch 2**: *Information Theory from the Ground Up* (`ch02-information-theory.qmd`).
-- [ ] **4.3** `[D]` `[C]` Draft **Ch 3**: *Analog Compression and Pre-Digital Bandwidth Reduction* (`ch03-analog-compression.qmd`).
-- [ ] **4.4** `[D]` `[C]` Draft **Ch 4**: *Digital Representation of Rasters and Multidimensional Matrices* (`ch04-digital-representation.qmd`).
-- [ ] **4.5** `[D]` `[C]` Draft **Ch 5**: *The Unified Four-Stage Compression Pipeline and Tradeoff Space* (`ch05-unified-pipeline.qmd`).
+- [x] **4.1** `[D]` `[C]` Draft **Ch 1**: *Why Compression Works — From Everyday Intuition to Redundancy* (`ch01-why-compression-works.qmd`).
+- [x] **4.2** `[D]` `[C]` Draft **Ch 2**: *Information Theory from the Ground Up* (`ch02-information-theory.qmd`).
+- [x] **4.3** `[D]` `[C]` Draft **Ch 3**: *Analog Compression and Pre-Digital Bandwidth Reduction* (`ch03-analog-compression.qmd`).
+- [x] **4.4** `[D]` `[C]` Draft **Ch 4**: *Digital Representation of Rasters and Multidimensional Matrices* (`ch04-digital-representation.qmd`).
+- [x] **4.5** `[D]` `[C]` Draft **Ch 5**: *The Unified Four-Stage Compression Pipeline and Tradeoff Space* (`ch05-unified-pipeline.qmd`).
 
 #### Part II: Core Building Blocks (`Ch 6`–`Ch 9`)
-- [ ] **4.6** `[D]` `[C]` Draft **Ch 6**: *Entropy Coding — Huffman, Golomb-Rice, Arithmetic, and ANS* (`ch06-entropy-coding.qmd`).
-- [ ] **4.7** `[D]` `[C]` Draft **Ch 7**: *Run-Length, Dictionary, and Context-Modeling Compressors* (`ch07-dictionary-context.qmd`).
-- [ ] **4.8** `[D]` `[C]` Draft **Ch 8**: *Decorrelating Predictors and Bit-Level Preconditioners* (`ch08-predictors-preconditioners.qmd`).
-- [ ] **4.9** `[D]` `[C]` Draft **Ch 9**: *Spatial, Spectral, and Multidimensional Transforms* (`ch09-transforms.qmd`).
+- [x] **4.6** `[D]` `[C]` Draft **Ch 6**: *Entropy Coding — Huffman, Golomb-Rice, Arithmetic, and ANS* (`ch06-entropy-coding.qmd`).
+- [x] **4.7** `[D]` `[C]` Draft **Ch 7**: *Run-Length, Dictionary, and Context-Modeling Compressors* (`ch07-dictionary-context.qmd`).
+- [x] **4.8** `[D]` `[C]` Draft **Ch 8**: *Decorrelating Predictors and Bit-Level Preconditioners* (`ch08-predictors-preconditioners.qmd`).
+- [x] **4.9** `[D]` `[C]` Draft **Ch 9**: *Spatial, Spectral, and Multidimensional Transforms* (`ch09-transforms.qmd`).
 
 #### Part III: Measuring Distortion (`Ch 10`–`Ch 12`)
-- [ ] **4.10** `[D]` `[C]` Draft **Ch 10**: *Mathematical, Statistical, and Numerical Error Metrics* (`ch10-math-error-metrics.qmd`).
-- [ ] **4.11** `[D]` `[C]` Draft **Ch 11**: *Perceptual Quality and the Human Visual System* (`ch11-perceptual-metrics.qmd`).
-- [ ] **4.12** `[D]` `[C]` Draft **Ch 12**: *Scientific, Engineering, and Downstream-Task Fidelity Metrics* (`ch12-scientific-metrics.qmd`).
+- [x] **4.10** `[D]` `[C]` Draft **Ch 10**: *Mathematical, Statistical, and Numerical Error Metrics* (`ch10-math-error-metrics.qmd`).
+- [x] **4.11** `[D]` `[C]` Draft **Ch 11**: *Perceptual Quality and the Human Visual System* (`ch11-perceptual-metrics.qmd`).
+- [x] **4.12** `[D]` `[C]` Draft **Ch 12**: *Scientific, Engineering, and Downstream-Task Fidelity Metrics* (`ch12-scientific-metrics.qmd`).
 
 #### Part IV: Major Raster Image Compression Algorithms in Use (`Ch 13`–`Ch 19`)
-- [ ] **4.13** `[D]` `[C]` Draft **Ch 13**: *Bi-Level, Document, Line-Art, and Palette Codecs* (`ch13-bilevel-palette-codecs.qmd`).
-- [ ] **4.14** `[D]` `[C]` Draft **Ch 14**: *The LibTIFF and GDAL Ecosystem — Lossless & General-Purpose Codecs* (`ch14-libtiff-gdal-codecs.qmd`).
-- [ ] **4.15** `[D]` `[C]` Draft **Ch 15**: *Block-Transform Classic and Modern Image Codecs* (`ch15-block-transform-codecs.qmd`).
-- [ ] **4.16** `[D]` `[C]` Draft **Ch 16**: *Wavelet Image Codecs — JPEG 2000, HTJ2K, ECW, and MrSID* (`ch16-wavelet-codecs.qmd`).
-- [ ] **4.17** `[D]` `[C]` Draft **Ch 17**: *Error-Bounded Raster Compression — LERC and Near-Lossless Schemes* (`ch17-lerc-near-lossless.qmd`).
-- [ ] **4.18** `[D]` `[C]` Draft **Ch 18**: *Remote Sensing, Spaceborne, and Planetary Compression Platforms* (`ch18-remote-sensing-spaceborne.qmd`).
-- [ ] **4.19** `[D]` `[C]` Draft **Ch 19**: *Specialized Raster Domains — Medical, Astronomy, CGI/GPU Textures, and Sequences* (`ch19-specialized-domains.qmd`).
+- [x] **4.13** `[D]` `[C]` Draft **Ch 13**: *Bi-Level, Document, Line-Art, and Palette Codecs* (`ch13-bilevel-palette-codecs.qmd`).
+- [x] **4.14** `[D]` `[C]` Draft **Ch 14**: *The LibTIFF and GDAL Ecosystem — Lossless & General-Purpose Codecs* (`ch14-libtiff-gdal-codecs.qmd`).
+- [x] **4.15** `[D]` `[C]` Draft **Ch 15**: *Block-Transform Classic and Modern Image Codecs* (`ch15-block-transform-codecs.qmd`).
+- [x] **4.16** `[D]` `[C]` Draft **Ch 16**: *Wavelet Image Codecs — JPEG 2000, HTJ2K, ECW, and MrSID* (`ch16-wavelet-codecs.qmd`).
+- [x] **4.17** `[D]` `[C]` Draft **Ch 17**: *Error-Bounded Raster Compression — LERC and Near-Lossless Schemes* (`ch17-lerc-near-lossless.qmd`).
+- [x] **4.18** `[D]` `[C]` Draft **Ch 18**: *Remote Sensing, Spaceborne, and Planetary Compression Platforms* (`ch18-remote-sensing-spaceborne.qmd`).
+- [x] **4.19** `[D]` `[C]` Draft **Ch 19**: *Specialized Raster Domains — Medical, Astronomy, CGI/GPU Textures, and Sequences* (`ch19-specialized-domains.qmd`).
 
 #### Part V: Multidimensional Matrices & Scientific Arrays (`Ch 20`–`Ch 23`)
-- [ ] **4.20** `[D]` `[C]` Draft **Ch 20**: *Multidimensional Containers, Chunking, and Array Storage Systems* (`ch20-multidimensional-containers.qmd`).
-- [ ] **4.21** `[D]` `[C]` Draft **Ch 21**: *Lossless Scientific Array and Floating-Point Compressors* (`ch21-lossless-scientific-arrays.qmd`).
-- [ ] **4.22** `[D]` `[C]` Draft **Ch 22**: *Error-Bounded Lossy Scientific Compressors* (`ch22-lossy-scientific-arrays.qmd`).
-- [ ] **4.23** `[D]` `[C]` Draft **Ch 23**: *Sparse, Masked, Curvilinear, and Non-Euclidean Grids* (`ch23-sparse-masked-non-euclidean.qmd`).
-- [ ] **4.24** `[M]` `[G]` Run multi-model LLM verification (≥2 distinct model families) on Parts I–V (Ch 1–23), commit each completed chapter/part + review reconciliations to git, and log SHAs in `LEDGER.md`.
+- [x] **4.20** `[D]` `[C]` Draft **Ch 20**: *Multidimensional Containers, Chunking, and Array Storage Systems* (`ch20-multidimensional-containers.qmd`).
+- [x] **4.21** `[D]` `[C]` Draft **Ch 21**: *Lossless Scientific Array and Floating-Point Compressors* (`ch21-lossless-scientific-arrays.qmd`).
+- [x] **4.22** `[D]` `[C]` Draft **Ch 22**: *Error-Bounded Lossy Scientific Compressors* (`ch22-lossy-scientific-arrays.qmd`).
+- [x] **4.23** `[D]` `[C]` Draft **Ch 23**: *Sparse, Masked, Curvilinear, and Non-Euclidean Grids* (`ch23-sparse-masked-non-euclidean.qmd`).
+- [x] **4.24** `[M]` `[G]` Run multi-model LLM verification (≥2 distinct model families) on Parts I–V (Ch 1–23), commit each completed chapter/part + review reconciliations to git, and log SHAs in `LEDGER.md`.
 
 ---
 
