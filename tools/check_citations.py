@@ -21,12 +21,13 @@ from tools._common import (  # noqa: E402
     discover_book_qmds,
     parse_bibtex_file,
     strip_code_blocks,
+    strip_fenced_code,
 )
 
 CITE_BRACKET_RE = re.compile(r"\[([^\[\]\n]*@[A-Za-z0-9_.:-]+[^\[\]\n]*)\]")
 CITE_KEY_RE = re.compile(r"@([A-Za-z0-9_.:-]+)")
-MD_HTTP_LINK_RE = re.compile(r"\[[^\]]+\]\((https?://[^)\s]+)\)")
-BARE_DOI_URL_RE = re.compile(r"https?://doi\.org/[^\s)>]+")
+MD_HTTP_LINK_RE = re.compile(r"\[[^\]]+\]\((https?://(?:\([^)\s]*\)|[^)\s])+)\)")
+BARE_DOI_URL_RE = re.compile(r"https?://doi\.org/(?:\([^)\s\]\"'`]*\)|[^)\s\]\"'`])+")
 DOI_VALUE_RE = re.compile(r"^(?:https?://(?:dx\.)?doi\.org/)?10\.\d{4,9}/\S+$", re.IGNORECASE)
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$", re.MULTILINE)
 
@@ -44,10 +45,10 @@ def extract_citation_keys(text: str) -> set[str]:
 
 
 def count_verify_tokens(paths: list[Path], root: Path) -> dict[str, int]:
-    """Count (verify) tokens outside fenced/inline code blocks per file."""
+    """Count (verify) tokens outside fenced code blocks per file."""
     counts: dict[str, int] = {}
     for p in paths:
-        cleaned = strip_code_blocks(p.read_text(encoding="utf-8"))
+        cleaned = strip_fenced_code(p.read_text(encoding="utf-8"))
         n = len(VERIFY_RE.findall(cleaned))
         if n > 0:
             counts[p.relative_to(root).as_posix()] = n
@@ -251,9 +252,9 @@ def run_citation_checks(
             errors.extend(_check_primary_source_section(doc, root))
         text = strip_code_blocks(doc.read_text(encoding="utf-8"))
         for m in MD_HTTP_LINK_RE.finditer(text):
-            urls_to_check.add(m.group(1))
+            urls_to_check.add(m.group(1).rstrip(".,;:"))
         for m in BARE_DOI_URL_RE.finditer(text):
-            urls_to_check.add(m.group(0))
+            urls_to_check.add(m.group(0).rstrip(".,;:"))
 
     if check_urls and urls_to_check:
         cache_path = cache_file or (root / ".url_cache.json")

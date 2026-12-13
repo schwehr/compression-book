@@ -39,6 +39,11 @@ class BibEntry:
         return None
 
 
+def strip_fenced_code(text: str) -> str:
+    """Remove fenced Markdown code blocks while keeping inline text."""
+    return FENCED_CODE_RE.sub("", text)
+
+
 def strip_code_blocks(text: str) -> str:
     """Remove fenced and inline Markdown code spans to avoid false positives."""
     no_fences = FENCED_CODE_RE.sub("", text)

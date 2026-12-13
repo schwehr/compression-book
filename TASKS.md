@@ -32,7 +32,7 @@ flowchart TD
 | :--- | :--- | :--- | :--- | :--- |
 | **Phase 0** | Decisions (`D1` Decided; `D2`–`D10`), `AGENTS.md`, `LEDGER.md`, Quarto scaffold & tooling | P0 | `REQ-PED-04`, `REQ-PED-05`, `REQ-PED-06`, `REQ-PED-07`, `REQ-PED-09`, `D1`–`D10` | ✅ Done |
 | **Phase 1** | Primary-source research dossiers (`23` dossiers, 100% linked), link check & multi-model review | P0 | `REQ-CONT-02`..`21`, `REQ-PED-04`, `REQ-PED-09` | ⬜ Not Started |
-| **Phase 2** | Benchmark corpus (`example_grid` + 15 domains), adapters, `lang_compare`, metrics & probes | P0 | `REQ-BENCH-01`..`11`, `REQ-BENCH-11`, `REQ-BENCH-13` | ⬜ Not Started |
+| **Phase 2** | Benchmark corpus (`example_grid` + 15 domains), adapters, `lang_compare`, metrics & probes | P0 | `REQ-BENCH-01`..`11`, `REQ-BENCH-11`, `REQ-BENCH-13` | ✅ Done |
 | **Phase 3** | Empirical `--full` benchmark runs, cross-language runs, complexity census, figures & multi-model review | P0 | `REQ-BENCH-04`..`11`, `REQ-BENCH-11`, `REQ-BENCH-13`, `REQ-PED-03`, `REQ-PED-09` | ⬜ Not Started |
 | **Phase 4** | Book drafting: Parts I–V (Ch 1–23 `.qmd`) + tested companion code + multi-model review | P0 | `REQ-CONT-01`..`09`, `REQ-PED-01`, `REQ-PED-02`, `REQ-PED-09` | ⬜ Not Started |
 | **Phase 5** | Book drafting: Parts VI–IX (Ch 24–39 `.qmd`, incl. Ch 28 Languages) + empirical spotlights + multi-model review | P0 | `REQ-CONT-10`..`17`, `REQ-CONT-21`, `REQ-BENCH-12`, `REQ-BENCH-13`, `REQ-PED-01`, `REQ-PED-02`, `REQ-PED-09` | ⬜ Not Started |
@@ -109,19 +109,19 @@ Each dossier logs verified primary citations (specs, papers, source code, patent
 
 ### Phase 2: Benchmark Corpus, Codec Adapters, Metrics & Probes (`bench/`)
 
-- [ ] **2.1** `[B]` Implement `bench/corpus/make_synthetic_grid.py`: extends `example_grid` 83 panels (Rows 0–13) + added quantization/noise/3D panels (Rows 14–16) across `uint8`, `int16`, `float32`, `float64`, `complex64`, 3-band RGB, 8-band spectral, and 3D cubes (`--small` `256 px` and `--full` `1024 px`).
-- [ ] **2.2** `[B]` Implement `bench/corpus/make_domain_datasets.py`: deterministic generators for synthetic noise suite, CGI variants (Gouraud, Phong, ray-traced, radiosity, synthetic game framebuffer), CAD/blueprints, rasterized vector networks, temporal turbulence sequences ($\rho \in \{0.99, 0.8, 0.3, 0.0\}$), and synthetic SAR I/Q chirps.
-- [ ] **2.3** `[B]` Implement `bench/corpus/fetch_open_samples.py` and `manifest.py`: checksum-verified downloaders for open datasets (Landsat/Sentinel-2, AVIRIS/EnMAP, Copernicus DEM & NOAA bathymetry, SEG-Y/InSAR, NASA FITS, Sentinel-1 SAR, screenshots, USGS topo/NOAA ENC/NLCD, HYCOM 4D ocean fields, TCIA/NIH medical X-ray/MRI/CT/WSI) + `data/PROVENANCE.md`.
-- [ ] **2.4** `[B]` Implement `bench/codecs/base.py` and `bench/codecs/tiff_gdal.py`: all `libtiff`/GDAL codecs, predictors `1/2/3`, `DISCARD_LSB`, `szip`/`libaec`, `LERC`/`LERC_DEFLATE`/`LERC_ZSTD`, `COG` driver.
-- [ ] **2.5** `[B]` Implement `bench/codecs/image_codecs.py`: `PackBits`, `CCITT3/4`, `JBIG`/`JBIG2`, `GIF`, `PNG`, `QOI`, `WebP`, `JPEG-1`, `JPEG-LS`, `JPEG XR`, `HEIF`, `AVIF`, `JPEG XL`, `OpenEXR`.
-- [ ] **2.6** `[B]` Implement `bench/codecs/wavelets_rs.py`: `OpenJPEG` (5/3 & 9/7, progression orders), `OpenJPH` (HTJ2K), `CCSDS 121.0`/`122.0`/`123.0`, `FITS` tiled codecs, and `BAQ`/`FDBAQ` SAR simulators.
-- [ ] **2.7** `[B]` Implement `bench/codecs/scientific_nd.py` & `containers.py`: `Blosc2`, `Bitshuffle`, `FPZIP`, `FPC`, `Pcodec`, `SZIP`, `ZFP`, `SZ3`, `MGARD`, `SPERR`, `TTHRESH`, `BitRound` across `HDF5`, `NetCDF-4`, `Zarr v2/v3` (sharded), `TileDB`, `GRIB2`.
-- [ ] **2.8** `[B]` Implement `bench/codecs/video_gpu_neural.py` (P1): `FFV1`, `x264`, `x265`, `SVT-AV1`, `Motion JP2K`, `BC1`–`BC7`/`ASTC`, optional `nvCOMP`/`cuSZ`, and `CompressAI` hyperprior baseline (`D9`).
-- [ ] **2.9** `[B]` Implement `bench/metrics/math_metrics.py`, `hvs_metrics.py`, `domain_metrics.py`, and `complexity.py` (`cloc`/`tokei`, `lizard`, ldd deps, spec page count).
-- [ ] **2.10** `[B]` Implement `bench/probes/random_access.py` (2D crops, 3D slices, 1D drills, overviews, local range-capable HTTP server), `corruption.py` (bit-flips, chunk drops, prefix truncation, partial decode), `forensics.py` (Q-table, double-JPEG, LERC/bitround comb detectors), and `lang_compare.py` (C, C++, Rust, Assembly-tuned, Go, Python, and WebAssembly cross-language comparison).
-- [ ] **2.11** `[B]` Implement `bench/harness/runner.py` & `profiler.py` (`--profile=small|full`, disk preflight, RSS/CPU/latency measurement, Parquet/CSV writers for all 6 output tables).
-- [ ] **2.12** `[V]` Write and pass `tests/test_corpus.py`, `test_codecs_roundtrip.py`, `test_metrics.py`, `test_probes.py`, and `test_bench_integration.py` (`--profile=small`).
-- [ ] **2.13** `[G]` Check in `bench/` subsystems and passing `tests/` suites atomically to git per subsystem; log commit SHAs in `LEDGER.md`.
+- [x] **2.1** `[B]` Implement `bench/corpus/make_synthetic_grid.py`: extends `example_grid` 83 panels (Rows 0–13) + added quantization/noise/3D panels (Rows 14–16) across `uint8`, `int16`, `float32`, `float64`, `complex64`, 3-band RGB, 8-band spectral, and 3D cubes (`--small` `256 px` and `--full` `1024 px`).
+- [x] **2.2** `[B]` Implement `bench/corpus/make_domain_datasets.py`: deterministic generators for synthetic noise suite, CGI variants (Gouraud, Phong, ray-traced, radiosity, synthetic game framebuffer), CAD/blueprints, rasterized vector networks, temporal turbulence sequences ($\rho \in \{0.99, 0.8, 0.3, 0.0\}$), and synthetic SAR I/Q chirps.
+- [x] **2.3** `[B]` Implement `bench/corpus/fetch_open_samples.py` and `manifest.py`: checksum-verified downloaders for open datasets (Landsat/Sentinel-2, AVIRIS/EnMAP, Copernicus DEM & NOAA bathymetry, SEG-Y/InSAR, NASA FITS, Sentinel-1 SAR, screenshots, USGS topo/NOAA ENC/NLCD, HYCOM 4D ocean fields, TCIA/NIH medical X-ray/MRI/CT/WSI) + `data/PROVENANCE.md`.
+- [x] **2.4** `[B]` Implement `bench/codecs/base.py` and `bench/codecs/tiff_gdal.py`: all `libtiff`/GDAL codecs, predictors `1/2/3`, `DISCARD_LSB`, `szip`/`libaec`, `LERC`/`LERC_DEFLATE`/`LERC_ZSTD`, `COG` driver.
+- [x] **2.5** `[B]` Implement `bench/codecs/image_codecs.py`: `PackBits`, `CCITT3/4`, `JBIG`/`JBIG2`, `GIF`, `PNG`, `QOI`, `WebP`, `JPEG-1`, `JPEG-LS`, `JPEG XR`, `HEIF`, `AVIF`, `JPEG XL`, `OpenEXR`.
+- [x] **2.6** `[B]` Implement `bench/codecs/wavelets_rs.py`: `OpenJPEG` (5/3 & 9/7, progression orders), `OpenJPH` (HTJ2K), `CCSDS 121.0`/`122.0`/`123.0`, `FITS` tiled codecs, and `BAQ`/`FDBAQ` SAR simulators.
+- [x] **2.7** `[B]` Implement `bench/codecs/scientific_nd.py` & `containers.py`: `Blosc2`, `Bitshuffle`, `FPZIP`, `FPC`, `Pcodec`, `SZIP`, `ZFP`, `SZ3`, `MGARD`, `SPERR`, `TTHRESH`, `BitRound` across `HDF5`, `NetCDF-4`, `Zarr v2/v3` (sharded), `TileDB`, `GRIB2`.
+- [x] **2.8** `[B]` Implement `bench/codecs/video_gpu_neural.py` (P1): `FFV1`, `x264`, `x265`, `SVT-AV1`, `Motion JP2K`, `BC1`–`BC7`/`ASTC`, optional `nvCOMP`/`cuSZ`, and `CompressAI` hyperprior baseline (`D9`).
+- [x] **2.9** `[B]` Implement `bench/metrics/math_metrics.py`, `hvs_metrics.py`, `domain_metrics.py`, and `complexity.py` (`cloc`/`tokei`, `lizard`, ldd deps, spec page count).
+- [x] **2.10** `[B]` Implement `bench/probes/random_access.py` (2D crops, 3D slices, 1D drills, overviews, local range-capable HTTP server), `corruption.py` (bit-flips, chunk drops, prefix truncation, partial decode), `forensics.py` (Q-table, double-JPEG, LERC/bitround comb detectors), and `lang_compare.py` (C, C++, Rust, Assembly-tuned, Go, Python, and WebAssembly cross-language comparison).
+- [x] **2.11** `[B]` Implement `bench/harness/runner.py` & `profiler.py` (`--profile=small|full`, disk preflight, RSS/CPU/latency measurement, Parquet/CSV writers for all 6 output tables).
+- [x] **2.12** `[V]` Write and pass `tests/test_corpus.py`, `test_codecs_roundtrip.py`, `test_metrics.py`, `test_probes.py`, and `test_bench_integration.py` (`--profile=small`).
+- [x] **2.13** `[G]` Check in `bench/` subsystems and passing `tests/` suites atomically to git per subsystem; log commit SHAs in `LEDGER.md`.
 
 ---
 
