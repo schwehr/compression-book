@@ -86,7 +86,13 @@ def benchmark_local_simd_deflate(size_mb: int = 4, repeats: int = 5) -> list[dic
     codecs = [
         ("zlib (level=6)", lambda b: imagecodecs.zlib_encode(b, level=6), imagecodecs.zlib_decode),
         ("zlib-ng (level=6)", lambda b: imagecodecs.zlibng_encode(b, level=6), imagecodecs.zlibng_decode),
-        ("libdeflate (level=6)", lambda b: imagecodecs.deflate_encode(b, level=6), imagecodecs.deflate_decode),
+        # libdeflate has no streaming API: without the output size the wrapper has to guess a buffer
+        # and retry, which is timed as decode. Real callers (TIFF/COG tiles) know the size, so pass it.
+        (
+            "libdeflate (level=6)",
+            lambda b: imagecodecs.deflate_encode(b, level=6),
+            lambda c: imagecodecs.deflate_decode(c, out=len(raw)),
+        ),
         ("intel isa-l (level=1)", lambda b: imagecodecs.isal_encode(b, level=1), imagecodecs.isal_decode),
         ("zstd (level=3)", lambda b: imagecodecs.zstd_encode(b, level=3), imagecodecs.zstd_decode),
     ]

@@ -44,3 +44,23 @@ def test_imagecodecs_lerc_sweep() -> None:
         assert r["bound_respected"] is True
         assert r["mask_preserved"] is True
     assert rows[2]["lerc_bytes"] < rows[0]["lerc_bytes"]
+
+
+def test_num_bits_covers_largest_quantized_index() -> None:
+    """NumBits = bit length of floor(n_steps + 0.5), the largest index Lerc2 can emit."""
+    mask = np.ones(2, dtype=bool)
+    # (z_max - z_min, MaxZError, expected largest index, expected NumBits)
+    cases = [
+        (7.2, 1.0, 4, 3),  # n_steps = 3.6: floor(3.6) + 1 = 4 would give 2 bits, too few for index 4
+        (7.0, 1.0, 4, 3),  # n_steps = 3.5 rounds up to 4
+        (6.8, 1.0, 3, 2),  # n_steps = 3.4 rounds down to 3
+        (1.2, 1.0, 1, 1),  # n_steps = 0.6 rounds up to 1
+        (0.8, 1.0, 0, 0),  # n_steps = 0.4: every index is 0, Lerc2's constant-block case
+        (31.0, 0.5, 31, 5),
+        (32.0, 0.5, 32, 6),
+    ]
+    for span, tol, want_max, want_bits in cases:
+        _, q, nbits, _, _ = lerc_quantize_block(np.array([10.0, 10.0 + span]), mask, tol)
+        assert int(q.max()) == want_max, (span, tol)
+        assert nbits == want_bits, (span, tol)
+        assert int(q.max()).bit_length() <= nbits

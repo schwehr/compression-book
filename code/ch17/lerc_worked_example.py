@@ -24,7 +24,13 @@ def lerc_quantize_block(
 
     step = 2.0 * max_z_error
     n_steps = (z_max - z_min) / step
-    num_bits = int(np.ceil(np.log2(np.floor(n_steps) + 1.0))) if n_steps >= 1.0 else 1
+    # Lerc2 sizes the bit-stuffed block from the largest quantized index,
+    # maxElem = (unsigned int)(maxVal + 0.5) with maxVal = (zMax - zMin) / (2 * maxZError)
+    # (Lerc2.h ComputeMaxVal / GetValidDataAndStats, Lerc2.cpp WriteTile), and BitStuffer2 uses
+    # the bit length of maxElem, i.e. ceil(log2(maxElem + 1)). maxElem == 0 is the constant-block
+    # case and needs no bits.
+    max_elem = int(np.floor(n_steps + 0.5))
+    num_bits = max_elem.bit_length()
 
     q = np.zeros_like(vals, dtype=np.int64)
     q[mask] = np.floor((vals[mask] - z_min) / step + 0.5).astype(np.int64)

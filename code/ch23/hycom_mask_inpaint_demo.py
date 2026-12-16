@@ -53,5 +53,35 @@ def compare_sentinel_vs_inpaint(tol: float = 1e-3) -> dict[str, dict[str, float]
     }
 
 
+def mask_and_field_summary(tol: float = 1e-3, zstd_level: int = 19) -> dict[str, float | int]:
+    """Describe the demo field and land mask, and the cost of storing the mask next to the SZ3 payload."""
+    sst, land = make_masked_ocean_field(64)
+    packed = np.packbits(land).tobytes()  # 1 bit per cell, row-major, MSB first
+    mask_zstd = imagecodecs.zstd_encode(packed, level=zstd_level)
+    assert np.array_equal(
+        np.unpackbits(np.frombuffer(imagecodecs.zstd_decode(mask_zstd), dtype=np.uint8))[: land.size].reshape(
+            land.shape
+        ),
+        land,
+    )
+    inpaint_bytes = len(imagecodecs.sz3_encode(harmonic_inpaint(sst, land), mode="abs", abs=tol))
+    return {
+        "cells": int(land.size),
+        "land_cells": int(np.count_nonzero(land)),
+        "land_fraction": float(np.mean(land)),
+        "raw_bytes": int(sst.nbytes),
+        "sst_min": float(sst.min()),
+        "sst_max": float(sst.max()),
+        "ocean_sst_min": float(sst[~land].min()),
+        "ocean_sst_max": float(sst[~land].max()),
+        "mask_packed_bytes": len(packed),
+        "mask_zstd_level": int(zstd_level),
+        "mask_zstd_bytes": len(mask_zstd),
+        "inpainted_plus_mask_bytes": inpaint_bytes + len(mask_zstd),
+        "inpainted_plus_mask_ratio": sst.nbytes / (inpaint_bytes + len(mask_zstd)),
+    }
+
+
 if __name__ == "__main__":
     print(compare_sentinel_vs_inpaint(tol=1e-3))
+    print(mask_and_field_summary(tol=1e-3, zstd_level=19))

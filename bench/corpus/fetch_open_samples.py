@@ -91,6 +91,9 @@ def _write_sample_fits(arr: np.ndarray, path: Path) -> None:
     hdr["CRPIX2"] = arr.shape[0] / 2.0
     hdr["CDELT1"] = -1.388889e-05
     hdr["CDELT2"] = 1.388889e-05
+    # The image is the Hubble eXtreme Deep Field (XDF), not the HUDF: see the docstring of
+    # skimage.data.hubble_deep_field(). The "HUDF" in this ORIGIN card is kept as is because the
+    # card is part of astro_sample.fits and changing it would change that file's bytes and hash.
     hdr["ORIGIN"] = "compression-handbook (NASA/ESA HUDF luminance)"
     hdu.writeto(path, overwrite=True)
 
@@ -199,7 +202,7 @@ def fetch_open_samples(
         str(astro.dtype),
     )
 
-    # 3. Hubble Deep Field crop (NASA/ESA Public Domain, scikit-image bundled)
+    # 3. Hubble eXtreme Deep Field (XDF) crop (NASA/ESA Public Domain, scikit-image bundled)
     hudf = np.asarray(skimage.data.hubble_deep_field(), dtype=np.uint8)
     cy, cx = hudf.shape[0] // 2, hudf.shape[1] // 2
     hudf_crop = hudf[cy - 256 : cy + 256, cx - 256 : cx + 256]
@@ -257,7 +260,7 @@ def fetch_open_samples(
         str(slp.dtype),
     )
 
-    # 7. FITS exposure with WCS headers (optional fast online STScI/Astropy or HUDF luminance)
+    # 7. FITS exposure with WCS headers (optional fast online STScI/Astropy or Hubble XDF luminance)
     fits_path = out_dir / "astro_sample.fits"
     fetched_fits = False
     if online:
@@ -273,7 +276,7 @@ def fetch_open_samples(
         _write_sample_fits(hudf_lum, fits_path)
         fits_shape: Sequence[int] = hudf_lum.shape
         fits_dtype = "float32"
-        fits_src = "NASA/ESA HUDF luminance packaged with FITS WCS header via astropy"
+        fits_src = "NASA/ESA Hubble XDF luminance packaged with FITS WCS header via astropy"
     else:
         with fits.open(fits_path) as hdul:
             fits_shape = tuple(hdul[0].data.shape)

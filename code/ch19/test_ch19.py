@@ -22,6 +22,20 @@ def test_fits_dither_and_tiled_sizes() -> None:
     assert res["raw_flux"] > 200.0
 
 
+def test_fits_whole_file_and_pcount_heap_sizes() -> None:
+    res = fits_dither_photometry_demo()
+    assert res["raw_int16_bytes"] == 32768
+    # Whole-file sizes are multiples of the 2,880-byte FITS block.
+    assert (res["fits_rice1_bytes"], res["fits_gzip2_bytes"], res["fits_gzip1_bytes"]) == (17280, 23040, 25920)
+    # PCOUNT (compressed heap) sizes. RICE_1 is astropy's bundled coder; the two GZIP sizes also
+    # depend on the zlib build behind Python's zlib module (measured with astropy 8.0.3).
+    assert res["fits_rice1_heap_bytes"] == 10109
+    assert res["fits_gzip2_heap_bytes"] == 14351
+    assert res["fits_gzip1_heap_bytes"] == 18783
+    for kind in ("rice1", "gzip1", "gzip2"):
+        assert res[f"fits_{kind}_heap_bytes"] < res[f"fits_{kind}_bytes"]
+
+
 def test_bc1_smooth_vs_multicolor_edge() -> None:
     smooth = np.zeros((4, 4, 3), dtype=np.uint8)
     for y in range(4):

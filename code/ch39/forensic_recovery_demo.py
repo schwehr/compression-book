@@ -106,6 +106,31 @@ def urra_expiration_date(
     return filing_20
 
 
+# (publication id, earliest US filing date in the continuation chain, grant date,
+#  filing date of the granted application itself when it differs from the earliest one).
+# Dates are the "Priority date", "Filing date" and "Publication date" fields of
+# https://patents.google.com/patent/<id>/en. Two rows are continuations:
+#   US4814746A: filed 1986-08-11, continuation of Ser. No. 499,943 filed 1983-06-01.
+#   US4905297A: filed 1988-11-18 (Ser. No. 07/274,711), parent application filed 1986-09-15.
+PATENTS: list[tuple[str, dt.date, dt.date, dt.date | None]] = [
+    ("US4122440A", dt.date(1977, 3, 4), dt.date(1978, 10, 24), None),
+    ("US4464650A", dt.date(1981, 8, 10), dt.date(1984, 8, 7), None),
+    ("US4558302A", dt.date(1983, 6, 20), dt.date(1985, 12, 10), None),
+    ("US4698672A", dt.date(1986, 10, 27), dt.date(1987, 10, 6), None),
+    ("US4814746A", dt.date(1983, 6, 1), dt.date(1989, 3, 21), dt.date(1986, 8, 11)),
+    ("US4905297A", dt.date(1986, 9, 15), dt.date(1990, 2, 27), dt.date(1988, 11, 18)),
+    ("US5710835A", dt.date(1995, 11, 14), dt.date(1998, 1, 20), None),
+    ("US6201897B1", dt.date(1998, 11, 9), dt.date(2001, 3, 13), None),
+    ("US6633688B1", dt.date(2000, 4, 28), dt.date(2003, 10, 14), None),
+    ("US6778709B1", dt.date(1999, 3, 12), dt.date(2004, 8, 17), None),
+]
+
+
+def patent_expirations() -> dict[str, dt.date]:
+    """Return the statutory expiration date of every row in `PATENTS`."""
+    return {pid: urra_expiration_date(prio, grant, app) for pid, prio, grant, app in PATENTS}
+
+
 def main() -> None:
     img = make_test_gray_image()
 
@@ -132,20 +157,8 @@ def main() -> None:
     print(f"JBIG2 '6' vs '8' Hamming distance={hamming}/63 pixels, unrefined swap={swapped}")
 
     # 4. Patent expiration verification
-    patents = [
-        ("US4122440A", dt.date(1977, 3, 4), dt.date(1978, 10, 24), None),
-        ("US4464650A", dt.date(1981, 8, 10), dt.date(1984, 8, 7), None),
-        ("US4558302A", dt.date(1983, 6, 20), dt.date(1985, 12, 10), None),
-        ("US4698672A", dt.date(1986, 10, 27), dt.date(1987, 10, 6), None),
-        ("US4814746A", dt.date(1983, 6, 1), dt.date(1989, 3, 21), dt.date(1986, 8, 11)),
-        ("US4905297A", dt.date(1988, 11, 18), dt.date(1990, 2, 27), None),
-        ("US5710835A", dt.date(1995, 11, 14), dt.date(1998, 1, 20), None),
-        ("US6201897B1", dt.date(1998, 11, 9), dt.date(2001, 3, 13), None),
-        ("US6633688B1", dt.date(2000, 4, 28), dt.date(2003, 10, 14), None),
-        ("US6778709B1", dt.date(1999, 3, 12), dt.date(2004, 8, 17), None),
-    ]
-    for pid, prio, grant, app in patents:
-        print(f"  {pid}: exp={urra_expiration_date(prio, grant, app).isoformat()}")
+    for pid, exp in patent_expirations().items():
+        print(f"  {pid}: exp={exp.isoformat()}")
 
 
 if __name__ == "__main__":

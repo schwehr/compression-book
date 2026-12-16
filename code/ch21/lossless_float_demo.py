@@ -44,6 +44,7 @@ def benchmark_lossless_float32(arr: np.ndarray) -> dict[str, dict[str, float]]:
 
     assert np.frombuffer(zlib.decompress(results["zlib_raw"]), dtype=np.float32).reshape(arr.shape).tobytes() == raw
     assert imagecodecs.zstd_decode(results["zstd_raw"]) == raw
+    assert blosc2.decompress2(results["blosc2_shuffle_zstd"]) == raw
     assert blosc2.decompress2(results["blosc2_bitshuffle_zstd"]) == raw
     bs_raw = imagecodecs.lz4_decode(results["bitshuffle_lz4"], out=len(raw))
     bs_arr = np.frombuffer(bs_raw, dtype=arr.dtype).reshape(arr.shape)
@@ -62,12 +63,59 @@ def benchmark_lossless_float32(arr: np.ndarray) -> dict[str, dict[str, float]]:
     return summary
 
 
-if __name__ == "__main__":
+def pcodec_mode_delta_probe(arr: np.ndarray, float_mult_base: float = 0.01) -> dict[str, int | bool]:
+    """Compare Pcodec's automatic mode/delta search with forced settings on a 1D float array.
+
+    Returns the compressed size in bytes for the automatic configuration, for `Classic` mode with
+    forced `Consecutive` deltas of order 0..3, and for a forced `FloatMult` mode, plus whether the
+    forced `Classic` streams are byte-identical to the automatic one.
+    """
+    flat = np.ascontiguousarray(arr).ravel()
+
+    def encode(**kwargs: object) -> bytes:
+        blob = pcodec.standalone.simple_compress(flat, pcodec.ChunkConfig(**kwargs))
+        assert np.array_equal(pcodec.standalone.simple_decompress(blob), flat)
+        return blob
+
+    auto = encode()
+    out: dict[str, int | bool] = {"auto_bytes": len(auto)}
+    for order in range(4):
+        forced = encode(
+            mode_spec=pcodec.ModeSpec.classic(), delta_spec=pcodec.DeltaSpec.try_consecutive(order)
+        )
+        out[f"classic_consecutive{order}_bytes"] = len(forced)
+        out[f"classic_consecutive{order}_identical_to_auto"] = forced == auto
+    out["float_mult_bytes"] = len(encode(mode_spec=pcodec.ModeSpec.try_float_mult(float_mult_base)))
+    return out
+
+
+def repeat_statistics(arr: np.ndarray) -> dict[str, float | int]:
+    """Count distinct values and the share of consecutive differences that are exactly zero."""
+    flat = np.asarray(arr).ravel()
+    zero = int(np.count_nonzero(np.diff(flat) == 0))
+    return {
+        "values": int(flat.size),
+        "distinct_values": int(np.unique(flat).size),
+        "zero_deltas": zero,
+        "zero_delta_fraction": zero / (flat.size - 1),
+    }
+
+
+def demo_fields(n: int = 32768) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Return the chapter's smooth, decimal-rounded and noise float32 fields."""
     rng = np.random.default_rng(559677208)
-    smooth_field = (14.5 + 0.4 * np.sin(np.linspace(0, 8 * np.pi, 32768))).astype(np.float32)
-    decimal_field = np.round(smooth_field, 2).astype(np.float32)
-    noise_field = rng.normal(0.0, 1.0, size=32768).astype(np.float32)
+    smooth = (14.5 + 0.4 * np.sin(np.linspace(0, 8 * np.pi, n))).astype(np.float32)
+    decimal = np.round(smooth, 2).astype(np.float32)
+    noise = rng.normal(0.0, 1.0, size=n).astype(np.float32)
+    return smooth, decimal, noise
+
+
+if __name__ == "__main__":
+    smooth_field, decimal_field, noise_field = demo_fields()
     print("Smooth field bit-plane entropies [MSB..LSB] first 12:", [round(x, 3) for x in bitplane_shannon_entropy(smooth_field)[:12]])
     print("Smooth field lossless:", benchmark_lossless_float32(smooth_field))
     print("Decimal field lossless:", benchmark_lossless_float32(decimal_field))
     print("Noise field lossless:", benchmark_lossless_float32(noise_field))
+    print("Smooth field pcodec mode/delta probe:", pcodec_mode_delta_probe(smooth_field))
+    print("Decimal field pcodec mode/delta probe:", pcodec_mode_delta_probe(decimal_field))
+    print("Decimal field repeats:", repeat_statistics(decimal_field))

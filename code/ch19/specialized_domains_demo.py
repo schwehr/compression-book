@@ -43,11 +43,16 @@ def fits_dither_photometry_demo(seed: int = 19, q_per_sigma: float = 4.0) -> dic
     # Measure astropy FITS tiled compression sizes on uint16-quantized sky
     q_int = np.clip(np.round((img - 50.0) / scale), 0, 65535).astype(np.int16)
     sizes: dict[str, int] = {}
+    heaps: dict[str, int] = {}
     for ctype in ("RICE_1", "GZIP_1", "GZIP_2"):
         buf = io.BytesIO()
         hdu = fits.CompImageHDU(data=q_int, compression_type=ctype)
         hdu.writeto(buf)
         sizes[ctype] = len(buf.getvalue())
+        # PCOUNT of the BINTABLE extension is the size of its heap, which holds the compressed tiles.
+        buf.seek(0)
+        with fits.open(buf, disable_image_compression=True) as hdul:
+            heaps[ctype] = int(hdul[1].header["PCOUNT"])
 
     return {
         "raw_flux": raw_flux,
@@ -57,6 +62,9 @@ def fits_dither_photometry_demo(seed: int = 19, q_per_sigma: float = 4.0) -> dic
         "fits_rice1_bytes": sizes["RICE_1"],
         "fits_gzip1_bytes": sizes["GZIP_1"],
         "fits_gzip2_bytes": sizes["GZIP_2"],
+        "fits_rice1_heap_bytes": heaps["RICE_1"],
+        "fits_gzip1_heap_bytes": heaps["GZIP_1"],
+        "fits_gzip2_heap_bytes": heaps["GZIP_2"],
     }
 
 
