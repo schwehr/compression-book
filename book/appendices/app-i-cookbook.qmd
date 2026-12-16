@@ -3,7 +3,7 @@ title: "Command-Line and Python Engineering Cookbook"
 subtitle: "Part XII — Engineering References and Appendices"
 ---
 
-This appendix collects production-ready command-line and Python recipes covering geospatial rasters, error-bounded scientific arrays, cloud-native multidimensional cubes, lossless legacy JPEG migration, untrusted-input defense, and astronomical/medical containers. All seven core Python workflows are verified end-to-end in [`code/app_i/cookbook_recipes.py`](../../code/app_i/cookbook_recipes.py) and tested by [`code/app_i/test_app_i.py`](../../code/app_i/test_app_i.py) against `GDAL 3.13.2`, `Zarr 3.4.1`, `h5py 3.16.0`, `hdf5plugin`, `imagecodecs 2026.11.11`, `zfpy`, `Pillow 13.0.0`, and `Astropy 8.0.3`.
+This appendix collects production-ready [command-line](https://en.wikipedia.org/wiki/Command-line_interface) and [Python](https://en.wikipedia.org/wiki/Python_%28programming_language%29) recipes covering geospatial rasters, error-bounded scientific arrays, cloud-native multidimensional cubes, lossless legacy JPEG migration, untrusted-input defense, and astronomical/medical containers. All seven core Python workflows are verified end-to-end in [`code/app_i/cookbook_recipes.py`](../../code/app_i/cookbook_recipes.py) and tested by [`code/app_i/test_app_i.py`](../../code/app_i/test_app_i.py) against `GDAL 3.13.2`, `Zarr 3.4.1`, `h5py 3.16.0`, `hdf5plugin`, `imagecodecs 2026.11.11`, `zfpy`, `Pillow 13.0.0`, and `Astropy 8.0.3`.
 
 ::: {.callout-note title="Summary of Verified Recipe Results"}
 Running `.venv/bin/python code/app_i/cookbook_recipes.py` produced these exact local measurements:
@@ -21,7 +21,7 @@ Running `.venv/bin/python code/app_i/cookbook_recipes.py` produced these exact l
 
 ## Lossless Geospatial `float32` TIFF (`PREDICTOR=3` + `ZSTD`) & `COG` Overviews {#sec-app-i-geotiff-cog}
 
-Never write floating-point GeoTIFFs with default `PREDICTOR=1` (no byte shuffle) or uncompressed strips. Combining `PREDICTOR=3` (IEEE-754 byte-plane transpose + horizontal differencing) with `ZSTD` or `DEFLATE` shrinks elevation and radiance rasters dramatically while remaining 100% lossless.
+Never write floating-point [GeoTIFFs](https://en.wikipedia.org/wiki/GeoTIFF) with default `PREDICTOR=1` (no byte shuffle) or uncompressed strips. Combining `PREDICTOR=3` ([IEEE-754](https://en.wikipedia.org/wiki/IEEE_754) byte-plane transpose + horizontal differencing) with `ZSTD` or `DEFLATE` shrinks elevation and radiance rasters dramatically while remaining 100% lossless.
 
 ### Command-Line (`GDAL` `gdal_translate` & `gdaladdo` [@app_i_gdal_translate; @app_i_gdaladdo; @app_i_gdal_cog])
 
@@ -78,7 +78,7 @@ ds = None
 
 ## Error-Bounded Scientific Arrays: `COG` `LERC_ZSTD` & `ZFP` Fixed-Accuracy {#sec-app-i-bounded}
 
-When physical measurements contain sensor noise below `0.05` meters or millikelvin precision, bounded-error `LERC_ZSTD` [@app_i_lerc; @app_i_gdal_cog] or `ZFP` [@app_i_zfp] compresses `3x–10x` smaller than lossless `PREDICTOR=3` while strictly bounding maximum pointwise distortion. Note carefully that `GDAL`'s `COG` driver applies `MAX_Z_ERROR` to full-resolution pixels and (GDAL 3.8 and later) defaults `MAX_Z_ERROR_OVERVIEW` to the same value; set `MAX_Z_ERROR_OVERVIEW` explicitly if overviews require tighter bounds.
+When physical measurements contain sensor noise below `0.05` meters or millikelvin precision, bounded-error `LERC_ZSTD` [@app_i_lerc; @app_i_gdal_cog] or `ZFP` [@app_i_zfp] compresses `3x–10x` smaller than lossless `PREDICTOR=3` while strictly bounding maximum pointwise distortion. Note carefully that [`GDAL`](https://en.wikipedia.org/wiki/GDAL)'s `COG` driver applies `MAX_Z_ERROR` to full-resolution pixels and (GDAL 3.8 and later) defaults `MAX_Z_ERROR_OVERVIEW` to the same value; set `MAX_Z_ERROR_OVERVIEW` explicitly if overviews require tighter bounds.
 
 ### Command-Line (`GDAL` `COG` with `LERC_ZSTD`)
 
@@ -116,7 +116,7 @@ assert np.max(np.abs(cube - restored)) <= 1e-3
 
 ## Cloud-Native `Zarr v3` Sharded Cubes & `HDF5` `Blosc2`/`Bitshuffle` {#sec-app-i-zarr-hdf5}
 
-On object storage (`S3`/`GCS`), thousands of tiny `16x16x16` chunks trigger catastrophic small-file `LIST`/`GET` overhead unless packed inside **`Zarr v3` shards** [@app_i_zarr_py] with per-chunk `Crc32c` integrity checksums. On POSIX HPC filesystems (`HDF5`), `hdf5plugin` [@app_i_hdf5plugin] registers high-throughput `Blosc2` [@app_i_blosc2] and `Bitshuffle` filters seamlessly alongside standard tools (`h5dump -pH`).
+On object storage (`S3`/`GCS`), thousands of tiny `16x16x16` chunks trigger catastrophic small-file `LIST`/`GET` overhead unless packed inside **`Zarr v3` shards** [@app_i_zarr_py] with per-chunk `Crc32c` integrity checksums. On POSIX HPC filesystems ([`HDF5`](https://en.wikipedia.org/wiki/Hierarchical_Data_Format)), `hdf5plugin` [@app_i_hdf5plugin] registers high-throughput `Blosc2` [@app_i_blosc2] and `Bitshuffle` filters seamlessly alongside standard tools (`h5dump -pH`).
 
 ### Python (`Zarr 3.4.1` `ShardingCodec` & `HDF5` `hdf5plugin`)
 
@@ -173,7 +173,7 @@ h5dump -pH scientific_filters.h5
 
 ## Bit-Exact `JPEG -> JPEG XL` Transcode & `HTJ2K` Streaming Overviews {#sec-app-i-jxl-htj2k}
 
-Archives holding millions of legacy `JPEG-1` files can shrink storage footprint by roughly `20%` (`33.5%` on the tiny test JPEG in the summary above) *with zero re-quantization loss* by re-coding DCT coefficients and Huffman bitstreams into `JPEG XL` [@app_i_libjxl]—allowing exact byte-for-byte restoration of the original `.jpg` whenever legacy clients require it! Similarly, `OpenJPH` (`HTJ2K`, ISO/IEC 15444-15) [@app_i_openjph] and `OpenJPEG` (`opj_compress`) [@app_i_openjpeg] deliver progressive resolution overviews via `imagecodecs` [@app_i_imagecodecs] or upstream CLI tools.
+Archives holding millions of legacy `JPEG-1` files can shrink storage footprint by roughly `20%` (`33.5%` on the tiny test JPEG in the summary above) *with zero re-quantization loss* by re-coding DCT coefficients and [Huffman](https://en.wikipedia.org/wiki/Huffman_coding) bitstreams into [`JPEG XL`](https://en.wikipedia.org/wiki/JPEG_XL) [@app_i_libjxl]—allowing exact byte-for-byte restoration of the original `.jpg` whenever legacy clients require it! Similarly, `OpenJPH` (`HTJ2K`, ISO/IEC 15444-15) [@app_i_openjph] and `OpenJPEG` (`opj_compress`) [@app_i_openjpeg] deliver progressive resolution overviews via `imagecodecs` [@app_i_imagecodecs] or upstream CLI tools.
 
 ### Command-Line (`cjxl` / `djxl` & `opj_compress` Upstream Reference Syntax)
 
@@ -238,7 +238,7 @@ if total_pixels > 4_000_000 or total_bytes > 32 * 1024 * 1024:
 
 ## Astronomical `FITS` (`RICE_1`) Cubes & Medical `DICOM` Access {#sec-app-i-fits-dicom}
 
-Observatories compress multi-gigabyte `FITS` detector frames tile-by-tile inside `ZIMAGE` binary table HDUs via NASA `fpack`/`funpack` [@app_i_fpack] or `astropy.io.fits.CompImageHDU` [@app_i_astropy], preserving WCS metadata headers while supporting $O(1)$ slice/tile extraction. In medical imaging, `pydicom` [@app_i_pydicom] pairs with `imagecodecs`/`gdcm`/`OpenJPH` to inspect Transfer Syntax UIDs (`JPEG-LS`, `JPEG 2000`, `HTJ2K`) before reading pixel frames.
+Observatories compress multi-gigabyte [`FITS`](https://en.wikipedia.org/wiki/FITS) detector frames tile-by-tile inside `ZIMAGE` binary table HDUs via NASA `fpack`/`funpack` [@app_i_fpack] or `astropy.io.fits.CompImageHDU` [@app_i_astropy], preserving WCS metadata headers while supporting $O(1)$ slice/tile extraction. In [medical imaging](https://en.wikipedia.org/wiki/Medical_imaging), `pydicom` [@app_i_pydicom] pairs with `imagecodecs`/`gdcm`/`OpenJPH` to inspect Transfer Syntax UIDs (`JPEG-LS`, `JPEG 2000`, `HTJ2K`) before reading pixel frames.
 
 ### Command-Line (`fpack` / `funpack` Upstream Syntax [@app_i_fpack])
 
@@ -283,6 +283,15 @@ Verify all seven executable recipes in your local virtual environment:
 ```
 
 ---
+
+## Recommended Videos {#sec-app-i-videos}
+
+The following external videos offer visual walkthroughs and technical talks related to this appendix's topics (supplementary material; normative definitions remain in the primary references below):
+
+- [**Writing Cloud Optimized GeoTIFFs (COGs) - Mastering GDAL Tools**](https://www.youtube.com/watch?v=vHrT9pKmQgQ) (*Spatial Thoughts*) — Demonstrates generating tiled Cloud Optimized GeoTIFFs with internal overviews using GDAL tools.
+- [**From Tensors to Clouds — A Practical Guide to Zarr V3 and Zarr-Python 3**](https://www.youtube.com/watch?v=8FX4AXhRNMA) (*PyData*) — Surveys Zarr v3 array layouts, codecs, and migration workflows using `zarr-python` 3.
+- [**HDF5 take 2 - h5py & PyTables | SciPy 2017 Tutorial | Tom Kooij**](https://www.youtube.com/watch?v=ofLFhQ9yxCw) (*Enthought*) — Covers HDF5 chunking, compression filters, and high-performance array I/O in Python with `h5py` and PyTables.
+- [**Astropy Python for Astronomy Handling FITS files | RGB IMAGE FROM FITS FILE PYTHON ASTROPY|**](https://www.youtube.com/watch?v=krZCwENP-M0) (*DESI ASTRO*) — Demonstrates reading astronomical FITS files and extracting image arrays in Python using Astropy.
 
 ## References {#sec-app-i-references}
 

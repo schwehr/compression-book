@@ -3,7 +3,7 @@ title: "Printable Decision Trees and Domain Selection Playbooks"
 subtitle: "One-page operational checklists across lossless, bounded-lossy, perceptual, cloud, spaceborne, and archival workflows"
 ---
 
-This appendix translates the theoretical, algorithmic, and systems principles of Parts I–XI into six printable decision trees and quick-selection playbooks. Every recommendation guards against silent domain traps such as chroma bleed, `NoData` ringing, floating-point mantissa bottlenecks, and unverified archival hazards.
+This appendix translates the theoretical, algorithmic, and systems principles of Parts I–XI into six printable [decision trees](https://en.wikipedia.org/wiki/Decision_tree) and quick-selection playbooks. Every recommendation guards against silent domain traps such as chroma bleed, `NoData` ringing, [floating-point](https://en.wikipedia.org/wiki/IEEE_754) mantissa bottlenecks, and unverified archival hazards.
 
 ## Lossless Raster and Scientific Array Selection {#sec-app-e-lossless}
 
@@ -28,9 +28,9 @@ START: Must reconstruction be bit-exact (or NaN-payload exact)?
 
 | Workload Target | First Choice | Runner-Up | Explicit Anti-Pattern to Avoid |
 | :--- | :--- | :--- | :--- |
-| Categorical labels / UI text | `PNG` / `WebP Lossless` / `JXL Modular` [@app_e_png3; @app_e_jpegxl] | `GeoTIFF` `PREDICTOR=1` + `ZSTD` | Any `4:2:0` chroma-subsampled lossy codec |
+| Categorical labels / UI text | `PNG` / `WebP Lossless` / `JXL Modular` [@app_e_png3; @app_e_jpegxl] | `GeoTIFF` `PREDICTOR=1` + `ZSTD` | Any `4:2:0` [chroma-subsampled](https://en.wikipedia.org/wiki/Chroma_subsampling) [lossy](https://en.wikipedia.org/wiki/Lossy_compression) codec |
 | 2D `float32` scientific grid | `Pcodec` [@app_e_pcodec] or `Zarr` + `Bitshuffle` + `Zstd` [@app_e_rfc8878] | `GeoTIFF` `PREDICTOR=3` + `ZSTD` | Unshuffled `DEFLATE`/`GZIP` on raw mantissas |
-| 16-bit diagnostic medical / EO | `JPEG-LS` lossless or `HTJ2K` `5/3` [@app_e_t814] | `CCSDS 121.0` (`libaec`) | Lossy perceptual presets on diagnostic archives |
+| 16-bit diagnostic medical / EO | `JPEG-LS` [lossless](https://en.wikipedia.org/wiki/Lossless_compression) or `HTJ2K` `5/3` [@app_e_t814] | `CCSDS 121.0` (`libaec`) | Lossy perceptual presets on diagnostic archives |
 
 : Lossless raster and multidimensional array selection summary. {#tbl-app-e-lossless}
 
@@ -98,7 +98,7 @@ START: Dataset lives on S3 / GCS / Azure Blob; clients slice subsets or zoom
 
 | Cloud Access Pattern | Optimal Container & Layout | Inner Chunk / Tile Size | Reference |
 | :--- | :--- | :--- | :--- |
-| Geospatial tile viewer / ROI crop | `COG 1.0` (`OGC 21-026`) + overviews | $256 \times 256$ or $512 \times 512$ | [@app_e_cog] |
+| Geospatial tile viewer / ROI crop | [`COG 1.0`](https://en.wikipedia.org/wiki/GeoTIFF) (`OGC 21-026`) + overviews | $256 \times 256$ or $512 \times 512$ | [@app_e_cog] |
 | Progressive resolution byte-range | `HTJ2K` (`RPCL` + `PLT`/`TLM`) | `64x64` code-blocks | [@app_e_t814] |
 | $N$D cloud scientific cube | `Zarr v3` sharded (`Pcodec` / `Zstd`) | `16–64 KB` inner / `16–64 MB` shard | [@app_e_zarr3; @app_e_pcodec] |
 
@@ -120,7 +120,7 @@ START: Power-constrained onboard instrument or noisy RF/optical link (BER > 0)
         +-- Add periodic JPEG RST markers / independent tiles + outer RS/LDPC FEC
 ```
 
-- **Hard constraint:** Never span a single stateful arithmetic or `LZ77` dictionary stream across an unframed noisy channel; isolate independent reset frames and pair coarse base layers with stronger `FEC` protection.
+- **Hard constraint:** Never span a single stateful arithmetic or `LZ77` dictionary stream across an unframed noisy channel; isolate independent reset frames and pair coarse base layers with stronger [`FEC`](https://en.wikipedia.org/wiki/Forward_error_correction) protection.
 
 ## Security, Compliance, and Long-Term Archival Horizons {#sec-app-e-archival}
 
@@ -141,11 +141,20 @@ START: Untrusted external inputs OR 50+ year preservation mandate (OAIS / LoC / 
 
 | Governance Mandate | Required Standard / Safeguard | Explicitly Prohibited | Reference |
 | :--- | :--- | :--- | :--- |
-| Document integrity | `CCITT Group 4`, `PNG` 1-bit, or lossless `JBIG2` refinement | Unverified lossy `JBIG2` symbol matching | [@app_e_t88] |
-| Multi-decade preservation | Open specs (`OAIS`, `LoC RFS`: `TIFF`, `PNG`, `JP2K 5/3`) | Proprietary black-box SDKs (`ECW`, `MrSID`) | [@app_e_oais; @app_e_loc_rfs] |
-| Untrusted decoder hardening | Hard pixel/memory ceilings + IFD loop guards + sandboxing | Unbounded decompression or unchecked recursion | [@app_e_png3] |
+| Document integrity | `CCITT Group 4`, `PNG` 1-bit, or lossless [`JBIG2`](https://en.wikipedia.org/wiki/JBIG2) refinement | Unverified lossy `JBIG2` symbol matching | [@app_e_t88] |
+| Multi-decade preservation | Open specs ([`OAIS`](https://en.wikipedia.org/wiki/Open_Archival_Information_System), `LoC RFS`: `TIFF`, `PNG`, `JP2K 5/3`) | Proprietary black-box SDKs (`ECW`, `MrSID`) | [@app_e_oais; @app_e_loc_rfs] |
+| Untrusted decoder hardening | Hard pixel/memory ceilings + IFD loop guards + [sandboxing](https://en.wikipedia.org/wiki/Sandbox_%28computer_security%29) | Unbounded decompression or unchecked recursion | [@app_e_png3] |
 
-: Security hardening and digital preservation checklist. {#tbl-app-e-archival}
+: Security hardening and [digital preservation](https://en.wikipedia.org/wiki/Digital_preservation) checklist. {#tbl-app-e-archival}
+
+## Recommended Videos {#sec-app-e-videos}
+
+The following external videos offer visual walkthroughs and technical talks related to this appendix's topics (supplementary material; normative definitions remain in the primary references below):
+
+- [**Compression - Computerphile**](https://www.youtube.com/watch?v=Lto-ajuqW3w) (*Computerphile*) — Introduces lossless versus lossy compression limits and how redundancy enables smaller representations.
+- [**zfp: Fast, Accurate Data Compression for Modern Supercomputing Applications**](https://www.youtube.com/watch?v=09Jl2ggiDuY) (*Lawrence Livermore National Laboratory*) — Explains how ZFP achieves high compression ratios on scientific floating-point arrays in fixed-accuracy mode.
+- [**Reed Solomon Encoding - Computerphile**](https://www.youtube.com/watch?v=fBRMaEAFLE0) (*Computerphile*) — Walks through Reed-Solomon forward error correction codes and how parity enables recovery from corrupted data blocks.
+- [**SERI Educational Webinar: Introduction to OAIS**](https://www.youtube.com/watch?v=MWITvx5yAEs) (*Council of State Archivists*) — Introduces the Open Archival Information System (OAIS) reference model for long-term digital preservation.
 
 ## References {#sec-app-e-references}
 

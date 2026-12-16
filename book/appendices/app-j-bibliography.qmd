@@ -7,36 +7,45 @@ This appendix curates primary textbooks, seminal journal articles, international
 
 ## Foundational Textbooks and Information Theory {#sec-app-j-foundations}
 
-- **Shannon (1948)** — *A Mathematical Theory of Communication* [@app_j_shannon1948]: The founding paper defining discrete entropy, source coding bounds, and noisy channel capacity. Essential reading for Part I.
-- **Cover & Thomas (2006)** — *Elements of Information Theory* (2nd ed.) [@app_j_cover2006]: The canonical graduate textbook covering AEP, Kraft–McMillan, Kolmogorov complexity, differential entropy, rate-distortion $R(D)$, and Slepian–Wolf/Wyner–Ziv distributed coding.
-- **MacKay (2003)** — *Information Theory, Inference, and Learning Algorithms* [@app_j_mackay2003]: Deeply intuitive presentation linking arithmetic coding, LDPC error correction, and Bayesian probability modeling; freely readable online.
-- **Sayood (2018)** — *Introduction to Data Compression* (5th ed.) [@app_j_sayood2018] & **Salomon (2008)** — *A Concise Introduction to Data Compression* [@app_j_salomon2008]: Broad engineering textbooks walking through Huffman, LZ77/78, BWT, scalar/vector quantization, and early multimedia standards.
+- **[Shannon](https://en.wikipedia.org/wiki/Claude_Shannon) (1948)** — *A Mathematical Theory of Communication* [@app_j_shannon1948]: The founding paper defining discrete entropy, source coding bounds, and noisy channel capacity. Essential reading for Part I.
+- **[Cover](https://en.wikipedia.org/wiki/Thomas_M._Cover) & Thomas (2006)** — *Elements of Information Theory* (2nd ed.) [@app_j_cover2006]: The canonical graduate textbook covering AEP, Kraft–McMillan, [Kolmogorov complexity](https://en.wikipedia.org/wiki/Kolmogorov_complexity), differential entropy, rate-distortion $R(D)$, and Slepian–Wolf/Wyner–Ziv distributed coding.
+- **[MacKay](https://en.wikipedia.org/wiki/David_J._C._MacKay) (2003)** — *Information Theory, Inference, and Learning Algorithms* [@app_j_mackay2003]: Deeply intuitive presentation linking arithmetic coding, LDPC error correction, and Bayesian probability modeling; freely readable online.
+- **Sayood (2018)** — *Introduction to Data Compression* (5th ed.) [@app_j_sayood2018] & **Salomon (2008)** — *A Concise Introduction to Data Compression* [@app_j_salomon2008]: Broad engineering textbooks walking through [Huffman](https://en.wikipedia.org/wiki/David_A._Huffman), LZ77/78, BWT, scalar/vector quantization, and early multimedia standards.
 - **Mahoney (2013)** — *Data Compression Explained* [@app_j_mahoney_dce]: Concise practitioner's guide to LZ77, context mixing (`PAQ`), and modern lossless entropy bounds.
 
 ## Entropy Coding, Wavelets, and Image Standards {#sec-app-j-codecs}
 
 - **Duda (2013)** — *Asymmetric Numeral Systems* [@app_j_duda2013]: Introduces `rANS` and `tANS`, explaining how single-state arithmetic encoding achieves arithmetic-coding density at table-lookup CPU speeds (implemented in `Zstd` and `JPEG XL`).
-- **Calderbank, Daubechies, Sweldens & Yeo (1998)** — *Wavelet Transforms That Map Integers to Integers* [@app_j_calderbank1998]: Establishes the lifting factorization behind reversible `CDF 5/3` lossless wavelet coding.
-- **Taubman & Marcellin (2002)** — *JPEG2000 Image Compression Fundamentals, Standards and Practice* [@app_j_taubman2002]: Comprehensive treatise on `EBCOT`, `PCRD-opt`, `MQ` arithmetic coding, and scalable `JPEG 2000` codestreams.
+- **Calderbank, [Daubechies](https://en.wikipedia.org/wiki/Ingrid_Daubechies), Sweldens & Yeo (1998)** — *Wavelet Transforms That Map Integers to Integers* [@app_j_calderbank1998]: Establishes the lifting factorization behind reversible `CDF 5/3` lossless wavelet coding.
+- **[Taubman](https://en.wikipedia.org/wiki/David_Taubman) & Marcellin (2002)** — *JPEG2000 Image Compression Fundamentals, Standards and Practice* [@app_j_taubman2002]: Comprehensive treatise on `EBCOT`, `PCRD-opt`, `MQ` arithmetic coding, and scalable `JPEG 2000` codestreams.
 
 ## Scientific Arrays, Quality Metrics, and Preservation {#sec-app-j-science}
 
 - **Lindstrom (2014)** — *Fixed-Rate Compressed Floating-Point Arrays* [@app_j_lindstrom2014]: Founding paper for `ZFP` ($4^d$ block transforms and embedded bit-plane truncation for random-access PDE memory arrays).
 - **Ainsworth, Tugluk, Whitney & Klasky (2019)** — *Multilevel Techniques for Compression and Reduction of Scientific Data — Quantitative Control of Accuracy in Derived Quantities* [@app_j_ainsworth2019qoi]: Rigorous dual-norm error bounds guaranteeing accuracy on derived Quantities of Interest (`MGARD`).
 - **Klöwer et al. (2021)** — *Compressing Atmospheric Data into Its Real Information Content* [@app_j_klower2021]: Introduces bitwise spatial mutual information to prune noisy trailing IEEE-754 mantissa bits (`xbitinfo`).
-- **Library of Congress (2024)** — *Recommended Formats Statement* [@app_j_loc_rfs]: Authoritative archival format guidance prioritizing open specifications and multi-decade bit-exact decodability.
+- **[Library of Congress](https://en.wikipedia.org/wiki/Library_of_Congress) (2024)** — *Recommended Formats Statement* [@app_j_loc_rfs]: Authoritative [archival](https://en.wikipedia.org/wiki/Digital_preservation) format guidance prioritizing open specifications and multi-decade bit-exact decodability.
 
 ## Neural Codecs, Perception–Distortion, and Frontier Hardware {#sec-app-j-future}
 
 - **Ballé et al. (2018)** — *Variational Image Compression with a Scale Hyperprior* [@app_j_balle2018]: Pioneered differentiable uniform-noise quantization training and spatially adaptive hyperprior scale estimation.
 - **Blau & Michaeli (2018)** — *The Perception–Distortion Tradeoff* [@app_j_blau2018]: Proves the universal trade-off separating MMSE distortion optimality from distributional realism (perfect realism costs at most $2 D_{\mathrm{MMSE}}$ in MSE).
-- **Project Silica Team, Microsoft Research (2026)** — *Laser Writing in Glass for Dense, Fast and Efficient Archival Data Storage* [@app_j_silica2026]: Demonstrates $4.8\text{ TB}$ in a $120\text{ mm}$ square, $2\text{ mm}$ thick glass plate (`301` layers), extends the method to lower-cost borosilicate glass, and reports accelerated-ageing tests on borosilicate voxels that suggest lifetimes above $10{,}000$ years.
+- **[Project Silica](https://en.wikipedia.org/wiki/Project_Silica) Team, Microsoft Research (2026)** — *Laser Writing in Glass for Dense, Fast and Efficient Archival Data Storage* [@app_j_silica2026]: Demonstrates $4.8\text{ TB}$ in a $120\text{ mm}$ square, $2\text{ mm}$ thick glass plate (`301` layers), extends the method to lower-cost borosilicate glass, and reports accelerated-ageing tests on borosilicate voxels that suggest lifetimes above $10{,}000$ years.
 
 ## Canonical Open-Source Codebases {#sec-app-j-repos}
 
 - **`facebook/zstd`** [@app_j_zstd]: Canonical `Zstandard` reference implementation and CLI/library (`LZ77` + `FSE`/`Huffman`).
 - **`libjxl/libjxl`** [@app_j_libjxl]: Official `JPEG XL` (`ISO/IEC 18181`) encoder/decoder implementing `VarDCT`, `Modular`, `Butteraugli`, and lossless JPEG-1 transcoding.
 - **`aous72/OpenJPH`** [@app_j_openjph]: High-throughput `HTJ2K` (`ISO/IEC 15444-15` / `ITU-T T.814`) C++ codec powering modern cloud geospatial and medical `RPCL` workloads.
+
+## Recommended Videos {#sec-app-j-videos}
+
+The following external videos offer visual walkthroughs and technical talks related to this appendix's topics (supplementary material; normative definitions remain in the primary references below):
+
+- [**Claude Shannon - Father of the Information Age**](https://www.youtube.com/watch?v=z2Whj_nL-x8) (*University of California Television (UCTV)*) — Profiles Claude Shannon's life and foundational contributions to digital logic and information theory.
+- [**How Huffman Trees Work - Computerphile**](https://www.youtube.com/watch?v=umTbivyJoiI) (*Computerphile*) — Explains David Huffman's optimal prefix tree construction algorithm and why symbol probabilities constrain code efficiency.
+- [**Ingrid Daubechies: Wavelet bases: roots, surprises and applications**](https://www.youtube.com/watch?v=tMV61BZCrhk) (*The Abel Prize*) — Features Ingrid Daubechies discussing the mathematical origins and image-analysis applications of wavelet bases.
+- [**Storing data for thousands of years | Microsoft Project Silica**](https://www.youtube.com/watch?v=-rfEYd4NGQg) (*Microsoft*) — Demonstrates Microsoft Project Silica's laser-written archival glass storage and automated library retrieval system.
 
 ## References {#sec-app-j-references}
 

@@ -7,12 +7,12 @@ This appendix documents the complete deterministic benchmark corpus materialized
 
 ## Corpus Architecture, Seeding, and Exact Footprint Totals {#sec-app-c-totals}
 
-Every dataset in `bench/cache/full_corpus/` is generated deterministically from domain-separated `SeedSequence([559677208, CRC32(dataset_id)])` `PCG64` streams [@app_c_oneill2014pcg] and verified with dual RFC 6234 SHA-256 checksums (`data_sha256` across raw uncompressed pixel bytes and `file_sha256` across serialized disk files) [@app_c_rfc6234] inside `bench/corpus/manifest.py`:
+Every dataset in `bench/cache/full_corpus/` is generated deterministically from domain-separated `SeedSequence([559677208, CRC32(dataset_id)])` `PCG64` streams [@app_c_oneill2014pcg] and verified with dual RFC 6234 [SHA-256](https://en.wikipedia.org/wiki/SHA-2) checksums (`data_sha256` across raw uncompressed pixel bytes and `file_sha256` across serialized disk files) [@app_c_rfc6234] inside `bench/corpus/manifest.py`:
 
 | Corpus Slice | Datasets | Uncompressed `raw_bytes` | On-Disk Size | Storage Format & Verification Contract |
 | :--- | :---: | :---: | :---: | :--- |
 | **`00_synthetic_grid` (`--profile=full`)** | `8` | `5,598,539,776 B` (`5,339.18 MiB`) | `706,870,262 B` (`674.12 MiB`) | `7` `GeoTIFF` (`TILED=YES`, `ZSTD_LEVEL=9`, `512x512` tiles [@app_c_gdal_gtiff]) + `1` raw `64x512x512` `float32` `.npy` cube (`67,108,864 B` raw) |
-| **`domains/` Categories `01..15` (`--full`)** | `63` | `424,941,568 B` (`405.26 MiB`) | `424,949,632 B` (`405.26 MiB`) | NumPy `.npy` arrays (`128 B` header per file); covers 100% of all `15` domain categories (`require_all_15=True`) |
+| **`domains/` Categories `01..15` (`--full`)** | `63` | `424,941,568 B` (`405.26 MiB`) | `424,949,632 B` (`405.26 MiB`) | [NumPy](https://en.wikipedia.org/wiki/NumPy) `.npy` arrays (`128 B` header per file); covers 100% of all `15` domain categories (`require_all_15=True`) |
 | **Combined `--profile=full` Manifest** | **`71`** | **`6,023,481,344 B` (`5,744.44 MiB` / `5.61 GiB`)** | **`1,131,819,894 B` (`1,079.39 MiB` / `1.05 GiB`)** | Subset of `50` datasets (`8` grid + up to `3` per domain category) evaluated across `80` codecs (`3,736` rows) in Phase 3 `bench_results.parquet` |
 | **Git-Bundled Open Anchors (`data/samples/`)** | `10` | `2,297,310 B` (`2.19 MiB`) | `2,297,310 B` (`2.19 MiB`) | Strictly `< 10 MiB` repository budget; CC0 1.0 / NASA-ESA Public Domain |
 
@@ -20,7 +20,7 @@ Every dataset in `bench/cache/full_corpus/` is generated deterministically from 
 
 ## Complete 17-Row Extended `example_grid` Layout (`101` Panels) {#sec-app-c-grid}
 
-Extending Kurt Schwehr's `83`-panel `gdal-autotest2` test grid (`Rows 0..13`), `bench/corpus/make_synthetic_grid.py` adds `Rows 14..16` (`18` additional scientific/compression stress panels) for **`101` total panels** laid out on a `(17, 6)` grid (each panel `1024 x 1024` pixels with `100`-px guard bands and margins rounded up to multiples of `32` in `--profile=full`, giving `19,232 x 6,848` (rows x columns) GeoTIFF dimensions; `256 x 256` panels with `100`-px margins giving `6,176 x 2,240` in `--profile=small`):
+Extending Kurt Schwehr's `83`-panel `gdal-autotest2` test grid (`Rows 0..13`), `bench/corpus/make_synthetic_grid.py` adds `Rows 14..16` (`18` additional scientific/compression stress panels) for **`101` total panels** laid out on a `(17, 6)` grid (each panel `1024 x 1024` pixels with `100`-px guard bands and margins rounded up to multiples of `32` in `--profile=full`, giving `19,232 x 6,848` (rows x columns) [GeoTIFF](https://en.wikipedia.org/wiki/GeoTIFF) dimensions; `256 x 256` panels with `100`-px margins giving `6,176 x 2,240` in `--profile=small`):
 
 | Row | Family / Regime | Panels | Exact `panel_id` Sequence (Left to Right) |
 | :---: | :--- | :---: | :--- |
@@ -130,18 +130,27 @@ All `10` bundled open/public-domain fixtures in `data/samples/` (`2,297,310` byt
 
 | Filename | Domain | Primary Attribution & Reference | License | Shape & Dtype | Size (`B`) | Full `SHA-256` Prefix |
 | :--- | :--- | :--- | :---: | :--- | ---: | :--- |
-| `chelsea_cat.png` | `12_imagery` | `scikit-image` `chelsea()` [@app_c_vanderwalt2014skimage] | `CC0 1.0` | `[300, 451, 3]` `uint8` | `218,916` | `d5358b6dce1701a0` |
+| `chelsea_cat.png` | `12_imagery` | [`scikit-image`](https://en.wikipedia.org/wiki/Scikit-image) `chelsea()` [@app_c_vanderwalt2014skimage] | `CC0 1.0` | `[300, 451, 3]` `uint8` | `218,916` | `d5358b6dce1701a0` |
 | `astronaut_nasa.png` | `07_ortho_oblique_sar` | NASA Great Images (`skimage.data` [@app_c_vanderwalt2014skimage]) | `Public Domain` | `[512, 512, 3]` `uint8` | `422,355` | `e51090bfeb7d3f85` |
-| `hubble_deep_field_crop.png` | `06_astronomy_fits` | NASA/ESA Hubble eXtreme Deep Field (`XDF`) center crop via `skimage.data.hubble_deep_field()` [@app_c_hubble_2012_37; @app_c_vanderwalt2014skimage] | `Public Domain` | `[512, 512, 3]` `uint8` | `480,778` | `dd0675ff6c1c3ace` |
+| `hubble_deep_field_crop.png` | `06_astronomy_fits` | NASA/ESA [Hubble eXtreme Deep Field](https://en.wikipedia.org/wiki/Hubble_Ultra-Deep_Field) (`XDF`) center crop via `skimage.data.hubble_deep_field()` [@app_c_hubble_2012_37; @app_c_vanderwalt2014skimage] | `Public Domain` | `[512, 512, 3]` `uint8` | `480,778` | `dd0675ff6c1c3ace` |
 | `moon_pd.png` | `06_astronomy_fits` | Lunar surface grayscale (`skimage.data` [@app_c_vanderwalt2014skimage]) | `Public Domain` | `[512, 512]` `uint8` | `43,620` | `75e4b79d403c0e0d` |
 | `text_corner_pd.png` | `08_ui_screenshots` | Wikimedia `Corner.png` (`skimage.data` [@app_c_vanderwalt2014skimage]) | `Public Domain` | `[172, 448]` `uint8` | `42,639` | `2118ab1dc0d946d6` |
-| `shepp_logan_phantom.npy` | `15_medical_imaging` | Shepp & Logan (1974) head phantom [@app_c_shepp1974phantom] | `CC0 / Math` | `[400, 400]` `float32` | `640,128` | `ce844530ab71597b` |
-| `astro_sample.fits` | `06_astronomy_fits` | Luminance of the `XDF` crop above, written locally as FITS with a WCS header via `astropy` (format reference: [@app_c_nasa_fits_samples]) | `Public Domain` | `[256, 256]` `float32` | `267,840` | `43165dba953ecff5` |
+| `shepp_logan_phantom.npy` | `15_medical_imaging` | [Shepp & Logan (1974) head phantom](https://en.wikipedia.org/wiki/Shepp%E2%80%93Logan_phantom) [@app_c_shepp1974phantom] | `CC0 / Math` | `[400, 400]` `float32` | `640,128` | `ce844530ab71597b` |
+| `astro_sample.fits` | `06_astronomy_fits` | Luminance of the `XDF` crop above, written locally as [FITS](https://en.wikipedia.org/wiki/FITS) with a WCS header via `astropy` (format reference: [@app_c_nasa_fits_samples]) | `Public Domain` | `[256, 256]` `float32` | `267,840` | `43165dba953ecff5` |
 | `sample_dem_int16.tif` | `04_elevation_dem` | Synthetic GeoTIFF (`EPSG:3857`, `NoData=-9999`) [@app_c_gdal_gtiff] | `CC0 1.0` | `[256, 256]` `int16` | `26,015` | `63ad10dcdd88264f` |
-| `sample_sar_slc_complex64.npy` | `07_ortho_oblique_sar` | Synthetic SAR SLC I/Q chip (modeled on Sentinel-1 [@app_c_sentinel1_esa]) | `CC0 1.0` | `[128, 128]` `complex64` | `131,200` | `3c946f5f3b0bc853` |
+| `sample_sar_slc_complex64.npy` | `07_ortho_oblique_sar` | Synthetic [SAR](https://en.wikipedia.org/wiki/Synthetic-aperture_radar) SLC I/Q chip (modeled on [Sentinel-1](https://en.wikipedia.org/wiki/Sentinel-1) [@app_c_sentinel1_esa]) | `CC0 1.0` | `[128, 128]` `complex64` | `131,200` | `3c946f5f3b0bc853` |
 | `sample_hycom_uvts.npz` | `14_ocean_flow_hycom` | Synthetic HYCOM 4D (`u, v, T, S` + `NaN`) [@app_c_hycom] | `CC0 1.0` | `[2, 4, 32, 32]` `float32` | `23,819` | `98865f4e60e46b36` |
 
 : Git-bundled `CC0` / Public-Domain open reference samples (`data/samples/`). Complete 64-character SHA-256 digests are stored in `data/PROVENANCE.md`. {#tbl-app-c-samples}
+
+## Recommended Videos {#sec-app-c-videos}
+
+The following external videos offer visual walkthroughs and technical talks related to this appendix's topics (supplementary material; normative definitions remain in the primary references below):
+
+- [**Data in Harmony: NASA's Harmonized Landsat and Sentinel-2 Project**](https://www.youtube.com/watch?v=63ljR84c85M) (*NASA Goddard*) — Explains how NASA aligns Landsat and Sentinel-2 multispectral observations onto a common grid for global Earth monitoring.
+- [**Flight Through the Hubble eXtreme Deep Field**](https://www.youtube.com/watch?v=0caR4ub-FTQ) (*Space Telescope Science Institute*) — Presents a 3D scientific visualization traversing roughly three thousand galaxies from the Hubble eXtreme Deep Field.
+- [**GEBCO (General Bathymetric Chart of The Oceans)**](https://www.youtube.com/watch?v=A-zIiM6uAzE) (*gebcoproject2010*) — Introduces the General Bathymetric Chart of the Oceans initiative and its global seafloor depth datasets.
+- [**Digital Elevation Model (DEM) | How Elevation Data Really Works**](https://www.youtube.com/watch?v=uuceFUdDA30) (*TotalBlend*) — Explains how Digital Elevation Models, DSMs, and DTMs represent 3D terrain surfaces from lidar and satellite measurements.
 
 ## References {#sec-app-c-references}
 
