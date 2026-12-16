@@ -368,7 +368,7 @@ def get_video_gpu_neural_adapters() -> list[CodecAdapter]:
             name="motion_jp2k",
             encoder="libopenjpeg",
             supports_lossless=True,
-            supports_lossy=True,
+            supports_lossy=False,
             extra_args=[],
             allow_uint16=True,
         ),

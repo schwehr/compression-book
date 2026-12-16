@@ -23,21 +23,25 @@ def _to_float_0_255(arr: np.ndarray, data_range: float | None = None) -> tuple[n
     if np.issubdtype(arr.dtype, np.uint16):
         return a * (255.0 / 65535.0), 255.0
     if data_range is not None and data_range > 0:
-        lo = float(np.nanmin(a))
-        lo = 0.0 if lo >= 0.0 and float(np.nanmax(a)) <= data_range else lo
-        return np.clip((a - lo) / data_range, 0.0, 1.0) * 255.0, 255.0
+        finite = a[np.isfinite(a)]
+        lo = float(np.min(finite)) if finite.size else 0.0
+        hi = float(np.max(finite)) if finite.size else 0.0
+        lo = 0.0 if lo >= 0.0 and hi <= data_range else lo
+        a_clean = np.where(np.isfinite(a), a, lo)
+        return np.clip((a_clean - lo) / data_range, 0.0, 1.0) * 255.0, 255.0
     finite = a[np.isfinite(a)]
     if finite.size == 0:
         return np.zeros_like(a), 255.0
     lo, hi = float(np.min(finite)), float(np.max(finite))
+    a_clean = np.where(np.isfinite(a), a, lo)
     if lo >= 0.0 and hi <= 1.0:
-        return a * 255.0, 255.0
+        return a_clean * 255.0, 255.0
     if lo >= 0.0 and hi <= 255.0:
-        return a, 255.0
+        return a_clean, 255.0
     span = hi - lo
     if span <= 0.0:
         return np.zeros_like(a), 255.0
-    return ((a - lo) / span) * 255.0, 255.0
+    return ((a_clean - lo) / span) * 255.0, 255.0
 
 
 def _to_rgb_unit(arr: np.ndarray, data_range: float | None = None) -> np.ndarray:
@@ -104,7 +108,7 @@ def compute_ssim(
         return 1.0 if np.allclose(r, t) else 0.0
     win_size = min(7, min_dim if min_dim % 2 == 1 else min_dim - 1)
 
-    return float(
+    val = float(
         sk_metrics.structural_similarity(
             r,
             t,
@@ -113,6 +117,7 @@ def compute_ssim(
             channel_axis=-1 if is_multichannel else None,
         )
     )
+    return float(np.clip(val, -1.0, 1.0))
 
 
 def _ssim_components_2d(

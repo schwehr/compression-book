@@ -92,6 +92,9 @@ class HDF5Adapter(CodecAdapter):
     def __init__(self, default_filter: str = "zstd", name: str | None = None) -> None:
         self.default_filter = default_filter.lower()
         self.name = name or f"hdf5_{self.default_filter}"
+        self.supports_lossy = self.default_filter in ("sz3", "zfp", "sperr")
+        self.supports_error_bound = self.supports_lossy
+        self.supports_lossless = not self.supports_lossy
 
     def is_available(self) -> bool:
         return _HAS_H5PY
@@ -490,7 +493,7 @@ class GRIB2Adapter(CodecAdapter):
     family = "containers"
     supported_dtypes = ("float32", "float64")
     supports_lossless = False
-    supports_lossy = True
+    supports_lossy = False
     supports_error_bound = False
     supports_random_access = False
 

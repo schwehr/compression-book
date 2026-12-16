@@ -1,0 +1,1100 @@
+[
+  {
+    "dataset_id": "noise_salt_pepper_uint8",
+    "domain": "01_noise_suite",
+    "dtype": "uint8",
+    "quant_comb": {
+      "aligned_fraction": 1.0,
+      "comb_detected": true,
+      "comb_score": 10.0,
+      "estimated_step": 128.01000000000002,
+      "mode": "global",
+      "unique_ratio": 1.430506017661981e-05
+    }
+  },
+  {
+    "codec": "jpeg1_444",
+    "dataset_id": "noise_salt_pepper_uint8",
+    "double_jpeg": {
+      "estimated_primary_q_step": 27,
+      "is_double_compressed": true,
+      "periodicity_score": 44.03380365540624,
+      "secondary_comb_ratio": 2.0543691577601355
+    },
+    "est_quality": 50.0,
+    "qtables_found": 1
+  },
+  {
+    "codec": "jpeg1_444",
+    "dataset_id": "noise_salt_pepper_uint8",
+    "double_jpeg": {
+      "estimated_primary_q_step": null,
+      "is_double_compressed": true,
+      "periodicity_score": 4.682530687161848,
+      "secondary_comb_ratio": 1.7294354945258206
+    },
+    "est_quality": 75.0,
+    "qtables_found": 1
+  },
+  {
+    "codec": "jpeg1_444",
+    "dataset_id": "noise_salt_pepper_uint8",
+    "double_jpeg": {
+      "estimated_primary_q_step": null,
+      "is_double_compressed": false,
+      "periodicity_score": 3.0461760704490155,
+      "secondary_comb_ratio": 1.5865174691167916
+    },
+    "est_quality": 90.0,
+    "qtables_found": 1
+  },
+  {
+    "dataset_id": "noise_uniform_uint8",
+    "domain": "01_noise_suite",
+    "dtype": "uint8",
+    "quant_comb": {
+      "aligned_fraction": 0.08176295561616663,
+      "comb_detected": false,
+      "comb_score": 0.8176295561616663,
+      "estimated_step": null,
+      "mode": "none",
+      "unique_ratio": 0.0012206984684048905
+    }
+  },
+  {
+    "codec": "jpeg1_444",
+    "dataset_id": "noise_uniform_uint8",
+    "double_jpeg": {
+      "estimated_primary_q_step": 38,
+      "is_double_compressed": true,
+      "periodicity_score": 10.858250400435903,
+      "secondary_comb_ratio": 1.8098934637549287
+    },
+    "est_quality": 50.0,
+    "qtables_found": 1
+  },
+  {
+    "codec": "jpeg1_444",
+    "dataset_id": "noise_uniform_uint8",
+    "double_jpeg": {
+      "estimated_primary_q_step": null,
+      "is_double_compressed": false,
+      "periodicity_score": 2.4701822471092054,
+      "secondary_comb_ratio": 1.6703701244568383
+    },
+    "est_quality": 75.0,
+    "qtables_found": 1
+  },
+  {
+    "codec": "jpeg1_444",
+    "dataset_id": "noise_uniform_uint8",
+    "double_jpeg": {
+      "estimated_primary_q_step": null,
+      "is_double_compressed": false,
+      "periodicity_score": 2.1145849881588257,
+      "secondary_comb_ratio": 1.1705577358274368
+    },
+    "est_quality": 90.0,
+    "qtables_found": 1
+  },
+  {
+    "dataset_id": "example_grid_cube3d_float32",
+    "domain": "00_synthetic_grid",
+    "dtype": "float32",
+    "mantissa": {
+      "detected_kept_mantissa_bits": 23,
+      "mantissa_bits_total": 23,
+      "subnormal_count": 0,
+      "trailing_zero_bits_mean": 0.9998474917854081,
+      "trailing_zero_bits_min": 0,
+      "truncated": false
+    }
+  },
+  {
+    "dataset_id": "noise_gaussian_float32",
+    "domain": "01_noise_suite",
+    "dtype": "float32",
+    "mantissa": {
+      "detected_kept_mantissa_bits": 23,
+      "mantissa_bits_total": 23,
+      "subnormal_count": 0,
+      "trailing_zero_bits_mean": 1.001260757446289,
+      "trailing_zero_bits_min": 0,
+      "truncated": false
+    },
+    "quant_comb": {
+      "aligned_fraction": 0.059294474432089114,
+      "comb_detected": false,
+      "comb_score": 0.6608696491746939,
+      "estimated_step": null,
+      "mode": "none",
+      "unique_ratio": 0.032982700413893076
+    }
+  },
+  {
+    "dataset_id": "spectral_pan_uint16",
+    "domain": "02_spectral_cubes",
+    "dtype": "uint16",
+    "quant_comb": {
+      "aligned_fraction": 0.05876995555894639,
+      "comb_detected": false,
+      "comb_score": 0.6973567082375768,
+      "estimated_step": null,
+      "mode": "none",
+      "unique_ratio": 0.04537088252684583
+    }
+  },
+  {
+    "dataset_id": "spectral_hyperspectral_224band_float32",
+    "domain": "02_spectral_cubes",
+    "dtype": "float32",
+    "mantissa": {
+      "detected_kept_mantissa_bits": 23,
+      "mantissa_bits_total": 23,
+      "subnormal_count": 0,
+      "trailing_zero_bits_mean": 1.0000258854457311,
+      "trailing_zero_bits_min": 0,
+      "truncated": false
+    }
+  },
+  {
+    "dataset_id": "sci_int8_grid",
+    "domain": "03_scientific_dtypes",
+    "dtype": "int8",
+    "quant_comb": {
+      "aligned_fraction": 1.0,
+      "comb_detected": true,
+      "comb_score": 71.27664862997521,
+      "estimated_step": 1.0,
+      "mode": "global",
+      "unique_ratio": 0.000766754150390625
+    }
+  },
+  {
+    "dataset_id": "sci_int32_grid",
+    "domain": "03_scientific_dtypes",
+    "dtype": "int32",
+    "quant_comb": {
+      "aligned_fraction": 0.07635498046875,
+      "comb_detected": false,
+      "comb_score": 0.5493101280644438,
+      "estimated_step": null,
+      "mode": "none",
+      "unique_ratio": 0.019321441650390625
+    }
+  },
+  {
+    "dataset_id": "spectral_sentinel2_13band_uint16",
+    "domain": "02_spectral_cubes",
+    "dtype": "uint16"
+  },
+  {
+    "dataset_id": "dem_lidar_dsm_float32",
+    "domain": "04_elevation_dem",
+    "dtype": "float32",
+    "mantissa": {
+      "detected_kept_mantissa_bits": 23,
+      "mantissa_bits_total": 23,
+      "subnormal_count": 0,
+      "trailing_zero_bits_mean": 1.002375128783887,
+      "trailing_zero_bits_min": 0,
+      "truncated": false
+    },
+    "quant_comb": {
+      "aligned_fraction": 0.06108374868512893,
+      "comb_detected": false,
+      "comb_score": 0.27550169577077466,
+      "estimated_step": null,
+      "mode": "none",
+      "unique_ratio": 0.04915897405648784
+    }
+  },
+  {
+    "dataset_id": "dem_bathymetry_coast_float32",
+    "domain": "04_elevation_dem",
+    "dtype": "float32",
+    "mantissa": {
+      "detected_kept_mantissa_bits": 23,
+      "mantissa_bits_total": 23,
+      "subnormal_count": 0,
+      "trailing_zero_bits_mean": 1.0034497686792578,
+      "trailing_zero_bits_min": 0,
+      "truncated": false
+    },
+    "quant_comb": {
+      "aligned_fraction": 0.059493327413108366,
+      "comb_detected": false,
+      "comb_score": 0.2678622379980461,
+      "estimated_step": null,
+      "mode": "none",
+      "unique_ratio": 0.049330274550432915
+    }
+  },
+  {
+    "dataset_id": "geophys_seismic_3d_float32",
+    "domain": "05_geophysical_insar",
+    "dtype": "float32",
+    "mantissa": {
+      "detected_kept_mantissa_bits": 23,
+      "mantissa_bits_total": 23,
+      "subnormal_count": 0,
+      "trailing_zero_bits_mean": 0.999785304069519,
+      "trailing_zero_bits_min": 0,
+      "truncated": false
+    }
+  },
+  {
+    "dataset_id": "sci_uint32_grid",
+    "domain": "03_scientific_dtypes",
+    "dtype": "uint32",
+    "quant_comb": {
+      "aligned_fraction": 0.07635498046875,
+      "comb_detected": false,
+      "comb_score": 0.5493101280644438,
+      "estimated_step": null,
+      "mode": "none",
+      "unique_ratio": 0.019321441650390625
+    }
+  },
+  {
+    "dataset_id": "geophys_insar_wrapped_float32",
+    "domain": "05_geophysical_insar",
+    "dtype": "float32",
+    "mantissa": {
+      "detected_kept_mantissa_bits": 23,
+      "mantissa_bits_total": 23,
+      "subnormal_count": 0,
+      "trailing_zero_bits_mean": 1.0001707077026367,
+      "trailing_zero_bits_min": 0,
+      "truncated": false
+    },
+    "quant_comb": {
+      "aligned_fraction": 0.08568731045795266,
+      "comb_detected": false,
+      "comb_score": 0.3923833590035371,
+      "estimated_step": null,
+      "mode": "none",
+      "unique_ratio": 0.04768830227545824
+    }
+  },
+  {
+    "dataset_id": "geophys_gravity_mag_float32",
+    "domain": "05_geophysical_insar",
+    "dtype": "float32",
+    "mantissa": {
+      "detected_kept_mantissa_bits": 23,
+      "mantissa_bits_total": 23,
+      "subnormal_count": 0,
+      "trailing_zero_bits_mean": 0.9985132217407227,
+      "trailing_zero_bits_min": 0,
+      "truncated": false
+    },
+    "quant_comb": {
+      "aligned_fraction": 0.05955196551526827,
+      "comb_detected": false,
+      "comb_score": 0.27278499878072193,
+      "estimated_step": null,
+      "mode": "none",
+      "unique_ratio": 0.047659692155105
+    }
+  },
+  {
+    "dataset_id": "astro_optical_poisson_float32",
+    "domain": "06_astronomy_fits",
+    "dtype": "float32",
+    "mantissa": {
+      "detected_kept_mantissa_bits": 15,
+      "mantissa_bits_total": 23,
+      "subnormal_count": 0,
+      "trailing_zero_bits_mean": 20.0113582611084,
+      "trailing_zero_bits_min": 8,
+      "truncated": true
+    },
+    "quant_comb": {
+      "aligned_fraction": 0.08468595624558928,
+      "comb_detected": false,
+      "comb_score": 0.8468595624558928,
+      "estimated_step": null,
+      "mode": "none",
+      "unique_ratio": 0.005135516603406512
+    }
+  },
+  {
+    "dataset_id": "astro_radio_cube_float32",
+    "domain": "06_astronomy_fits",
+    "dtype": "float32",
+    "mantissa": {
+      "detected_kept_mantissa_bits": 23,
+      "mantissa_bits_total": 23,
+      "subnormal_count": 0,
+      "trailing_zero_bits_mean": 1.0008726119995117,
+      "trailing_zero_bits_min": 0,
+      "truncated": false
+    },
+    "quant_comb": {
+      "aligned_fraction": 0.06056285643441607,
+      "comb_detected": false,
+      "comb_score": 31.319112589011173,
+      "estimated_step": null,
+      "mode": "none",
+      "unique_ratio": 0.020661275248431213
+    }
+  },
+  {
+    "dataset_id": "dem_srtm_terrain_int16",
+    "domain": "04_elevation_dem",
+    "dtype": "int16",
+    "quant_comb": {
+      "aligned_fraction": 0.4464847698792653,
+      "comb_detected": false,
+      "comb_score": 4.455467176673456,
+      "estimated_step": null,
+      "mode": "none",
+      "unique_ratio": 0.010042152243987107
+    }
+  },
+  {
+    "dataset_id": "rs_ortho_rgb_uint8",
+    "domain": "07_ortho_oblique_sar",
+    "dtype": "uint8",
+    "quant_comb": {
+      "aligned_fraction": 0.9457875096983953,
+      "comb_detected": true,
+      "comb_score": 79.24216518821325,
+      "estimated_step": 1.0010000000000001,
+      "mode": "block_lerc",
+      "unique_ratio": 0.0002586238746782596
+    }
+  },
+  {
+    "codec": "jpeg1_444",
+    "dataset_id": "rs_ortho_rgb_uint8",
+    "double_jpeg": {
+      "estimated_primary_q_step": 33,
+      "is_double_compressed": false,
+      "periodicity_score": 1.2055044974679314,
+      "secondary_comb_ratio": 27.656720842633927
+    },
+    "est_quality": 50.0,
+    "qtables_found": 2
+  },
+  {
+    "codec": "jpeg1_444",
+    "dataset_id": "rs_ortho_rgb_uint8",
+    "double_jpeg": {
+      "estimated_primary_q_step": 33,
+      "is_double_compressed": false,
+      "periodicity_score": 2.271464999311097,
+      "secondary_comb_ratio": 13.593069893973214
+    },
+    "est_quality": 75.0,
+    "qtables_found": 2
+  },
+  {
+    "codec": "jpeg1_444",
+    "dataset_id": "rs_ortho_rgb_uint8",
+    "double_jpeg": {
+      "estimated_primary_q_step": 34,
+      "is_double_compressed": true,
+      "periodicity_score": 18.78669027728614,
+      "secondary_comb_ratio": 6.2833775111607135
+    },
+    "est_quality": 90.0,
+    "qtables_found": 2
+  },
+  {
+    "dataset_id": "ui_desktop_terminal_rgb_uint8",
+    "domain": "08_ui_screenshots",
+    "dtype": "uint8"
+  },
+  {
+    "codec": "jpeg1_444",
+    "dataset_id": "ui_desktop_terminal_rgb_uint8",
+    "double_jpeg": {
+      "estimated_primary_q_step": 35,
+      "is_double_compressed": false,
+      "periodicity_score": 1.007663264284851,
+      "secondary_comb_ratio": 36.21207116816751
+    },
+    "est_quality": 50.0,
+    "qtables_found": 2
+  },
+  {
+    "codec": "jpeg1_444",
+    "dataset_id": "ui_desktop_terminal_rgb_uint8",
+    "double_jpeg": {
+      "estimated_primary_q_step": 37,
+      "is_double_compressed": false,
+      "periodicity_score": 1.007178097629211,
+      "secondary_comb_ratio": 36.1802555819562
+    },
+    "est_quality": 75.0,
+    "qtables_found": 2
+  },
+  {
+    "codec": "jpeg1_444",
+    "dataset_id": "ui_desktop_terminal_rgb_uint8",
+    "double_jpeg": {
+      "estimated_primary_q_step": 35,
+      "is_double_compressed": false,
+      "periodicity_score": 1.0062719846814752,
+      "secondary_comb_ratio": 36.15050615168977
+    },
+    "est_quality": 90.0,
+    "qtables_found": 2
+  },
+  {
+    "dataset_id": "rs_oblique_rgb_uint8",
+    "domain": "07_ortho_oblique_sar",
+    "dtype": "uint8",
+    "quant_comb": {
+      "aligned_fraction": 0.4788285109386027,
+      "comb_detected": false,
+      "comb_score": 62.93809846963654,
+      "estimated_step": null,
+      "mode": "none",
+      "unique_ratio": 0.0006723378283011311
+    }
+  },
+  {
+    "codec": "jpeg1_444",
+    "dataset_id": "rs_oblique_rgb_uint8",
+    "double_jpeg": {
+      "estimated_primary_q_step": 37,
+      "is_double_compressed": false,
+      "periodicity_score": 1.4613856128642266,
+      "secondary_comb_ratio": 27.439357212611604
+    },
+    "est_quality": 50.0,
+    "qtables_found": 2
+  },
+  {
+    "codec": "jpeg1_444",
+    "dataset_id": "rs_oblique_rgb_uint8",
+    "double_jpeg": {
+      "estimated_primary_q_step": 34,
+      "is_double_compressed": false,
+      "periodicity_score": 1.493897313207741,
+      "secondary_comb_ratio": 21.445050920758927
+    },
+    "est_quality": 75.0,
+    "qtables_found": 2
+  },
+  {
+    "codec": "jpeg1_444",
+    "dataset_id": "rs_oblique_rgb_uint8",
+    "double_jpeg": {
+      "estimated_primary_q_step": 34,
+      "is_double_compressed": false,
+      "periodicity_score": 1.7015918301032324,
+      "secondary_comb_ratio": 15.553824288504464
+    },
+    "est_quality": 90.0,
+    "qtables_found": 2
+  },
+  {
+    "dataset_id": "ui_browser_mixed_rgba_uint8",
+    "domain": "08_ui_screenshots",
+    "dtype": "uint8"
+  },
+  {
+    "dataset_id": "astro_ccd_int16",
+    "domain": "06_astronomy_fits",
+    "dtype": "int16",
+    "quant_comb": {
+      "aligned_fraction": 0.22504720669858286,
+      "comb_detected": false,
+      "comb_score": 2.2504720669858287,
+      "estimated_step": null,
+      "mode": "none",
+      "unique_ratio": 0.005173663430544165
+    }
+  },
+  {
+    "dataset_id": "rs_sar_slc_complex64",
+    "domain": "07_ortho_oblique_sar",
+    "dtype": "complex64",
+    "quant_comb": {
+      "aligned_fraction": 0.06032443876480574,
+      "comb_detected": false,
+      "comb_score": 8.204857544264987,
+      "estimated_step": null,
+      "mode": "none",
+      "unique_ratio": 0.03063190219153522
+    }
+  },
+  {
+    "dataset_id": "seq_rho_099_float32",
+    "domain": "10_temporal_sequences",
+    "dtype": "float32",
+    "mantissa": {
+      "detected_kept_mantissa_bits": 23,
+      "mantissa_bits_total": 23,
+      "subnormal_count": 0,
+      "trailing_zero_bits_mean": 0.9998703002929688,
+      "trailing_zero_bits_min": 0,
+      "truncated": false
+    },
+    "quant_comb": {
+      "aligned_fraction": 0.06085849434473288,
+      "comb_detected": false,
+      "comb_score": 0.7151715436167247,
+      "estimated_step": null,
+      "mode": "none",
+      "unique_ratio": 0.0425337122584829
+    }
+  },
+  {
+    "dataset_id": "cgi_phong_rgb_uint8",
+    "domain": "09_rendered_cgi",
+    "dtype": "uint8"
+  },
+  {
+    "codec": "jpeg1_444",
+    "dataset_id": "cgi_phong_rgb_uint8",
+    "double_jpeg": {
+      "estimated_primary_q_step": 35,
+      "is_double_compressed": false,
+      "periodicity_score": 1.1040531727128846,
+      "secondary_comb_ratio": 36.35503060342546
+    },
+    "est_quality": 50.0,
+    "qtables_found": 2
+  },
+  {
+    "codec": "jpeg1_444",
+    "dataset_id": "cgi_phong_rgb_uint8",
+    "double_jpeg": {
+      "estimated_primary_q_step": 34,
+      "is_double_compressed": false,
+      "periodicity_score": 1.007202955613589,
+      "secondary_comb_ratio": 36.11126008909275
+    },
+    "est_quality": 75.0,
+    "qtables_found": 2
+  },
+  {
+    "codec": "jpeg1_444",
+    "dataset_id": "cgi_phong_rgb_uint8",
+    "double_jpeg": {
+      "estimated_primary_q_step": 35,
+      "is_double_compressed": false,
+      "periodicity_score": 1.0235227450828714,
+      "secondary_comb_ratio": 35.201521164021166
+    },
+    "est_quality": 90.0,
+    "qtables_found": 2
+  },
+  {
+    "dataset_id": "cgi_gouraud_rgb_uint8",
+    "domain": "09_rendered_cgi",
+    "dtype": "uint8"
+  },
+  {
+    "codec": "jpeg1_444",
+    "dataset_id": "cgi_gouraud_rgb_uint8",
+    "double_jpeg": {
+      "estimated_primary_q_step": 33,
+      "is_double_compressed": false,
+      "periodicity_score": 1.0247482723317536,
+      "secondary_comb_ratio": 36.60097001763668
+    },
+    "est_quality": 50.0,
+    "qtables_found": 2
+  },
+  {
+    "codec": "jpeg1_444",
+    "dataset_id": "cgi_gouraud_rgb_uint8",
+    "double_jpeg": {
+      "estimated_primary_q_step": 33,
+      "is_double_compressed": false,
+      "periodicity_score": 1.1497076770112296,
+      "secondary_comb_ratio": 35.00435185185185
+    },
+    "est_quality": 75.0,
+    "qtables_found": 2
+  },
+  {
+    "codec": "jpeg1_444",
+    "dataset_id": "cgi_gouraud_rgb_uint8",
+    "double_jpeg": {
+      "estimated_primary_q_step": 33,
+      "is_double_compressed": false,
+      "periodicity_score": 1.1255281467339788,
+      "secondary_comb_ratio": 32.207720458553794
+    },
+    "est_quality": 90.0,
+    "qtables_found": 2
+  },
+  {
+    "dataset_id": "cgi_raytraced_hdr_float32",
+    "domain": "09_rendered_cgi",
+    "dtype": "float32",
+    "mantissa": {
+      "detected_kept_mantissa_bits": 23,
+      "mantissa_bits_total": 23,
+      "subnormal_count": 0,
+      "trailing_zero_bits_mean": 0.9986338393425955,
+      "trailing_zero_bits_min": 0,
+      "truncated": false
+    },
+    "quant_comb": {
+      "aligned_fraction": 0.059575464054876404,
+      "comb_detected": false,
+      "comb_score": 0.595754640548764,
+      "estimated_step": null,
+      "mode": "none",
+      "unique_ratio": 0.005716291881965324
+    }
+  },
+  {
+    "dataset_id": "cad_bilevel_bool",
+    "domain": "11_cad_blueprints",
+    "dtype": "bool",
+    "quant_comb": {
+      "aligned_fraction": 1.0,
+      "comb_detected": true,
+      "comb_score": 10.0,
+      "estimated_step": 1.0,
+      "mode": "global",
+      "unique_ratio": 9.536706784413207e-06
+    }
+  },
+  {
+    "dataset_id": "seq_rho_099_uint8",
+    "domain": "10_temporal_sequences",
+    "dtype": "uint8",
+    "quant_comb": {
+      "aligned_fraction": 0.07378073203761278,
+      "comb_detected": false,
+      "comb_score": 8.205214515955443,
+      "estimated_step": null,
+      "mode": "none",
+      "unique_ratio": 0.0010967212802075188
+    }
+  },
+  {
+    "dataset_id": "seq_rho_080_uint8",
+    "domain": "10_temporal_sequences",
+    "dtype": "uint8",
+    "quant_comb": {
+      "aligned_fraction": 0.1058574453069866,
+      "comb_detected": false,
+      "comb_score": 10.054965781575344,
+      "estimated_step": null,
+      "mode": "none",
+      "unique_ratio": 0.0012206984684048905
+    }
+  },
+  {
+    "dataset_id": "cad_schematic_gray_uint8",
+    "domain": "11_cad_blueprints",
+    "dtype": "uint8",
+    "quant_comb": {
+      "aligned_fraction": 0.9913025234126152,
+      "comb_detected": true,
+      "comb_score": 9.913025234126152,
+      "estimated_step": 228.01120000000003,
+      "mode": "global",
+      "unique_ratio": 0.0004005416849453547
+    }
+  },
+  {
+    "codec": "jpeg1_444",
+    "dataset_id": "cad_schematic_gray_uint8",
+    "double_jpeg": {
+      "estimated_primary_q_step": 38,
+      "is_double_compressed": false,
+      "periodicity_score": 1.008728319102094,
+      "secondary_comb_ratio": 36.50220244824634
+    },
+    "est_quality": 50.0,
+    "qtables_found": 1
+  },
+  {
+    "codec": "jpeg1_444",
+    "dataset_id": "cad_schematic_gray_uint8",
+    "double_jpeg": {
+      "estimated_primary_q_step": 37,
+      "is_double_compressed": false,
+      "periodicity_score": 1.0064328334612616,
+      "secondary_comb_ratio": 36.511280990364085
+    },
+    "est_quality": 75.0,
+    "qtables_found": 1
+  },
+  {
+    "codec": "jpeg1_444",
+    "dataset_id": "cad_schematic_gray_uint8",
+    "double_jpeg": {
+      "estimated_primary_q_step": 34,
+      "is_double_compressed": false,
+      "periodicity_score": 1.0072131255020507,
+      "secondary_comb_ratio": 36.49536244197521
+    },
+    "est_quality": 90.0,
+    "qtables_found": 1
+  },
+  {
+    "dataset_id": "map_topo_rgb_uint8",
+    "domain": "12_maps_charts_weather",
+    "dtype": "uint8",
+    "quant_comb": {
+      "aligned_fraction": 0.9193433023708253,
+      "comb_detected": true,
+      "comb_score": 9.193433023708252,
+      "estimated_step": 20.99199999999999,
+      "mode": "global",
+      "unique_ratio": 0.00021457590264929716
+    }
+  },
+  {
+    "codec": "jpeg1_444",
+    "dataset_id": "map_topo_rgb_uint8",
+    "double_jpeg": {
+      "estimated_primary_q_step": 35,
+      "is_double_compressed": false,
+      "periodicity_score": 1.2284581184599335,
+      "secondary_comb_ratio": 17.774946862065107
+    },
+    "est_quality": 50.0,
+    "qtables_found": 2
+  },
+  {
+    "codec": "jpeg1_444",
+    "dataset_id": "map_topo_rgb_uint8",
+    "double_jpeg": {
+      "estimated_primary_q_step": 38,
+      "is_double_compressed": false,
+      "periodicity_score": 1.097055517514204,
+      "secondary_comb_ratio": 17.311046622993526
+    },
+    "est_quality": 75.0,
+    "qtables_found": 2
+  },
+  {
+    "codec": "jpeg1_444",
+    "dataset_id": "map_topo_rgb_uint8",
+    "double_jpeg": {
+      "estimated_primary_q_step": 37,
+      "is_double_compressed": false,
+      "periodicity_score": 1.1397434200189183,
+      "secondary_comb_ratio": 17.592513560007145
+    },
+    "est_quality": 90.0,
+    "qtables_found": 2
+  },
+  {
+    "dataset_id": "map_weather_radar_rgba_uint8",
+    "domain": "12_maps_charts_weather",
+    "dtype": "uint8",
+    "quant_comb": {
+      "aligned_fraction": 1.0,
+      "comb_detected": true,
+      "comb_score": 10.0,
+      "estimated_step": 4.999625,
+      "mode": "block_lerc",
+      "unique_ratio": 8.595085521100935e-05
+    }
+  },
+  {
+    "dataset_id": "hycom_v_4d_float32",
+    "domain": "14_ocean_flow_hycom",
+    "dtype": "float32",
+    "mantissa": {
+      "detected_kept_mantissa_bits": 23,
+      "mantissa_bits_total": 23,
+      "subnormal_count": 0,
+      "trailing_zero_bits_mean": 0.9980299959208583,
+      "trailing_zero_bits_min": 0,
+      "truncated": false
+    },
+    "quant_comb": {
+      "aligned_fraction": 0.06231823847112588,
+      "comb_detected": false,
+      "comb_score": 0.21963310282982773,
+      "estimated_step": null,
+      "mode": "none",
+      "unique_ratio": 0.2934150394682177
+    }
+  },
+  {
+    "dataset_id": "vec_roads_aa_rgb_uint8",
+    "domain": "13_vector_roads",
+    "dtype": "uint8",
+    "quant_comb": {
+      "aligned_fraction": 0.8973707299395373,
+      "comb_detected": true,
+      "comb_score": 8.973707299395372,
+      "estimated_step": 27.0,
+      "mode": "global",
+      "unique_ratio": 2.861012035323962e-05
+    }
+  },
+  {
+    "codec": "jpeg1_444",
+    "dataset_id": "vec_roads_aa_rgb_uint8",
+    "double_jpeg": {
+      "estimated_primary_q_step": 35,
+      "is_double_compressed": false,
+      "periodicity_score": 1.0843958323214682,
+      "secondary_comb_ratio": 29.532304940755644
+    },
+    "est_quality": 50.0,
+    "qtables_found": 2
+  },
+  {
+    "codec": "jpeg1_444",
+    "dataset_id": "vec_roads_aa_rgb_uint8",
+    "double_jpeg": {
+      "estimated_primary_q_step": 34,
+      "is_double_compressed": false,
+      "periodicity_score": 1.0239923412164489,
+      "secondary_comb_ratio": 29.403049905855593
+    },
+    "est_quality": 75.0,
+    "qtables_found": 2
+  },
+  {
+    "codec": "jpeg1_444",
+    "dataset_id": "vec_roads_aa_rgb_uint8",
+    "double_jpeg": {
+      "estimated_primary_q_step": 37,
+      "is_double_compressed": false,
+      "periodicity_score": 1.025757931077852,
+      "secondary_comb_ratio": 29.48721481164304
+    },
+    "est_quality": 90.0,
+    "qtables_found": 2
+  },
+  {
+    "dataset_id": "vec_roads_aliased_mask_uint8",
+    "domain": "13_vector_roads",
+    "dtype": "uint8",
+    "quant_comb": {
+      "aligned_fraction": 1.0,
+      "comb_detected": true,
+      "comb_score": 10.0,
+      "estimated_step": 128.01000000000002,
+      "mode": "global",
+      "unique_ratio": 1.430506017661981e-05
+    }
+  },
+  {
+    "codec": "jpeg1_444",
+    "dataset_id": "vec_roads_aliased_mask_uint8",
+    "double_jpeg": {
+      "estimated_primary_q_step": 38,
+      "is_double_compressed": false,
+      "periodicity_score": 1.0248300303017952,
+      "secondary_comb_ratio": 33.20286783923147
+    },
+    "est_quality": 50.0,
+    "qtables_found": 1
+  },
+  {
+    "codec": "jpeg1_444",
+    "dataset_id": "vec_roads_aliased_mask_uint8",
+    "double_jpeg": {
+      "estimated_primary_q_step": 38,
+      "is_double_compressed": false,
+      "periodicity_score": 1.0292657252525386,
+      "secondary_comb_ratio": 33.04181898971945
+    },
+    "est_quality": 75.0,
+    "qtables_found": 1
+  },
+  {
+    "codec": "jpeg1_444",
+    "dataset_id": "vec_roads_aliased_mask_uint8",
+    "double_jpeg": {
+      "estimated_primary_q_step": 35,
+      "is_double_compressed": false,
+      "periodicity_score": 1.0309730398966235,
+      "secondary_comb_ratio": 33.21830594184576
+    },
+    "est_quality": 90.0,
+    "qtables_found": 1
+  },
+  {
+    "dataset_id": "hycom_temp_4d_float32",
+    "domain": "14_ocean_flow_hycom",
+    "dtype": "float32",
+    "mantissa": {
+      "detected_kept_mantissa_bits": 23,
+      "mantissa_bits_total": 23,
+      "subnormal_count": 0,
+      "trailing_zero_bits_mean": 0.9993839739281869,
+      "trailing_zero_bits_min": 0,
+      "truncated": false
+    },
+    "quant_comb": {
+      "aligned_fraction": 0.062214374740340674,
+      "comb_detected": false,
+      "comb_score": 1.0482551886142977,
+      "estimated_step": null,
+      "mode": "none",
+      "unique_ratio": 0.5620066472787703
+    }
+  },
+  {
+    "dataset_id": "med_mri_3d_int16",
+    "domain": "15_medical_imaging",
+    "dtype": "int16",
+    "quant_comb": {
+      "aligned_fraction": 0.06726716130385856,
+      "comb_detected": false,
+      "comb_score": 0.9529667664008805,
+      "estimated_step": null,
+      "mode": "none",
+      "unique_ratio": 0.002756108260695417
+    }
+  },
+  {
+    "dataset_id": "map_nautical_chart_rgb_uint8",
+    "domain": "12_maps_charts_weather",
+    "dtype": "uint8",
+    "quant_comb": {
+      "aligned_fraction": 0.9960041198573308,
+      "comb_detected": true,
+      "comb_score": 9.960041198573307,
+      "estimated_step": 29.98939999999999,
+      "mode": "global",
+      "unique_ratio": 0.00015735566194281791
+    }
+  },
+  {
+    "codec": "jpeg1_444",
+    "dataset_id": "map_nautical_chart_rgb_uint8",
+    "double_jpeg": {
+      "estimated_primary_q_step": 35,
+      "is_double_compressed": false,
+      "periodicity_score": 1.5068823306354677,
+      "secondary_comb_ratio": 36.40264648610374
+    },
+    "est_quality": 50.0,
+    "qtables_found": 2
+  },
+  {
+    "codec": "jpeg1_444",
+    "dataset_id": "map_nautical_chart_rgb_uint8",
+    "double_jpeg": {
+      "estimated_primary_q_step": 36,
+      "is_double_compressed": false,
+      "periodicity_score": 1.503134049987335,
+      "secondary_comb_ratio": 36.3889980527527
+    },
+    "est_quality": 75.0,
+    "qtables_found": 2
+  },
+  {
+    "codec": "jpeg1_444",
+    "dataset_id": "map_nautical_chart_rgb_uint8",
+    "double_jpeg": {
+      "estimated_primary_q_step": 35,
+      "is_double_compressed": false,
+      "periodicity_score": 1.5026021387208095,
+      "secondary_comb_ratio": 36.411970211561595
+    },
+    "est_quality": 90.0,
+    "qtables_found": 2
+  },
+  {
+    "dataset_id": "med_xray_uint16",
+    "domain": "15_medical_imaging",
+    "dtype": "uint16",
+    "quant_comb": {
+      "aligned_fraction": 0.060796505750634194,
+      "comb_detected": false,
+      "comb_score": 0.28212217219715174,
+      "estimated_step": null,
+      "mode": "none",
+      "unique_ratio": 0.04643899368670011
+    }
+  },
+  {
+    "dataset_id": "med_ct_hu_3d_int16",
+    "domain": "15_medical_imaging",
+    "dtype": "int16",
+    "quant_comb": {
+      "aligned_fraction": 0.06497835167559939,
+      "comb_detected": false,
+      "comb_score": 1.7511526069916763,
+      "estimated_step": null,
+      "mode": "none",
+      "unique_ratio": 0.0018310477026073357
+    }
+  },
+  {
+    "dataset_id": "hycom_u_4d_float32",
+    "domain": "14_ocean_flow_hycom",
+    "dtype": "float32",
+    "mantissa": {
+      "detected_kept_mantissa_bits": 23,
+      "mantissa_bits_total": 23,
+      "subnormal_count": 0,
+      "trailing_zero_bits_mean": 1.0001178914504307,
+      "trailing_zero_bits_min": 0,
+      "truncated": false
+    },
+    "quant_comb": {
+      "aligned_fraction": 0.05982550893228085,
+      "comb_detected": false,
+      "comb_score": 0.21450375423991094,
+      "estimated_step": null,
+      "mode": "none",
+      "unique_ratio": 0.28448275862068967
+    }
+  },
+  {
+    "dataset_id": "example_grid_uint8",
+    "domain": "00_synthetic_grid",
+    "dtype": "uint8"
+  },
+  {
+    "dataset_id": "example_grid_int16",
+    "domain": "00_synthetic_grid",
+    "dtype": "int16"
+  },
+  {
+    "dataset_id": "example_grid_float32",
+    "domain": "00_synthetic_grid",
+    "dtype": "float32",
+    "mantissa": {
+      "detected_kept_mantissa_bits": 23,
+      "mantissa_bits_total": 23,
+      "subnormal_count": 274968,
+      "trailing_zero_bits_mean": 11.06650921067342,
+      "trailing_zero_bits_min": 0,
+      "truncated": true
+    }
+  },
+  {
+    "dataset_id": "example_grid_float64",
+    "domain": "00_synthetic_grid",
+    "dtype": "float64",
+    "mantissa": {
+      "detected_kept_mantissa_bits": 52,
+      "mantissa_bits_total": 52,
+      "subnormal_count": 262144,
+      "trailing_zero_bits_mean": 30.69645937543654,
+      "trailing_zero_bits_min": 0,
+      "truncated": true
+    }
+  },
+  {
+    "dataset_id": "example_grid_complex64",
+    "domain": "00_synthetic_grid",
+    "dtype": "complex64"
+  },
+  {
+    "dataset_id": "example_grid_uint8_rgb",
+    "domain": "00_synthetic_grid",
+    "dtype": "uint8"
+  },
+  {
+    "dataset_id": "example_grid_uint16_spectral",
+    "domain": "00_synthetic_grid",
+    "dtype": "uint16"
+  }
+]

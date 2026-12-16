@@ -112,9 +112,11 @@ class _RangeHTTPRequestHandler(BaseHTTPRequestHandler):
         return target
 
     def _handle_request(self, send_body: bool) -> None:
+        self.close_connection = True
         target = self._resolve_target()
         if target is None:
             self.send_response(HTTPStatus.NOT_FOUND)
+            self.send_header("Connection", "close")
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
@@ -127,6 +129,7 @@ class _RangeHTTPRequestHandler(BaseHTTPRequestHandler):
             else:
                 self.tracker.record("HEAD", None, None, 0)
             self.send_response(HTTPStatus.OK)
+            self.send_header("Connection", "close")
             self.send_header("Accept-Ranges", "bytes")
             self.send_header("Content-Type", "application/octet-stream")
             self.send_header("Content-Length", str(file_size))
@@ -139,6 +142,7 @@ class _RangeHTTPRequestHandler(BaseHTTPRequestHandler):
         match = _RANGE_RE.match(range_hdr.strip())
         if match is None or (not match.group(1) and not match.group(2)):
             self.send_response(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
+            self.send_header("Connection", "close")
             self.send_header("Content-Range", f"bytes */{file_size}")
             self.send_header("Content-Length", "0")
             self.end_headers()
@@ -158,6 +162,7 @@ class _RangeHTTPRequestHandler(BaseHTTPRequestHandler):
 
         if start > end or start >= file_size:
             self.send_response(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
+            self.send_header("Connection", "close")
             self.send_header("Content-Range", f"bytes */{file_size}")
             self.send_header("Content-Length", "0")
             self.end_headers()
@@ -169,6 +174,7 @@ class _RangeHTTPRequestHandler(BaseHTTPRequestHandler):
         else:
             self.tracker.record("HEAD", start, end, 0)
         self.send_response(HTTPStatus.PARTIAL_CONTENT)
+        self.send_header("Connection", "close")
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("Content-Type", "application/octet-stream")
         self.send_header("Content-Range", f"bytes {start}-{end}/{file_size}")
@@ -187,6 +193,11 @@ class _RangeHTTPRequestHandler(BaseHTTPRequestHandler):
         self._handle_request(send_body=False)
 
 
+class _RangeThreadingHTTPServer(ThreadingHTTPServer):
+    request_queue_size = 128
+    daemon_threads = True
+
+
 class RangeCountingHTTPServer:
     """Embedded localhost ThreadingHTTPServer with Range support and request tracking."""
 
@@ -196,7 +207,7 @@ class RangeCountingHTTPServer:
         handler_cls = partial(
             _RangeHTTPRequestHandler, root_dir=self.root_dir, tracker=self.tracker
         )
-        self._httpd = ThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
+        self._httpd = _RangeThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
         self._thread: threading.Thread | None = None
 
     @property
@@ -267,12 +278,14 @@ def probe_geotiff_vsicurl(
                 "VSI_CACHE",
                 "CPL_VSIL_CURL_ALLOWED_EXTENSIONS",
                 "CPL_VSIL_CURL_USE_HEAD",
+                "GDAL_HTTP_MULTIRANGE",
             )
         }
         gdal.SetConfigOption("GDAL_DISABLE_READDIR_ON_OPEN", "EMPTY_DIR")
         gdal.SetConfigOption("VSI_CACHE", "FALSE")
         gdal.SetConfigOption("CPL_VSIL_CURL_ALLOWED_EXTENSIONS", ".tif,.tiff")
         gdal.SetConfigOption("CPL_VSIL_CURL_USE_HEAD", "YES")
+        gdal.SetConfigOption("GDAL_HTTP_MULTIRANGE", "SINGLE")
 
         try:
             t0 = time.perf_counter_ns()

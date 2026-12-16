@@ -2,19 +2,19 @@
 
 from __future__ import annotations
 
+import inspect
 import json
 import os
 import platform
 import resource
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
-
-import numpy as np
 
 
 @dataclass(frozen=True)
@@ -239,6 +239,24 @@ static double now_s(void) {
     return (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9;
 }
 
+static double peak_rss_mb(void) {
+    FILE* f = fopen("/proc/self/status", "r");
+    if (f) {
+        char line[256];
+        while (fgets(line, sizeof(line), f)) {
+            unsigned long kb = 0;
+            if (sscanf(line, "VmHWM: %lu kB", &kb) == 1) {
+                fclose(f);
+                return (double)kb / 1024.0;
+            }
+        }
+        fclose(f);
+    }
+    struct rusage ru;
+    getrusage(RUSAGE_SELF, &ru);
+    return (double)ru.ru_maxrss / 1024.0;
+}
+
 static size_t qoi_encode(const uint8_t* rgb, size_t n, uint8_t* out) {
     uint32_t index[64] = {0};
     uint8_t pr = 0, pg = 0, pb = 0;
@@ -414,12 +432,10 @@ int main(int argc, char** argv) {
     double dec_s = (now_s() - t0) / repeats;
 
     int ok = (dec_len == n) && (memcmp(src, dec, n) == 0);
-    struct rusage ru;
-    getrusage(RUSAGE_SELF, &ru);
-    double mb = (double)n / (1024.0 * 1024.0);
+    double mb = (double)n / 1e6;
     printf("{\"compressed_bytes\":%zu,\"encode_mb_s\":%.4f,\"decode_mb_s\":%.4f,\"peak_rss_mb\":%.4f,\"roundtrip_ok\":%s}\n",
            enc_len, mb / (enc_s > 1e-12 ? enc_s : 1e-12), mb / (dec_s > 1e-12 ? dec_s : 1e-12),
-           (double)ru.ru_maxrss / 1024.0, ok ? "true" : "false");
+           peak_rss_mb(), ok ? "true" : "false");
 
     free(src); free(enc); free(dec); free(tmp);
     return ok ? 0 : 5;
@@ -432,8 +448,25 @@ _CPP_SOURCE = r"""
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <sstream>
+#include <string>
 #include <sys/resource.h>
 #include <vector>
+
+static double peak_rss_mb() {
+    std::ifstream st("/proc/self/status");
+    std::string line;
+    while (std::getline(st, line)) {
+        if (line.rfind("VmHWM:", 0) == 0) {
+            std::istringstream iss(line.substr(6));
+            double kb = 0.0;
+            if (iss >> kb) return kb / 1024.0;
+        }
+    }
+    struct rusage ru{};
+    getrusage(RUSAGE_SELF, &ru);
+    return double(ru.ru_maxrss) / 1024.0;
+}
 
 static size_t qoi_encode(const uint8_t* rgb, size_t n, uint8_t* out) {
     uint32_t index[64] = {0};
@@ -576,12 +609,10 @@ int main(int argc, char** argv) {
     double dec_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() / repeats;
 
     bool ok = (dec_len == n) && (src == dec);
-    struct rusage ru{};
-    getrusage(RUSAGE_SELF, &ru);
-    double mb = double(n) / (1024.0 * 1024.0);
+    double mb = double(n) / 1e6;
     std::printf("{\"compressed_bytes\":%zu,\"encode_mb_s\":%.4f,\"decode_mb_s\":%.4f,\"peak_rss_mb\":%.4f,\"roundtrip_ok\":%s}\n",
                 enc_len, mb / std::max(enc_s, 1e-12), mb / std::max(dec_s, 1e-12),
-                double(ru.ru_maxrss) / 1024.0, ok ? "true" : "false");
+                peak_rss_mb(), ok ? "true" : "false");
     return ok ? 0 : 5;
 }
 """
@@ -776,7 +807,7 @@ fn main() {
     let dec_s = t1.elapsed().as_secs_f64() / (repeats as f64);
 
     let ok = src == dec;
-    let mb = (n as f64) / (1024.0 * 1024.0);
+    let mb = (n as f64) / 1e6;
     println!(
         "{{\"compressed_bytes\":{},\"encode_mb_s\":{:.4},\"decode_mb_s\":{:.4},\"peak_rss_mb\":{:.4},\"roundtrip_ok\":{}}}",
         enc.len(),
@@ -797,9 +828,28 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 )
+
+func peakRSSMB() float64 {
+	if raw, err := os.ReadFile("/proc/self/status"); err == nil {
+		for _, line := range strings.Split(string(raw), "\n") {
+			if strings.HasPrefix(line, "VmHWM:") {
+				fields := strings.Fields(strings.TrimPrefix(line, "VmHWM:"))
+				if len(fields) >= 1 {
+					if kb, err := strconv.ParseFloat(fields[0], 64); err == nil {
+						return kb / 1024.0
+					}
+				}
+			}
+		}
+	}
+	var ru syscall.Rusage
+	_ = syscall.Getrusage(syscall.RUSAGE_SELF, &ru)
+	return float64(ru.Maxrss) / 1024.0
+}
 
 func qoiEncode(rgb []byte, out []byte) int {
 	var index [64]uint32
@@ -1016,9 +1066,7 @@ func main() {
 	decS := time.Since(t1).Seconds() / float64(repeats)
 
 	ok := bytes.Equal(src, dec)
-	var ru syscall.Rusage
-	_ = syscall.Getrusage(syscall.RUSAGE_SELF, &ru)
-	mb := float64(n) / (1024.0 * 1024.0)
+	mb := float64(n) / 1e6
 	if encS < 1e-12 {
 		encS = 1e-12
 	}
@@ -1026,7 +1074,7 @@ func main() {
 		decS = 1e-12
 	}
 	fmt.Printf("{\"compressed_bytes\":%d,\"encode_mb_s\":%.4f,\"decode_mb_s\":%.4f,\"peak_rss_mb\":%.4f,\"roundtrip_ok\":%v}\n",
-		encLen, mb/encS, mb/decS, float64(ru.Maxrss)/1024.0, ok)
+		encLen, mb/encS, mb/decS, peakRSSMB(), ok)
 	if !ok {
 		os.Exit(5)
 	}
@@ -1263,7 +1311,7 @@ if (ok) {
     if (mem[decPtr + i] !== src[i]) { ok = false; break; }
   }
 }
-const mb = n / (1024 * 1024);
+const mb = n / 1e6;
 const rssMb = process.memoryUsage().rss / (1024 * 1024);
 console.log(JSON.stringify({
   compressed_bytes: encLen,
@@ -1278,6 +1326,8 @@ if (!ok) process.exit(5);
 
 def make_test_payload(size_bytes: int = 512 * 1024, seed: int = 559677208) -> bytes:
     """Create a deterministic smooth-plus-structured RGB-aligned test payload."""
+    import numpy as np
+
     # Ensure multiple of 3 for QOI RGB24
     n = max(3, (size_bytes // 3) * 3)
     n_px = n // 3
@@ -1290,7 +1340,18 @@ def make_test_payload(size_bytes: int = 512 * 1024, seed: int = 559677208) -> by
     return rgb.tobytes()
 
 
-def _bench_python(algorithm: str, data: bytes, repeats: int) -> dict[str, Any]:
+def _python_peak_rss_mb() -> float:
+    status = Path("/proc/self/status")
+    if status.exists():
+        for line in status.read_text(encoding="utf-8", errors="ignore").splitlines():
+            if line.startswith("VmHWM:"):
+                parts = line.split()
+                if len(parts) >= 2:
+                    return float(parts[1]) / 1024.0
+    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0
+
+
+def _bench_python_in_proc(algorithm: str, data: bytes, repeats: int) -> dict[str, Any]:
     enc_fn = _py_qoi_encode if algorithm == "qoi_like" else _py_rle_delta_encode
     dec_fn = _py_qoi_decode if algorithm == "qoi_like" else _py_rle_delta_decode
     n = len(data)
@@ -1308,15 +1369,43 @@ def _bench_python(algorithm: str, data: bytes, repeats: int) -> dict[str, Any]:
 
     if dec != data:
         raise RuntimeError(f"Python {algorithm} roundtrip mismatch!")
-    mb = n / (1024.0 * 1024.0)
-    rss_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0
+    mb = n / 1e6
     return {
         "compressed_bytes": len(enc),
         "encode_mb_s": mb / max(enc_s, 1e-12),
         "decode_mb_s": mb / max(dec_s, 1e-12),
-        "peak_rss_mb": rss_mb,
+        "peak_rss_mb": _python_peak_rss_mb(),
         "roundtrip_ok": True,
     }
+
+
+def _bench_python(algorithm: str, data_file: Path, repeats: int) -> dict[str, Any]:
+    py_script = data_file.parent / "bench_py.py"
+    src_parts = [
+        "import json, resource, sys, time",
+        "from pathlib import Path",
+        "from typing import Any",
+        inspect.getsource(_py_qoi_encode),
+        inspect.getsource(_py_qoi_decode),
+        inspect.getsource(_py_rle_delta_encode),
+        inspect.getsource(_py_rle_delta_decode),
+        inspect.getsource(_python_peak_rss_mb),
+        inspect.getsource(_bench_python_in_proc),
+        "if __name__ == '__main__':",
+        "    data = Path(sys.argv[2]).read_bytes()",
+        "    print(json.dumps(_bench_python_in_proc(sys.argv[1], data, int(sys.argv[3]))))",
+    ]
+    py_script.write_text("\n\n".join(src_parts) + "\n", encoding="utf-8")
+    proc = subprocess.run(
+        [sys.executable, str(py_script), algorithm, str(data_file), str(repeats)],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    if proc.returncode == 0 and proc.stdout.strip():
+        return json.loads(proc.stdout.strip().splitlines()[-1])
+    return _bench_python_in_proc(algorithm, data_file.read_bytes(), repeats)
 
 
 def run_lang_compare(
@@ -1513,7 +1602,7 @@ def run_lang_compare(
 
             # Pure Python (use capped repeats/size if very large so CI stays fast)
             py_repeats = min(repeats, 2)
-            py_metrics = _bench_python(alg, payload, py_repeats)
+            py_metrics = _bench_python(alg, data_file, py_repeats)
             if ref_comp_bytes is not None and int(py_metrics["compressed_bytes"]) != ref_comp_bytes:
                 raise RuntimeError(
                     f"Python {alg} size mismatch: {py_metrics['compressed_bytes']} vs {ref_comp_bytes}"

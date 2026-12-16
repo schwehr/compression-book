@@ -33,7 +33,7 @@ flowchart TD
 | **Phase 0** | Decisions (`D1` Decided; `D2`–`D10`), `AGENTS.md`, `LEDGER.md`, Quarto scaffold & tooling | P0 | `REQ-PED-04`, `REQ-PED-05`, `REQ-PED-06`, `REQ-PED-07`, `REQ-PED-09`, `D1`–`D10` | ✅ Done |
 | **Phase 1** | Primary-source research dossiers (`23` dossiers, 100% linked), link check & multi-model review | P0 | `REQ-CONT-02`..`21`, `REQ-PED-04`, `REQ-PED-09` | ✅ Done |
 | **Phase 2** | Benchmark corpus (`example_grid` + 15 domains), adapters, `lang_compare`, metrics & probes | P0 | `REQ-BENCH-01`..`11`, `REQ-BENCH-11`, `REQ-BENCH-13` | ✅ Done |
-| **Phase 3** | Empirical `--full` benchmark runs, cross-language runs, complexity census, figures & multi-model review | P0 | `REQ-BENCH-04`..`11`, `REQ-BENCH-11`, `REQ-BENCH-13`, `REQ-PED-03`, `REQ-PED-09` | ⬜ Not Started |
+| **Phase 3** | Empirical `--full` benchmark runs, cross-language runs, complexity census, figures & multi-model review | P0 | `REQ-BENCH-04`..`11`, `REQ-BENCH-11`, `REQ-BENCH-13`, `REQ-PED-03`, `REQ-PED-09` | ✅ Done |
 | **Phase 4** | Book drafting: Parts I–V (Ch 1–23 `.qmd`) + tested companion code + multi-model review | P0 | `REQ-CONT-01`..`09`, `REQ-PED-01`, `REQ-PED-02`, `REQ-PED-09` | ✅ Done |
 | **Phase 5** | Book drafting: Parts VI–IX (Ch 24–39 `.qmd`, incl. Ch 28 Languages) + empirical spotlights + multi-model review | P0 | `REQ-CONT-10`..`17`, `REQ-CONT-21`, `REQ-BENCH-12`, `REQ-BENCH-13`, `REQ-PED-01`, `REQ-PED-02`, `REQ-PED-09` | ⬜ Not Started |
 | **Phase 6** | Book drafting: Parts X–XI (Ch 40–44 `.qmd`), Front Matter (`FM-1`–`FM-3`) & Appendices `A`–`J` + multi-model review | P0/P1 | `REQ-CONT-18`..`20`, `REQ-PED-01`, `REQ-PED-08`, `REQ-PED-09` | ⬜ Not Started |
@@ -127,15 +127,15 @@ Each dossier logs verified primary citations (specs, papers, source code, patent
 
 ### Phase 3: Empirical Benchmark Runs, Analysis & Figure Generation
 
-- [ ] **3.1** `[B]` Run `--profile=full` lossless & near-lossless benchmark across all datasets, dtypes, and thread counts (`1, 4`); verify `bench_results.parquet`.
-- [ ] **3.2** `[B]` Run `--profile=full` lossy rate-distortion sweeps across HVS and scientific task evaluators; verify `distortion_results.parquet` and HVS-vs-science correlation tables.
-- [ ] **3.3** `[B]` Run random-access subset, 3D slice, overview retrieval, and local HTTP range-request amplification suite; verify `random_access.parquet`.
-- [ ] **3.4** `[B]` Run corruption, missing-chunk, prefix-truncation, partial-decode, forensic detection, and `lang_compare.py` probe suites; verify `corruption_matrix.parquet` and `lang_comparison.parquet`.
-- [ ] **3.5** `[B]` Run `complexity.py` census across all benchmarked codec libraries; verify `complexity_census.csv`.
-- [ ] **3.6** `[C]` Write `figures/make_figures.py` and generate all publication SVG/PNG charts, RD frontiers, Pareto plots, language comparison charts, and `example_grid`-style overshoot/nodata contact sheets; update `figures/LICENSES.md`.
-- [ ] **3.7** `[V]` Verify SHA-256 corpus manifests, `--full` completeness (zero unflagged missing cells), and contact-sheet visual inspection.
-- [ ] **3.8** `[M]` Run independent multi-model LLM verification (≥2 distinct model families) on Phase 3 empirical tables, metric divergence interpretations, and generated figures; archive in `reviews/` and reconcile in `LEDGER.md`.
-- [ ] **3.9** `[G]` Check in Phase 3 summary Parquet/CSV results, `figures/make_figures.py`, generated figures, and `LEDGER.md` run records to git.
+- [x] **3.1** `[B]` Run `--profile=full` lossless & near-lossless benchmark across all datasets, dtypes, and thread counts (`1, 4`); verify `bench_results.parquet`.
+- [x] **3.2** `[B]` Run `--profile=full` lossy rate-distortion sweeps across HVS and scientific task evaluators; verify `distortion_results.parquet` and HVS-vs-science correlation tables.
+- [x] **3.3** `[B]` Run random-access subset, 3D slice, overview retrieval, and local HTTP range-request amplification suite; verify `random_access.parquet`.
+- [x] **3.4** `[B]` Run corruption, missing-chunk, prefix-truncation, partial-decode, forensic detection, and `lang_compare.py` probe suites; verify `corruption_matrix.parquet` and `lang_comparison.parquet`.
+- [x] **3.5** `[B]` Run `complexity.py` census across all benchmarked codec libraries; verify `complexity_census.csv`.
+- [x] **3.6** `[C]` Write `figures/make_figures.py` and generate all publication SVG/PNG charts, RD frontiers, Pareto plots, language comparison charts, and `example_grid`-style overshoot/nodata contact sheets; update `figures/LICENSES.md`.
+- [x] **3.7** `[V]` Verify SHA-256 corpus manifests, `--full` completeness (zero unflagged missing cells), and contact-sheet visual inspection.
+- [x] **3.8** `[M]` Run independent multi-model LLM verification (≥2 distinct model families) on Phase 3 empirical tables, metric divergence interpretations, and generated figures; archive in `reviews/` and reconcile in `LEDGER.md`.
+- [x] **3.9** `[G]` Check in Phase 3 summary Parquet/CSV results, `figures/make_figures.py`, generated figures, and `LEDGER.md` run records to git.
 
 ---
 

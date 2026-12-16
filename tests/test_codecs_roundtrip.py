@@ -299,3 +299,112 @@ def test_partial_decode_truncation_safety(tmp_path: Path) -> None:
             res = adapter.partial_decode(trunc, {})
             assert isinstance(res, PartialResult)
             assert res.crashed is False
+
+
+def test_sperr_rejects_nonfinite_without_crash() -> None:
+    adapter = get_adapter("sperr")
+    assert adapter is not None
+    if not adapter.is_available():
+        pytest.skip("sperr unavailable")
+    arr_nan = np.zeros((8, 32, 32), dtype=np.float32)
+    arr_nan[0, 0, 0] = np.nan
+    assert adapter.supports_array(arr_nan, {"lossless": False}) is False
+    arr_inf = np.zeros((8, 32, 32), dtype=np.float32)
+    arr_inf[0, 0, 0] = np.inf
+    assert adapter.supports_array(arr_inf, {"lossless": False}) is False
+
+
+def test_gtiff_chw_spectral_tile_size() -> None:
+    adapter = get_adapter("gtiff_zstd_9")
+    assert adapter is not None and adapter.is_available()
+    chw = np.zeros((8, 512, 512), dtype=np.uint16)
+    opts = adapter._build_options(chw, {"lossless": True})
+    assert "BLOCKXSIZE=256" in opts
+    assert "BLOCKYSIZE=256" in opts
+
+
+def test_avif_lossless_and_ccitt_binary_guard(tmp_path: Path) -> None:
+    avif = get_adapter("avif")
+    if avif is not None and avif.is_available():
+        rgb = np.random.default_rng(11).integers(0, 256, size=(64, 64, 3), dtype=np.uint8)
+        p = tmp_path / "exact.avif"
+        avif.encode(rgb, p, {"lossless": True})
+        dec = avif.decode(p, {"lossless": True}).array
+        assert np.array_equal(rgb, dec)
+
+    ccitt = get_adapter("gtiff_ccittfax4")
+    if ccitt is not None and ccitt.is_available():
+        gray = np.arange(64 * 64, dtype=np.uint8).reshape(64, 64)
+        binary = (gray % 2).astype(np.uint8)
+        assert ccitt.supports_array(gray, {"lossless": True}) is False
+        assert ccitt.supports_array(binary, {"lossless": True}) is True
+
+
+def test_lossy_parameter_mappings_vary_output(tmp_path: Path) -> None:
+    yy, xx = np.mgrid[0:64, 0:64]
+    f32 = (10.0 * np.sin(xx / 4.0) * np.cos(yy / 5.0)).astype(np.float32)
+    for cname in ("zfp_accuracy", "sz3", "sperr"):
+        adapter = get_adapter(cname)
+        if adapter is None or not adapter.is_available():
+            continue
+        p_fine = tmp_path / f"{cname}_fine.bin"
+        p_coarse = tmp_path / f"{cname}_coarse.bin"
+        enc_fine = adapter.encode(f32, p_fine, {"lossless": False, "max_z_error": 1e-4})
+        enc_coarse = adapter.encode(f32, p_coarse, {"lossless": False, "max_z_error": 1.0})
+        dec_fine = adapter.decode(p_fine, {}).array
+        dec_coarse = adapter.decode(p_coarse, {}).array
+        err_fine = float(np.max(np.abs(f32 - dec_fine)))
+        err_coarse = float(np.max(np.abs(f32 - dec_coarse)))
+        assert enc_fine.compressed_bytes > enc_coarse.compressed_bytes
+        assert err_fine < err_coarse
+
+    rgb = np.clip(
+        128.0 + 45.0 * np.sin(xx / 3.0) * np.cos(yy / 4.0) + np.random.default_rng(7).normal(0, 10, (64, 64)),
+        0,
+        255,
+    ).astype(np.uint8)
+    rgb3 = np.stack([rgb, np.roll(rgb, 3, 1), np.roll(rgb, 5, 0)], axis=-1)
+
+    htj2k = get_adapter("htj2k")
+    if htj2k is not None and htj2k.is_available():
+        p_ll = tmp_path / "ht_ll.j2c"
+        p_ly = tmp_path / "ht_ly.j2c"
+        e_ll = htj2k.encode(rgb3, p_ll, {"lossless": True})
+        e_ly = htj2k.encode(rgb3, p_ly, {"lossless": False, "reversible": False, "level": 0.02})
+        d_ly = htj2k.decode(p_ly, {}).array
+        assert not np.array_equal(rgb3, d_ly)
+        assert e_ly.compressed_bytes < e_ll.compressed_bytes
+
+    jxl = get_adapter("jxl_vardct")
+    if jxl is not None and jxl.is_available():
+        p_hi = tmp_path / "jxl_d05.jxl"
+        p_lo = tmp_path / "jxl_d60.jxl"
+        e_hi = jxl.encode(rgb3, p_hi, {"lossless": False, "distance": 0.5})
+        e_lo = jxl.encode(rgb3, p_lo, {"lossless": False, "distance": 6.0})
+        d_hi = jxl.decode(p_hi, {}).array
+        d_lo = jxl.decode(p_lo, {}).array
+        rmse_hi = float(np.sqrt(np.mean((rgb3.astype(float) - d_hi.astype(float)) ** 2)))
+        rmse_lo = float(np.sqrt(np.mean((rgb3.astype(float) - d_lo.astype(float)) ** 2)))
+        assert e_hi.compressed_bytes > e_lo.compressed_bytes
+        assert rmse_hi < rmse_lo
+
+
+def test_p0_dtype_nan_and_lossless_flags() -> None:
+    htj2k = get_adapter("htj2k")
+    if htj2k is not None and htj2k.is_available():
+        f32 = np.zeros((32, 32), dtype=np.float32)
+        assert htj2k.supports_array(f32, {"lossless": False}) is False
+        assert htj2k.supports_array(f32, {"lossless": True}) is True
+
+    zfp = get_adapter("zfp_accuracy")
+    if zfp is not None and zfp.is_available():
+        f32_nan = np.zeros((32, 32), dtype=np.float32)
+        f32_nan[0, 0] = np.nan
+        assert zfp.supports_array(f32_nan, {"lossless": False}) is False
+
+    h5 = get_adapter("hdf5_zstd")
+    assert h5 is not None and h5.supports_lossy is False
+    jxl_m = get_adapter("jxl_modular")
+    assert jxl_m is not None and jxl_m.supports_lossy is False
+    jp53 = get_adapter("jp2k_53_lrcp")
+    assert jp53 is not None and jp53.supports_lossy is False

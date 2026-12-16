@@ -1,0 +1,35 @@
+{
+  "datasets_run": 50,
+  "forensics_checked": 86,
+  "outputs": {
+    "bench_results": "27ddb4ad05ff76354ba03b8aa21f3933845eaeb0d0b0d962354418f8a6a97f87",
+    "complexity_census": "407229a34ddc7a03a48401cd79b0df4cb0f6bb6d0cbe4ed8e0af6f60c31af941",
+    "corruption_matrix": "84f2ec7c6e099b64908eac29b8f0c0e281e618f089839a17f57db802ba18f2c0",
+    "distortion_results": "22838a74bbd48c4ddc2549ae9bdb3dd8090be194d482cabe5e450f02837a609a",
+    "hvs_science_correlations": "9954f05d2cc0d83fcfd2b9610d0f89f8e5fa66b72917f3637148bc419da245bd",
+    "lang_comparison": "f5b784f515680abe32585cb179e528a34f29168aaa6fb9f6d10fd0de4b491bd4",
+    "random_access": "04c4b2fbbfe51b6eb5ea4c1750ab718cb2b1de3f4d64747257fd8ed2d14c7976"
+  },
+  "profile": "full",
+  "run_id": "20261216T014044Z_5362d8c0",
+  "seed": 559677208,
+  "shard_run_ids": [
+    "20261213T184048Z_a47a8d22",
+    "20261213T185457Z_35d46d8b",
+    "20261213T193301Z_c38f3407",
+    "20261216T004328Z_940b91a7"
+  ],
+  "suites": [
+    "complexity",
+    "corruption",
+    "forensics",
+    "lang_compare",
+    "lossless",
+    "lossy",
+    "random_access"
+  ],
+  "threads": [
+    1,
+    4
+  ]
+}

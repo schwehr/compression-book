@@ -71,7 +71,7 @@ class JP2OpenJPEGAdapter(CodecAdapter):
         self.reversible = reversible
         self.progression = progression.upper()
         self.supports_lossless = reversible
-        self.supports_lossy = True
+        self.supports_lossy = not reversible
         self.name = name or (
             f"jp2k_{'53' if reversible else '97'}_{self.progression.lower()}"
         )
@@ -251,6 +251,8 @@ class HTJ2KAdapter(CodecAdapter):
     def supports_array(self, array: np.ndarray, mode_cfg: dict[str, Any] | None = None) -> bool:
         if not super().supports_array(array, mode_cfg):
             return False
+        if str(array.dtype) == "float32" and mode_cfg and mode_cfg.get("lossless") is False:
+            return False
         if array.ndim == 2:
             return True
         if array.ndim == 3:
@@ -269,8 +271,16 @@ class HTJ2KAdapter(CodecAdapter):
         dst = Path(dst_path)
         dst.parent.mkdir(parents=True, exist_ok=True)
         arr = np.ascontiguousarray(array)
-        level = float(cfg.get("level", 0.0))
-        reversible = bool(cfg.get("reversible", level == 0.0))
+        if cfg.get("lossless") is False:
+            reversible = bool(cfg.get("reversible", False))
+            if "level" in cfg:
+                level = float(cfg["level"])
+            else:
+                quality = float(cfg.get("quality", 80))
+                level = max(0.002, (100.0 - quality) / 1000.0)
+        else:
+            level = float(cfg.get("level", 0.0))
+            reversible = bool(cfg.get("reversible", level == 0.0))
         prog_order = str(cfg.get("prog_order", "RPCL")).upper()
         resolutions = int(cfg.get("resolutions", 6))
         tile = cfg.get("tile", None)
@@ -586,8 +596,8 @@ class CCSDS123ReferenceAdapter(CodecAdapter):
     family = "wavelets_rs"
     supported_dtypes = ("uint8", "int8", "uint16", "int16")
     supports_lossless = True
-    supports_lossy = True
-    supports_error_bound = True
+    supports_lossy = False
+    supports_error_bound = False
     supports_random_access = False
 
     def is_available(self) -> bool:

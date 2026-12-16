@@ -591,7 +591,7 @@ def compute_domain_metrics(
             "domain_task_pass": bool(res["sam_deg"] <= 1.0 and res["ndvi_drift_mae"] <= 0.02),
             **res,
         }
-    if any(k in d for k in ("sar", "insar", "radar", "geophys")):
+    if (np.iscomplexobj(ref) and "sar" in d) or any(k in d for k in ("insar", "radar", "geophys")):
         res = compute_sar_metrics(ref, test)
         return {
             "domain_metric_name": "phase_coherence_err",

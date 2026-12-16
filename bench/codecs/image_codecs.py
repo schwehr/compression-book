@@ -566,7 +566,10 @@ class AVIFAdapter(CodecAdapter):
         cfg = mode_cfg or {}
         dst = Path(dst_path)
         dst.parent.mkdir(parents=True, exist_ok=True)
-        level = int(cfg.get("level", cfg.get("quality", 80)))
+        if bool(cfg.get("lossless", False)):
+            level = 100
+        else:
+            level = int(cfg.get("level", cfg.get("quality", 80)))
         speed = int(cfg.get("speed", 6))
         threads = int(cfg.get("threads", 1))
         arr = np.ascontiguousarray(array)
@@ -615,7 +618,7 @@ class JPEGXLAdapter(CodecAdapter):
         self.name = name
         self.mode = mode  # "modular" or "vardct"
         self.supports_lossless = self.mode == "modular"
-        self.supports_lossy = True
+        self.supports_lossy = self.mode != "modular"
 
     def is_available(self) -> bool:
         return _HAS_IMAGECODECS and imagecodecs.JPEGXL.available
@@ -641,7 +644,12 @@ class JPEGXLAdapter(CodecAdapter):
             distance = float(cfg.get("distance", 0.0))
             lossless = bool(cfg.get("lossless", distance == 0.0))
         else:
-            distance = float(cfg.get("distance", 1.0))
+            if "distance" in cfg:
+                distance = float(cfg["distance"])
+            elif "quality" in cfg:
+                distance = max(0.1, (100.0 - float(cfg["quality"])) * 0.1)
+            else:
+                distance = 1.0
             lossless = bool(cfg.get("lossless", False))
 
         kwargs: dict[str, Any] = {
@@ -698,6 +706,7 @@ class OpenEXRAdapter(CodecAdapter):
         self.compression = compression.upper()
         self.name = name or f"exr_{self.compression.lower()}"
         self.supports_lossless = self.compression in ("PIZ", "ZIP", "ZIPS", "RLE", "NONE")
+        self.supports_lossy = not self.supports_lossless
         if self.compression == "B44":
             self.supported_dtypes = ("float16",)
 

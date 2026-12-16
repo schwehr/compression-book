@@ -232,3 +232,17 @@ def test_complexity_metrics(tmp_path: Path) -> None:
         rows = list(csv.DictReader(fh))
     assert len(rows) == 1
     assert rows[0]["codec"] == "MINI"
+
+
+def test_hvs_nan_sanitization_and_optical_sar_routing() -> None:
+    ref = np.linspace(1.0, 50.0, 64 * 64, dtype=np.float32).reshape(64, 64)
+    ref[:10, :10] = np.nan
+    test = ref.copy()
+    test[10:, 10:] += np.float32(0.5)
+    h = compute_hvs_metrics(ref, test, enable_external=False)
+    for k in ("ssim", "ms_ssim", "vif", "delta_e2000", "flip"):
+        assert np.isfinite(h[k]), f"HVS metric {k} returned non-finite on NaN-masked input: {h[k]}"
+
+    rgb_u8 = np.zeros((32, 32, 3), dtype=np.uint8)
+    d_res = compute_domain_metrics("07_ortho_oblique_sar", rgb_u8, rgb_u8)
+    assert d_res["domain_metric_name"] != "phase_coherence_err"

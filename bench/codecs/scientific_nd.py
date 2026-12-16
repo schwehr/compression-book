@@ -315,7 +315,10 @@ class ZFPAdapter(CodecAdapter):
             return False
         if array.ndim not in (1, 2, 3, 4):
             return False
-        return not (self.mode != "reversible" and np.issubdtype(array.dtype, np.integer))
+        if self.mode != "reversible" and np.issubdtype(array.dtype, np.integer):
+            return False
+        # ZFP 4x4 block transform has no validity mask; NaN/Inf corrupts neighboring pixels
+        return bool(np.all(np.isfinite(array)))
 
     def encode(
         self,
@@ -342,7 +345,9 @@ class ZFPAdapter(CodecAdapter):
             elif mode == "precision":
                 level = int(cfg.get("precision", cfg.get("level", 16)))
             elif mode == "accuracy":
-                level = float(cfg.get("tolerance", cfg.get("abs_err", cfg.get("level", 1e-2))))
+                level = float(
+                    cfg.get("tolerance", cfg.get("abs_err", cfg.get("max_z_error", cfg.get("level", 1e-2))))
+                )
             else:
                 level = None
             threads = int(cfg.get("threads", 1))
@@ -359,7 +364,9 @@ class ZFPAdapter(CodecAdapter):
             elif mode == "precision":
                 kw["precision"] = int(cfg.get("precision", 16))
             elif mode == "accuracy":
-                kw["tolerance"] = float(cfg.get("tolerance", cfg.get("abs_err", 1e-2)))
+                kw["tolerance"] = float(
+                    cfg.get("tolerance", cfg.get("abs_err", cfg.get("max_z_error", 1e-2)))
+                )
             t0 = time.perf_counter_ns()
             encoded = zfpy.compress_numpy(arr, **kw)
             encode_s = (time.perf_counter_ns() - t0) / 1e9
@@ -430,7 +437,7 @@ class SZ3Adapter(CodecAdapter):
             "ABS_OR_REL": imagecodecs.SZ3.MODE.ABS_OR_REL,
         }
         ic_mode = mode_map[mode_str]
-        abs_err = cfg.get("abs", cfg.get("abs_err", cfg.get("tolerance", 1e-2)))
+        abs_err = cfg.get("abs", cfg.get("abs_err", cfg.get("tolerance", cfg.get("max_z_error", 1e-2))))
         rel_err = cfg.get("rel", cfg.get("rel_err"))
 
         t0 = time.perf_counter_ns()
@@ -514,7 +521,10 @@ class SPERRAdapter(CodecAdapter):
         return _HAS_IMAGECODECS and imagecodecs.SPERR.available
 
     def supports_array(self, array: np.ndarray, mode_cfg: dict[str, Any] | None = None) -> bool:
-        return super().supports_array(array, mode_cfg) and array.ndim in (2, 3)
+        if not super().supports_array(array, mode_cfg) or array.ndim not in (2, 3):
+            return False
+        # Upstream SPERR C++ library segfaults on NaN/Inf inputs
+        return bool(np.all(np.isfinite(array)))
 
     def encode(
         self,
@@ -532,7 +542,9 @@ class SPERRAdapter(CodecAdapter):
             "PSNR": imagecodecs.SPERR.MODE.PSNR,
             "BPP": imagecodecs.SPERR.MODE.BPP,
         }
-        level = float(cfg.get("tolerance", cfg.get("abs_err", cfg.get("level", 1e-2))))
+        level = float(
+            cfg.get("tolerance", cfg.get("abs_err", cfg.get("max_z_error", cfg.get("level", 1e-2))))
+        )
         threads = int(cfg.get("threads", 1))
 
         t0 = time.perf_counter_ns()

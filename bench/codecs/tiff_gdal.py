@@ -222,7 +222,11 @@ class GDALGTiffAdapter(CodecAdapter):
         if self.compression in ("CCITTRLE", "CCITTFAX3", "CCITTFAX4"):
             if array.ndim != 2:
                 return False
-            return str(array.dtype) in ("bool", "uint8")
+            if str(array.dtype) == "bool":
+                return True
+            if str(array.dtype) == "uint8":
+                return bool(np.all((array == 0) | (array == 1)))
+            return False
         if self.compression == "WEBP":
             if array.ndim != 3 or str(array.dtype) != "uint8":
                 return False
@@ -242,8 +246,10 @@ class GDALGTiffAdapter(CodecAdapter):
             tiled = cfg.get("tiled", False)
         if tiled:
             opts.append("TILED=YES")
-            bx = int(cfg.get("blockxsize", min(256, max(16, ((array.shape[-1] if array.ndim == 2 else array.shape[1]) // 16) * 16))))
-            by = int(cfg.get("blockysize", min(256, max(16, (array.shape[0] // 16) * 16))))
+            bands_first, _ = _split_hw_bands(array)
+            _, im_h, im_w = bands_first.shape
+            bx = int(cfg.get("blockxsize", min(256, max(16, (im_w // 16) * 16))))
+            by = int(cfg.get("blockysize", min(256, max(16, (im_h // 16) * 16))))
             bx = max(16, (bx // 16) * 16)
             by = max(16, (by // 16) * 16)
             opts.append(f"BLOCKXSIZE={bx}")
@@ -619,8 +625,8 @@ class TIFFPixarLogAdapter(CodecAdapter):
     name = "tiff_pixarlog"
     family = "tiff_gdal"
     supported_dtypes = ("uint8",)
-    supports_lossless = False
-    supports_lossy = True
+    supports_lossless = True
+    supports_lossy = False
     supports_error_bound = False
     supports_random_access = False
 
@@ -729,7 +735,7 @@ class TIFFJXLAdapter(CodecAdapter):
     def supports_array(self, array: np.ndarray, mode_cfg: dict[str, Any] | None = None) -> bool:
         if not super().supports_array(array, mode_cfg):
             return False
-        return array.ndim in (2, 3)
+        return array.ndim == 2 or (array.ndim == 3 and array.shape[2] <= 4)
 
     def encode(
         self,
@@ -743,6 +749,11 @@ class TIFFJXLAdapter(CodecAdapter):
         comp_args: dict[str, Any] = {}
         if "distance" in cfg:
             comp_args["distance"] = float(cfg["distance"])
+            comp_args["lossless"] = False
+        elif cfg.get("lossless") is False:
+            quality = float(cfg.get("quality", 85))
+            comp_args["distance"] = max(0.1, (100.0 - quality) * 0.1)
+            comp_args["lossless"] = False
         elif "lossless" in cfg:
             comp_args["lossless"] = bool(cfg["lossless"])
         else:
@@ -882,7 +893,7 @@ def get_tiff_gdal_adapters() -> list[CodecAdapter]:
             "WEBP",
             supported_dtypes=("uint8",),
             supports_lossless=True,
-            supports_lossy=True,
+            supports_lossy=False,
             default_options={"webp_lossless": True},
         ),
         GDALGTiffAdapter(

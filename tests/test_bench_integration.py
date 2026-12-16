@@ -54,10 +54,10 @@ def test_diagnostic_diff_colors_and_figures(tmp_path: Path) -> None:
     res_dir = tmp_path / "results"
     res_dir.mkdir()
     pd.DataFrame(
-        [{"codec": "ZSTD", "ratio": 2.4, "enc_mb_s": 350.0, "dec_mb_s": 900.0}]
+        [{"codec": "ZSTD", "domain": "01_noise", "mode_cfg": '{"lossless": true}', "threads": 1, "ratio": 2.4, "enc_mb_s": 350.0, "dec_mb_s": 900.0}]
     ).to_parquet(res_dir / "bench_results.parquet", index=False)
     pd.DataFrame(
-        [{"codec": "JPEG", "bpp": 1.2, "psnr": 34.5}]
+        [{"codec": "JPEG", "bpp": 1.2, "psnr": 34.5, "ssim": 0.96, "nrmse": 0.04}]
     ).to_parquet(res_dir / "distortion_results.parquet", index=False)
     pd.DataFrame(
         [{"codec": "QOI", "c_cpp_rust_loc": 350}]
@@ -74,12 +74,12 @@ def test_diagnostic_diff_colors_and_figures(tmp_path: Path) -> None:
 
     fig_dir = tmp_path / "figures"
     created = generate_all_figures(res_dir, fig_dir)
-    assert len(created) == 7
+    assert len(created) == 10
     for p in created:
         assert p.exists()
         assert p.stat().st_size > 0
     with Image.open(fig_dir / "ch26" / "overshoot_contact_sheet.png") as im:
-        assert im.size == (128, 128)
+        assert im.size == (264, 128)
 
 
 def test_runner_small_profile_all_schemas(tmp_path: Path) -> None:
@@ -113,4 +113,5 @@ def test_runner_small_profile_all_schemas(tmp_path: Path) -> None:
 
     manifest = json.loads((out_dir / "run_manifest.json").read_text(encoding="utf-8"))
     assert manifest["profile"] == "small"
-    assert len(manifest["outputs"]) == 6
+    assert (out_dir / "hvs_science_correlations.csv").exists()
+    assert len(manifest["outputs"]) == 7
