@@ -30,8 +30,10 @@ This glossary consolidates core terms, acronyms, container tags, and metrics acr
 ## B {#sec-app-h-b}
 
 - **`b` / `B`:** Lowercase `b` denotes **bit**; uppercase `B` denotes **byte** ($8\text{ bits}$).
+- **`BAG` (Bathymetric Attributed Grid):** Open Navigation Surface `HDF5` profile for gridded bathymetry storing an elevation band together with a per-cell uncertainty band (Chapter 12).
 - **`BAQ` / `FDBAQ` / `BFPQ` / `ECBAQ`:** Spaceborne raw SAR echo quantizers: Block Adaptive Quantization (`BAQ`), Flexible Dynamic BAQ (`FDBAQ`, Sentinel-1), Block Floating-Point Quantization (`BFPQ`), and Entropy-Constrained BAQ (`ECBAQ`).
 - **`Basis Universal` / `KTX2`:** GPU-ready container (`KTX2`) wrapping supercompressed universal texture intermediate formats (`ETC1S`, `UASTC`) transcodable at load time to `BCn`/`ASTC`.
+- **`Bathymetry` / `Hydrography`:** Bathymetry is the measured depth and shape of the seafloor; hydrography is the discipline that surveys and charts it for safe navigation. Not to be confused with hydrology, the study of water movement over and through land (Chapter 12).
 - **`BC1`–`BC7`:** Fixed-rate $4 \times 4$-texel GPU Block Compression formats (`DXT1`–`BPTC`) supporting $O(1)$ hardware random sampling.
 - **`BCW`:** Block-based predictive or bidirectional context weighting used in lossless raster coding.
 - **`BER` (Bit Error Rate):** Probability per transmitted bit of inversion across noisy RF, optical, or storage channels.
@@ -143,6 +145,7 @@ This glossary consolidates core terms, acronyms, container tags, and metrics acr
 - **`ICER`:** Progressive wavelet spaceborne image compressor developed by NASA JPL for Mars rovers with localized spatial error containment.
 - **`ICT` / `RCT`:** Irreversible (floating-point YCbCr) and Reversible (exact integer) JPEG 2000 Color Transforms [@app_h_t800].
 - **`IFD` (Image File Directory):** Linked metadata table structure inside Classic `TIFF` (`32-bit` offsets) and `BigTIFF` (`64-bit` offsets).
+- **`IHO S-44` / `TVU`:** International Hydrographic Organization *Standards for Hydrographic Surveys*; caps Total Vertical Uncertainty of a depth $d$ at $\sqrt{a^2 + (b \cdot d)^2}$ (95% confidence) with $a$, $b$ set per survey order (Chapter 12).
 - **`Information Bottleneck`:** Task-oriented rate-distortion principle minimizing $I(X; T) - \beta I(T; Y)$ relative to target variable $Y$.
 - **`INR` (Implicit Neural Representation):** Representing rasters as continuous coordinate-to-value neural networks (`SIREN`, `COIN`, `COOL-CHIC`).
 - **`JBIG` (`T.82`) / `JBIG2` (`T.88`):** Bi-level document standards; lossy `JBIG2` pattern matching risks semantic glyph substitution unless lossless refinement is enforced.
@@ -221,6 +224,7 @@ This glossary consolidates core terms, acronyms, container tags, and metrics acr
 - **`Reverse Water-Filling`:** Optimal Gaussian bit-allocation rule matching error variance $D_k = \min(\lambda, \sigma_k^2)$ equally across active eigenmodes.
 - **`RLE` (Run-Length Encoding):** Replacing consecutive identical symbols (`PackBits`, `RLE` masks) with `(count, value)` pairs.
 - **`RPCL` / `LRCP` / `RLCP`:** JPEG 2000 progression orders interleaving Resolution, Position, Component, and Quality Layer packets [@app_h_t800].
+- **`S-102`:** `IHO` Bathymetric Surface product specification; an `HDF5` profile carrying depth (positive down) and uncertainty bands (Chapter 12).
 - **`SAM` / `SID`:** Spectral Angle Mapper and Spectral Information Divergence comparing hyperspectral pixel vectors independently of illumination scale.
 - **`SAR` (Synthetic Aperture Radar):** Active coherent microwave imaging storing unfocused raw I/Q echoes (`BAQ`/`FDBAQ`) or detected/SLC backscatter.
 - **`Shannon Lower Bound` (`SLB`):** Universal MSE lower bound $h(X) - \frac{1}{2}\log_2(2\pi e D)$ tight for Gaussian sources.

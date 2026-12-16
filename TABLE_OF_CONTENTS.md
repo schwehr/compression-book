@@ -111,7 +111,7 @@ Expanded section-by-section blueprint for Front Matter (`FM-1`–`FM-3`), all 44
 - **Ch 12: Scientific, Engineering, and Downstream-Task Fidelity Metrics (`ch12-scientific-metrics.qmd`)**
   - 12.1 Core Intuition: Why "Visually Identical" Can Mean Scientifically Broken
   - 12.2 Worked Example: A High-SSIM Lossy DEM Breaking D8 Watershed Stream Networks
-  - 12.3 DEM Geomorphometry (Slope, Aspect, TPI, Curvature, Hydrological Flow)
+  - 12.3 DEM Geomorphometry (Slope, Aspect, TPI, Curvature, Hydrological Flow) and Bathymetry (Hydrographic `IHO S-44` Vertical Uncertainty)
   - 12.4 Multispectral/Hyperspectral Fidelity (`SAM`, `SID`, NDVI, Spectral Unmixing) and SAR (`ENL`, RCS, InSAR Phase)
   - 12.5 Ocean/Atmosphere Physics (HYCOM KE, $\nabla \cdot \mathbf{u}$, Vorticity), Astronomy (Photometry, PSF), Medical (HU, Dice, AUC), and ML Drift
   - 12.6 Human vs. Scientific Fidelity Reconciliation Framework
@@ -343,6 +343,6 @@ Expanded section-by-section blueprint for Front Matter (`FM-1`–`FM-3`), all 44
 - **Appendix E: Printable Decision Trees & Domain Selection Playbooks (`app-e-decision-trees.qmd`)** — Printable ASCII decision flowcharts & 1-page sheets per domain.
 - **Appendix F: Security Vulnerability (CVE) Catalog & Safe-Decoding Checklist (`app-f-security-cve-catalog.qmd`)** — Verified CVE catalog + production hardening checklist.
 - **Appendix G: Standards, Specifications & Patent/IPR Directory (`app-g-standards-patents.qmd`)** — Linked standards index + patent families & expiration status.
-- **Appendix H: Glossary of Terms, Acronyms & Mathematical Notation (`app-h-glossary.qmd`)** — 226 cross-domain glossary entries with stable `#sec-app-h-<letter>` anchors.
+- **Appendix H: Glossary of Terms, Acronyms & Mathematical Notation (`app-h-glossary.qmd`)** — 230 cross-domain glossary entries with stable `#sec-app-h-<letter>` anchors.
 - **Appendix I: Command-Line & Python Engineering Cookbook (`app-i-cookbook.qmd`)** — Tested recipes for `gdal_translate`, `gdaladdo`, `tiffinfo`/`tiffdump`, `h5dump`, `zarr`, `imagecodecs`, `numcodecs`, `pcodec`, `zfpy`, `openjph`.
 - **Appendix J: Annotated Bibliography & Curated Further Reading (`app-j-bibliography.qmd`)** — Grouped textbooks, papers, standards portals, and open-source codebases (100% linked).

@@ -50,9 +50,9 @@ Compare a sunlit pixel $\mathbf{s}_{\text{sun}} = (40, 240)$ and a terrain-shado
 
 The exact same `2`-count absolute error (`RMSE = 2.0`) caused **10× larger `NDVI` drift** and **10.6× larger Spectral Angle (`SAM`) error** in the shadowed pixel—turning healthy forest into apparent stressed shrubland! This explains why constant-step absolute quantization (`LERC` with fixed `MAX_Z_ERROR`) must be calibrated against the *darkest* scientifically meaningful pixel or paired with relative error bounds (`CCSDS 123.0-B-2` relative mode).
 
-## Digital Elevation Models (DEMs) and Hydrology {#sec-ch12-dem}
+## Digital Elevation Models (DEMs): Terrain Hydrology and Seafloor Hydrography {#sec-ch12-dem}
 
-Digital elevation models and multibeam bathymetry grids are evaluated in [`gdaldem`](https://gdal.org/en/stable/programs/gdaldem.html) [@ch12_gdaldem] using local finite-difference operators on $3 \times 3$ windows:
+Two disciplines with similar names consume elevation grids, and they judge compression differently. **Hydrology** studies how water moves over and through land (drainage networks, watersheds, floodplains), so land DEMs are validated with the slope and D8 flow metrics below. **Hydrography** measures and charts water depths and the seafloor for safe navigation, so bathymetry is validated against depth-uncertainty standards (@sec-ch12-hydrography). Both kinds of grid share the same local finite-difference operators on $3 \times 3$ windows, as implemented in [`gdaldem`](https://gdal.org/en/stable/programs/gdaldem.html) [@ch12_gdaldem]:
 $$\begin{pmatrix} a & b & c \\ d & e & f \\ g & h & i \end{pmatrix}.$$
 
 ### Horn's Weighted Slope, Aspect, and TPI
@@ -66,6 +66,33 @@ Notice the denominator $8\Delta x$: high-frequency wavelet ringing or block boun
 ### D8 Flow Direction & Stream Connectivity
 
 In O'Callaghan & Mark's **D8** routing algorithm [@ch12_ocallaghan1984], cell $e$ routes water to whichever of its 8 neighbors $k$ maximizes the distance-weighted drop $(e - z_k) / d_k$, where $d_k = 1$ for cardinal neighbors and $d_k = \sqrt{2}$ for diagonals. Once flow direction grids are computed, **flow accumulation** counts upstream contributing area. Small vertical perturbations along flat valley bottoms flip D8 pointers sideways, splitting river channels or creating spurious sinks—making **D8 flow-direction agreement ($\%$ matching cells)**, **watershed boundary IoU**, and **sink count delta** essential downstream validators for DEM compression. Notice why `LERC` with a tight vertical error tolerance (`MAX_Z_ERROR = 0.01 m`, step `0.02 m` below the `0.05 m` hydraulic slope drop per pixel) preserves continuous `0%`-sink drainage on this floodplain, whereas `MAX_Z_ERROR = 0.05 m` (`0.10 m` step, exceeding the `0.05 m` drop) still leaves roughly `~15%` sinks on gentle slopes—and when strictly monotonic floodplains require zero tolerance margin, only lossless (`MAX_Z_ERROR=0` or `ZSTD+PREDICTOR=3`) or sub-millimeter tolerances survive unscathed.
+
+### Bathymetry and Hydrographic Survey Fidelity (`IHO S-44`) {#sec-ch12-hydrography}
+
+Drainage metrics do not transfer to the seafloor: water does not run downhill across a bathymetric grid, so D8 sink counts and watershed IoU say nothing useful about a compressed depth surface. Hydrographic grids are judged by vertical uncertainty against a charting standard instead. The International Hydrographic Organization's *Standards for Hydrographic Surveys* (`S-44` Edition 6.1.0) [@ch12_iho_s44] caps the Total Vertical Uncertainty (`TVU`) of a reduced depth $d$, at the 95% confidence level, at
+$$\mathrm{TVU}_{\max}(d) = \sqrt{a^2 + (b \cdot d)^2},$$ {#eq-ch12-tvu}
+where $a$ is the depth-independent part and $b$ the depth-dependent coefficient set per survey order (@tbl-ch12-s44).
+
+| `S-44` Survey Order | $a$ (m) | $b$ | $\mathrm{TVU}_{\max}$ at $d = 10\text{ m}$ | $\mathrm{TVU}_{\max}$ at $d = 100\text{ m}$ |
+| :--- | :---: | :---: | :---: | :---: |
+| **Exclusive Order** | `0.15` | `0.0075` | `0.168 m` | `0.765 m` |
+| **Special Order** | `0.25` | `0.0075` | `0.261 m` | `0.791 m` |
+| **Order 1a / 1b** | `0.5` | `0.013` | `0.517 m` | `1.393 m` |
+| **Order 2** | `1.0` | `0.023` | `1.026 m` | `2.508 m` |
+
+: `IHO S-44` Edition 6.1.0 maximum allowable `TVU` parameters ($a$, $b$ from `S-44` Table 1 [@ch12_iho_s44]); the two depth columns are @eq-ch12-tvu evaluated at illustrative depths, not values printed in the standard. {#tbl-ch12-s44}
+
+`S-44` itself says nothing about codecs. The three rules below are this book's reading of what its uncertainty budget implies for lossy compression of a bathymetric surface:
+
+1. **The codec tolerance comes out of the uncertainty budget.** An error bound $|\hat{z} - z| \le \epsilon$ is a worst case, not a 95% statistic, so the conservative treatment adds $\epsilon$ linearly to the survey's own `TVU` and requires the sum to stay below $\mathrm{TVU}_{\max}(d)$. In Special Order water at $d = 10\text{ m}$ (`0.261 m` allowed), `MAX_Z_ERROR = 0.1 m` would spend `38%` of the entire allowance on compression alone, while `MAX_Z_ERROR = 0.01 m` spends under `4%`.
+2. **Error direction matters.** A reconstructed depth that is *deeper* than the true depth overstates under-keel clearance, which is the unsafe direction for a mariner. A symmetric $\pm\epsilon$ codec gives no control over the sign, so budget as if all of $\epsilon$ fell on the deep side.
+3. **Keep the uncertainty layer and the small features.** The two common exchange formats, the Bathymetric Attributed Grid (`BAG`) and `IHO S-102`, are both `HDF5` profiles that carry a per-cell uncertainty band next to the elevation or depth band [@ch12_gdal_bag; @ch12_gdal_s102]. That band is data: give it its own tolerance or store it losslessly. Watch the sign convention when transcoding, because `S-102` stores depth positive-down while `BAG` stores elevation positive-up [@ch12_gdal_s102]. `S-44` also sets feature-detection requirements (cubic features larger than `1 m` for Special Order and `0.5 m` for Exclusive Order [@ch12_iho_s44]); a smoothing transform can hold `RMSE` low while flattening exactly such a feature, so check $L_\infty$ at the shoalest cells rather than `RMSE` over the grid.
+
+<!-- bench:query file="distortion_results.parquet" filter="codec=='gtiff_lerc_zstd' and dataset_id=='dem_bathymetry_coast_float32' and linf > 0.05 and linf < 0.5" metric="bpp" agg="median" expected="6.652" tol="0.01" -->
+<!-- bench:query file="distortion_results.parquet" filter="codec=='gtiff_lerc_zstd' and dataset_id=='dem_bathymetry_coast_float32' and linf > 0.005 and linf < 0.05" metric="bpp" agg="median" expected="9.253" tol="0.01" -->
+<!-- bench:query file="distortion_results.parquet" filter="codec=='exr_dwab' and dataset_id=='dem_bathymetry_coast_float32'" metric="linf" agg="median" expected="51.0" tol="0.01" -->
+
+Our corpus contains one bathymetry grid, `dem_bathymetry_coast_float32`. It is a synthetic continental-shelf surface from the `CC0` generator, not a hydrographic survey, so the numbers that follow show codec behavior on depth-like data and are not a statement of `S-44` compliance. *Measured* in Phase 3 (`distortion_results.parquet`): `gtiff_lerc_zstd` holds `linf = 0.1001 m` at `6.65 bpp` for `MAX_Z_ERROR = 0.1` and `linf = 0.0100 m` at `9.25 bpp` for `MAX_Z_ERROR = 0.01` (the tiny excess over the nominal bound is consistent with `float32` rounding at depths near `-3,800 m`; see Chapter 17), whereas the perceptual `exr_dwab` codec at `1.27 bpp` reaches `linf = 51.0 m`, which by @eq-ch12-tvu exceeds even the Order 2 allowance at every depth shallower than about `2,200 m`.
 
 ## Multispectral, Hyperspectral, and Radar/SAR Metrics {#sec-ch12-spectral-sar}
 
