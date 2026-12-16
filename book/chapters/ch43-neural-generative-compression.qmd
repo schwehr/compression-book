@@ -46,6 +46,26 @@ Subsequent architectures refined @eq-ch43-gaussian-convolved along two axes:
 During PyTorch training, adding uniform noise $\tilde{y} = y + \mathcal{U}(-0.5, 0.5)$ makes @eq-ch43-rd-lagrangian differentiable everywhere, because the marginal probability density of $\tilde{y}$ at integer points equals the exact discretized probability mass of hard rounding $\lfloor y \rceil$! At deployment time, however, the encoder MUST round deterministically to integers $\hat{y} = \lfloor y \rceil$ and drive a real discrete range/ANS coder using quantized integer CDF tables derived from @eq-ch43-gaussian-convolved [@ch43_balle2018; @ch43_begaint2020].
 :::
 
+### Lossless Neural Compression via Bits-Back Coding (`BB-ANS`) [*] {#sec-ch43-bits-back}
+
+Hyperprior VAEs above perform *lossy* compression because quantization discards residual signal, yet latent-variable generative models $p(x, z) = p(z)\,p(x \mid z)$ can also power **bit-exact lossless compression** of discrete images or arrays. The catch is encoding a stochastic latent $z$ without wasting bits. If an encoder samples $z \sim q(z \mid x)$ and naively codes $z$ under prior $p(z)$ plus $x$ under likelihood $p(x \mid z)$, its expected rate is:
+$$
+\mathbb{E}_{q(z \mid x)}\!\left[-\log_2 p(x, z)\right]
+= \underbrace{\mathbb{E}_{q(z \mid x)}\!\left[-\log_2 \frac{p(x, z)}{q(z \mid x)}\right]}_{-\mathrm{ELBO}(x) \;\ge\; -\log_2 p(x)}
++ \underbrace{\mathbb{E}_{q(z \mid x)}\!\left[-\log_2 q(z \mid x)\right]}_{H(q(z \mid x))}.
+$$ {#eq-ch43-bits-back-elbo}
+Coding $z$ and $x \mid z$ directly wastes $H(q(z \mid x))$ bits—paying $D_{\mathrm{KL}}(q(z \mid x) \,\|\, p(z)) + H(q(z \mid x))$ for the latent rather than just the KL divergence $D_{\mathrm{KL}}(q(z \mid x) \,\|\, p(z))$ inside the negative `ELBO`.
+
+Hinton and van Camp (1993) [@ch43_hinton1993bitsback] showed that because choosing $z \sim q(z \mid x)$ embeds $H(q(z \mid x))$ bits of side choice, a coder can recycle those bits back toward $-\mathrm{ELBO}(x)$. Townsend, Bird, and Barber (2019) [@ch43_townsend2019bbans] realized this in **`BB-ANS`** by exploiting the Last-In, First-Out (`LIFO`) stack semantics of **range [Asymmetric Numeral Systems](https://en.wikipedia.org/wiki/Asymmetric_numeral_systems) (`rANS`)** (Chapter 6, @sec-ch06-ans). To compress each tile or symbol $x_t$ onto an existing `rANS` integer state:
+
+1. **Pop/decode** $z_t$ *from* the pre-existing `rANS` bitstream state using posterior $q(z_t \mid x_t)$, consuming $\approx \log_2 q(z_t \mid x_t)$ existing stream bits.
+2. **Encode (push)** $x_t$ onto the `rANS` state under likelihood $p(x_t \mid z_t)$ ($\approx -\log_2 p(x_t \mid z_t)$ bits).
+3. **Encode (push)** $z_t$ onto the `rANS` state under prior $p(z_t)$ ($\approx -\log_2 p(z_t)$ bits).
+
+Decoding reverses the `LIFO` stack identically: pop $z_t$ under $p(z_t)$, pop $x_t$ under $p(x_t \mid z_t)$, and push $z_t$ back under $q(z_t \mid x_t)$ to restore the exact prior state. Net bitstream growth equals $-\log_2 p(x_t \mid z_t) - \log_2 p(z_t) + \log_2 q(z_t \mid x_t) = -\mathrm{ELBO}(x_t) \approx -\log_2 p_{\text{model}}(x_t)$.
+
+Two practical caveats constrain `BB-ANS` in raster pipelines: step 1 requires pre-existing stack bits, creating an **initial-bits overhead** ($\sim H(q(z \mid x))$ seed bits) that penalizes single small tiles and only amortizes across sequences of images or array tiles [@ch43_townsend2019bbans]; moreover, neural inference latency remains orders of magnitude slower than classical `Zstd` or `JPEG XL` Modular lossless modes (Chapters 15 and 21).
+
 ## Implicit Neural Representations and ISO/IEC 6048 (`JPEG AI`) {#sec-ch43-inr-jpegai}
 
 Standard VAE codecs pack tens of millions of learned convolutional parameters inside the global decoder software, forcing every edge device or browser to carry heavyweight tensor execution pipelines and suffer severe **out-of-distribution penalty** if asked to compress medical CT slices or synthetic elevation models never seen in training. Two contrasting neural directions address complexity and generalization differently: **overfitted Implicit Neural Representations (INRs)** and **standardized dual-purpose latent codecs (`JPEG AI`)**.

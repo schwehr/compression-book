@@ -38,7 +38,9 @@ You do not need to read all 44 chapters cover to cover in strict linear order. C
    *Path:* Ch 4–7 $\to$ Ch 13–16 $\to$ Ch 27–28 $\to$ Ch 35–39 $\to$ Appendix A, Appendix F, Appendix G.
    *Goal:* Master parser attack surfaces, memory-safe implementation languages, fault/truncation resilience, blind quantization forensics, [steganography](https://en.wikipedia.org/wiki/Steganography), and archival governance.
 5. **Track E — Full Expert / Graduate Reference:**
-   *Path:* Sequential Part I through Part XI + Appendices A–J, including all starred `[*]` mathematical derivations, bit-level walkthroughs, and empirical benchmark reproductions.
+   *Path:* Sequential Part I through Part XI + Appendices A–K, including all starred `[*]` mathematical derivations, bit-level walkthroughs, and empirical benchmark reproductions.
+
+For learners pairing this handbook with external structured instruction, [Appendix K](../appendices/app-k-courses-books.qmd) curates the top 20 online courses and top 20 textbooks matched to each student persona (`FM-1.1`) and reading track (`A`–`E`).
 
 ## FM-1.3 How to Read Four-Layer Chapters, `[*]` Sections, and Callouts {#sec-fm01-pedagogy .unnumbered}
 

@@ -1,6 +1,10 @@
 # Preface {.unnumbered}
 
-**Compression for Raster Images and Multidimensional Matrices: From Information Theory and Analog Foundations to Cloud-Native, Scientific, and Hardware-Accelerated Systems** is an open, reproducible, novice-to-expert reference book, deterministic benchmark suite, and executable companion codebase spanning 11 Parts, 44 Chapters, Front Matter (`FM-1`–`FM-3`), and 10 Appendices (`A`–`J`).
+::: {.callout-note title="Agentically Created Book"}
+This book—including its prose, companion code (`code/`), deterministic benchmark suite (`bench/`), and automated verification tooling (`tools/`)—was **agentically created** using AI coding agents under the direction and editorial guidance of Kurt Schwehr. Every primary specification, benchmark measurement, citation, and verification check is audited chronologically in `LEDGER.md`.
+:::
+
+**Compression for Raster Images and Multidimensional Matrices: From Information Theory and Analog Foundations to Cloud-Native, Scientific, and Hardware-Accelerated Systems** is an open, reproducible, novice-to-expert reference book, deterministic benchmark suite, and executable companion codebase spanning 11 Parts, 44 Chapters, Front Matter (`FM-1`–`FM-3`), and 11 Appendices (`A`–`K`).
 
 ## Why This Book Exists {#sec-preface-why}
 
@@ -13,7 +17,7 @@ Raster and multidimensional ($N$D) array compression spans communities that rare
 
 This book unifies all of those perspectives around a single four-stage architectural model (*Preconditioner / Predictor $\to$ Transform $\to$ Quantizer $\to$ Entropy Coder*) backed by reproducible code in `code/`, primary-source research dossiers in `research/`, and the `bench/` empirical test harness.
 
-## Book Architecture: 11 Parts, 44 Chapters, and 10 Appendices {#sec-preface-architecture}
+## Book Architecture: 11 Parts, 44 Chapters, and 11 Appendices {#sec-preface-architecture}
 
 | Unit | Scope & Core Topics | Chapters / Files |
 | :--- | :--- | :--- |
@@ -29,9 +33,9 @@ This book unifies all of those perspectives around a single four-stage architect
 | **Part IX: Resilience & Forensics** | Bit-flip `FEC`/`UEP`, parser `CVE`s & zip bombs, blind lossy forensics & `C2PA`, steganography, disasters & patent wars | Chapters 35–39 |
 | **Part X: Playbooks & Economics** | Decision rules across domains, storage/egress/compute TCO & codec migration payback | Chapters 40–41 |
 | **Part XI: The Frontier** | Shannon/physics limits, neural/diffusion codecs & hallucination peril, compressed-domain analytics (`SmartSSD`/`CXL`/DNA/Glass) | Chapters 42–44 |
-| **Appendices** | Timeline (`A`), codec matrix (`B`), corpus catalog (`C`), math (`D`), decision trees (`E`), `CVE`s (`F`), standards/patents (`G`), glossary (`H`), cookbook (`I`), bibliography (`J`) | `Appendix A`–`J` |
+| **Appendices** | Timeline (`A`), codec matrix (`B`), corpus catalog (`C`), math (`D`), decision trees (`E`), `CVE`s (`F`), standards/patents (`G`), glossary (`H`), cookbook (`I`), bibliography (`J`), top courses & books (`K`) | `Appendix A`–`K` |
 
-: Complete structural roadmap of the book across Front Matter, 11 Parts (44 Chapters), and 10 Appendices. {#tbl-preface-roadmap}
+: Complete structural roadmap of the book across Front Matter, 11 Parts (44 Chapters), and 11 Appendices. {#tbl-preface-roadmap}
 
 ## Reproducible Empirical Benchmark Suite (`bench/`) {#sec-preface-bench}
 
@@ -46,7 +50,7 @@ Rather than quoting unverified vendor claims or testing solely on tiny 8-bit por
 2. **Track B — Geospatial and Remote Sensing Mastery:** Chapters 4–5 $\to$ 8, 10, 12 $\to$ 14, 16–18 $\to$ 24–26, 29, 31 $\to$ 35, 37, 40–41.
 3. **Track C — Scientific Computing and Multidimensional Arrays:** Chapters 2, 4, 5 $\to$ 8–10, 12 $\to$ 20–23 $\to$ 25–26, 28–33 $\to$ 42–44.
 4. **Track D — Security, Forensics, Resilience, and Preservation:** Chapters 4–7 $\to$ 13–16 $\to$ 27–28 $\to$ 35–39 $\to$ Appendices `A`, `F`, and `G`.
-5. **Track E — Full Expert Reference:** Sequential study through Parts I–XI and Appendices `A`–`J`.
+5. **Track E — Full Expert Reference:** Sequential study through Parts I–XI and Appendices `A`–`K`.
 
 ## Governance, Verification, and Reproducibility {#sec-preface-governance}
 

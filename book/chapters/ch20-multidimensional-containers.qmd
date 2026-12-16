@@ -98,6 +98,30 @@ For a **chunked** HDF5 dataset, the dataset's object header contains a data-layo
 **From Classic NetCDF to NetCDF-4 and CF Conventions.** The classic [netCDF](https://en.wikipedia.org/wiki/NetCDF) format (1989) [@unidata2024netcdf] lacked internal compression and hierarchical groups, storing variables in flat fixed headers plus contiguous data blocks. In 2008, NetCDF-4 [@unidata2024netcdf] adopted HDF5 as its storage layer (using HDF5 dimension scales to represent shared named axes such as `time`, `lev`, `lat`, `lon`), while pairing it with the [**Climate and Forecast (CF) Metadata Conventions**](https://en.wikipedia.org/wiki/CF_Metadata_Conventions) [@cfconventions2024]. CF conventions standardize coordinate variables, physical `units`, `_FillValue`, `scale_factor`/`add_offset` packing, and the global `:history` provenance attribute (Chapter 37).
 :::
 
+### Tuning the HDF5 Raw Data Chunk Cache (rdcc_nbytes, rdcc_nslots, rdcc_w0) {#sec-ch20-hdf5-chunk-cache}
+
+Because HDF5 compresses and filters every chunk as an indivisible unit, reading even a single scalar from a chunk forces `libhdf5` to fetch and decompress the entire chunk into memory. To avoid repeating that work across neighboring slice accesses, HDF5 maintains a per-dataset **raw data chunk cache** (`rdcc`) governed by three parameters exposed through `H5Pset_chunk_cache` [@ch20_hdf5_chunking] and documented in Collette's *Python and HDF5* [@ch20_collette2013; @ch20_h5py_chunkcache]. As @sec-ch21-media-hardware notes, HDF5 `<= 1.14` defaults to `rdcc_nbytes = 1 MiB` and `rdcc_nslots = 521` (raised in `HDF5 2.0.0` to `8 MiB` and `8,191` slots, with `rdcc_w0 = 0.75` throughout), which easily thrashes on scientific cubes with multi-megabyte chunks:
+
+1. **`rdcc_nbytes` (Cache Byte Budget per Dataset):** Sets the maximum total bytes of *uncompressed* chunk data cached for an open dataset. Crucially, if a single chunk's uncompressed byte size (`prod(chunk_shape) * itemsize`) exceeds `rdcc_nbytes`, HDF5 bypasses the cache entirely—re-reading and re-decompressing that whole chunk on every partial slice read. For example, iterating row-by-row across `16 MiB` chunks under the `1 MiB` (`<= 1.14`) or `8 MiB` (`2.0.0`) default triggers full chunk decompression on every single row read. Always size `rdcc_nbytes` to hold the active working set of chunks touched concurrently along the fastest-varying query axes (such as `64 MiB` for four `16 MiB` chunks).
+2. **`rdcc_nslots` (Direct-Mapped Hash Table Slots):** Indexes cached chunks in a **direct-mapped open-addressed hash table** with *no collision chaining*—each slot holds at most one chunk pointer [@ch20_h5py_chunkcache]. If two active chunks hash to the same slot (`hash % rdcc_nslots`), the incoming chunk immediately evicts the incumbent regardless of unused `rdcc_nbytes` headroom. Consequently, `rdcc_nslots` should be set to a **prime number** roughly $10\times$–$100\times$ larger than the cacheable chunk count (`rdcc_nbytes / chunk_bytes`) to suppress hash collisions.
+3. **`rdcc_w0` (Preemption Weight $\in [0, 1]$, Default `0.75`):** Interpolates eviction priority between pure least-recently-used (`0.0`, treating all chunks identically so hot chunks remain cached across repeated random slices) and immediate preemption of chunks whose elements have all been read or written (`1.0`, ideal for sequential one-pass sweeps where completed chunks will not be revisited and would otherwise pollute cache) [@ch20_hdf5_chunking; @ch20_h5py_chunkcache].
+
+In Python's `h5py`, configure all datasets in a file at open time via `File(...)`, or apply per-dataset tuning before opening a dataset via its access property list (`dapl`, noting that `dset.id.get_access_plist()` returns a copy rather than mutating an already-open handle):
+
+```python
+import h5py
+
+# File-wide cache: 64 MiB budget, prime slot count (~100x active chunks), pure LRU
+with h5py.File("cube.h5", "r", rdcc_nbytes=64 * 1024**2, rdcc_nslots=10007, rdcc_w0=0.0) as f:
+    temp = f["temperature"]  # inherits 64 MiB / 10,007 slots / LRU
+
+# Per-dataset tuning via H5Pset_chunk_cache (note: nslots comes first in C/low-level API)
+with h5py.File("cube.h5", "r") as f:
+    dapl = h5py.h5p.create(h5py.h5p.DATASET_ACCESS)
+    dapl.set_chunk_cache(10007, 64 * 1024**2, 1.0)  # sequential streaming sweep
+    temp = h5py.Dataset(h5py.h5d.open(f.id, b"temperature", dapl))
+```
+
 ### Inspecting NetCDF-4, HDF5, and Cloud GeoTIFF Structures
 
 Because NetCDF-4 is an opinionated semantic layer built atop HDF5, inspecting a NetCDF-4 file with HDF5 low-level tools (`h5dump -pH`) reveals internal attributes that NetCDF tools hide:

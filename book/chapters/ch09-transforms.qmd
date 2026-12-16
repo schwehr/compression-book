@@ -109,11 +109,33 @@ Let us verify energy compaction directly on a tiny 4-point smooth ramp `[10, 12,
    * $X_0 = \mathbf{110.00}$, $X_1 \approx \mathbf{-83.15}$, $X_2 = \mathbf{0.00}$, $X_3 \approx \mathbf{+34.44}$.
    Because $X_3^2 = 1{,}186.1$ holds **`5.87%`** of total signal energy (`20,200`) and **`14.6%`** of AC variance (`8,100`), dropping $X_3$ immediately overshoots both plateaus by **`±9.3`** units (`[0.68, 32.5, 77.5, 109.32]`, max error `±22.5`!)—confirming quantitatively why wavelets beat global cosine blocks around sharp discontinuities.
 
+### Quantifying Decorrelation: Transform Coding Gain ($G_{\mathrm{TC}}$) {#sec-ch09-coding-gain}
+
+Under high-rate optimal bit allocation across $N$ subbands, the **[Transform coding gain](https://en.wikipedia.org/wiki/Coding_gain)** $G_{\mathrm{TC}}$ quantifies the MSE reduction of an orthonormal transform $\mathbf{y} = U^\top \mathbf{x}$ ($U^\top U = I$) over direct scalar `PCM` on a zero-mean vector $\mathbf{x} \in \mathbb{R}^N$ with covariance $\Sigma = \mathbb{E}[\mathbf{x}\mathbf{x}^\top]$ [@ch09_goyal2001tc]:
+
+$$
+G_{\mathrm{TC}} = \frac{\frac{1}{N}\sum_{i=0}^{N-1} \sigma_i^2}{\left(\prod_{i=0}^{N-1} \sigma_i^2\right)^{1/N}} \ge 1,
+$$ {#eq-ch09-gtc}
+
+where $\sigma_i^2 = (U^\top \Sigma U)_{ii}$ are the subband variances. As the arithmetic-to-geometric mean ratio of $\{\sigma_i^2\}$, AM-GM guarantees $G_{\mathrm{TC}} \ge 1$, with equality iff all $\sigma_i^2$ match. Because orthogonal transforms preserve trace, $\sum_{i=0}^{N-1}\sigma_i^2 = \operatorname{tr}(\Sigma)$ is invariant, so maximizing $G_{\mathrm{TC}}$ minimizes $\prod_{i=0}^{N-1}\sigma_i^2$. By **Hadamard's determinant inequality** on $\Sigma_y = U^\top \Sigma U$, $\prod_{i=0}^{N-1}\sigma_i^2 \ge \det(\Sigma_y) = \det(\Sigma)$, with equality iff $\Sigma_y$ is diagonal—precisely when $U$ holds the eigenvectors of $\Sigma$ (`KLT`). For smooth `AR(1)` imagery ($\Sigma_{mn} = \rho^{|m-n|}$, $\rho \gtrsim 0.9$), these Toeplitz eigenvectors converge as $\rho \to 1$ to fixed `DCT-II` cosines [@ch09_ahmed1974dct; @ch09_goyal2001tc], achieving near-`KLT` gain without transmitting basis headers.
+
 ---
 
 ## Wavelets and the Lifting Scheme (`Haar`, `CDF 5/3`, `CDF 9/7`) [*] {#sec-ch09-wavelets-lifting}
 
 Block transforms (`8 × 8` DCT) suffer from **blocking artifacts** at low bitrates because adjacent blocks transform independently without sharing context across seams. **[Discrete Wavelet Transforms](https://en.wikipedia.org/wiki/Discrete_wavelet_transform) (`DWT`)** solve blocking by applying overlapping multi-scale filters across the entire image (or large tiles), simultaneously producing a built-in multi-resolution pyramid (`LL` subbands at $1/2, 1/4, 1/8, \dots$ scale).
+
+### Two-Channel Filter Banks and Quadrature Mirror Filters (`QMF`) {#sec-ch09-qmf}
+
+Critically sampled wavelets derive from two-channel **[filter banks](https://en.wikipedia.org/wiki/Filter_bank)** [@ch09_vetterli1995wsc; @ch09_strang1996wfb]. Analysis filters $(H_0(z), H_1(z))$ followed by $2\times$ downsampling and synthesis filters $(G_0(z), G_1(z))$ after $2\times$ upsampling yield:
+
+$$
+\hat{X}(z) = \frac{1}{2}\big[H_0(z)G_0(z) + H_1(z)G_1(z)\big]X(z) + \frac{1}{2}\big[H_0(-z)G_0(z) + H_1(-z)G_1(z)\big]X(-z).
+$$ {#eq-ch09-qmf}
+
+**Aliasing cancellation** zeroes the $X(-z)$ term via $H_0(-z)G_0(z) + H_1(-z)G_1(z) = 0$ (e.g., $G_0(z) = H_1(-z)$, $G_1(z) = -H_0(-z)$), while **perfect reconstruction (`PR`)** requires $H_0(z)G_0(z) + H_1(z)G_1(z) = 2z^{-\ell}$.
+
+Esteban and Galand's classical symmetric FIR **[quadrature mirror filter](https://en.wikipedia.org/wiki/Quadrature_mirror_filter) (`QMF`)** [@ch09_esteban1977qmf] sets $H_1(z) = H_0(-z)$, $G_0(z) = H_0(z)$, and $G_1(z) = -H_0(-z)$, giving $H_0^2(z) - H_0^2(-z) = 2z^{-\ell}$; for taps $>2$, linear-phase symmetric FIR `QMF` trades exact `PR` against small amplitude ripple. Smith and Barnwell's **Conjugate Quadrature Filters (`CQF`)** [@ch09_smith1986cqf] use alternating time reversal $H_1(z) = -z^{-(L-1)}H_0(-z^{-1})$ for **exact orthogonal `PR`**, sacrificing linear phase for taps $>2$ (causing asymmetric edge phase distortion). **Biorthogonal filter banks** (`CDF 5/3`, `CDF 9/7`) relax orthogonality ($G_k \ne H_k(z^{-1})$) to obtain **both** symmetric linear phase (avoiding edge phase distortion) and exact FIR `PR` via lifting.
 
 ### Second-Generation Lifting Scheme (Daubechies & Sweldens 1998)
 

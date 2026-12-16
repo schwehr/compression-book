@@ -1,6 +1,6 @@
 # Master Table of Contents Blueprint (`TABLE_OF_CONTENTS.md`)
 
-Expanded section-by-section blueprint for Front Matter (`FM-1`–`FM-3`), all 44 chapters (`Ch 1`–`Ch 44` across Parts I–XI), and Appendices `A`–`J`, expanding `PLAN.md §4`. Every chapter follows the standardized `STYLE_GUIDE.md` template (`Intuition → Worked Example → [*] Theory → Benchmark Spotlight → Media/Hardware → Failure/Security/Lineage → Try It Yourself → Key Takeaways → Exercises → References`).
+Expanded section-by-section blueprint for Front Matter (`FM-1`–`FM-3`), all 44 chapters (`Ch 1`–`Ch 44` across Parts I–XI), and Appendices `A`–`K`, expanding `PLAN.md §4`. Every chapter follows the standardized `STYLE_GUIDE.md` template (`Intuition → Worked Example → [*] Theory → Benchmark Spotlight → Media/Hardware → Failure/Security/Lineage → Try It Yourself → Key Takeaways → Exercises → References`).
 
 ---
 
@@ -343,6 +343,7 @@ Expanded section-by-section blueprint for Front Matter (`FM-1`–`FM-3`), all 44
 - **Appendix E: Printable Decision Trees & Domain Selection Playbooks (`app-e-decision-trees.qmd`)** — Printable ASCII decision flowcharts & 1-page sheets per domain.
 - **Appendix F: Security Vulnerability (CVE) Catalog & Safe-Decoding Checklist (`app-f-security-cve-catalog.qmd`)** — Verified CVE catalog + production hardening checklist.
 - **Appendix G: Standards, Specifications & Patent/IPR Directory (`app-g-standards-patents.qmd`)** — Linked standards index + patent families & expiration status.
-- **Appendix H: Glossary of Terms, Acronyms & Mathematical Notation (`app-h-glossary.qmd`)** — 229 cross-domain glossary entries with stable `#sec-app-h-<letter>` anchors.
+- **Appendix H: Glossary of Terms, Acronyms & Mathematical Notation (`app-h-glossary.qmd`)** — 243 cross-domain glossary entries with stable `#sec-app-h-<letter>` anchors.
 - **Appendix I: Command-Line & Python Engineering Cookbook (`app-i-cookbook.qmd`)** — Tested recipes for `gdal_translate`, `gdaladdo`, `tiffinfo`/`tiffdump`, `h5dump`, `zarr`, `imagecodecs`, `numcodecs`, `pcodec`, `zfpy`, `openjph`.
 - **Appendix J: Annotated Bibliography & Curated Further Reading (`app-j-bibliography.qmd`)** — Grouped textbooks, papers, standards portals, and open-source codebases (100% linked).
+- **Appendix K: Top 20 Online Courses and Top 20 Books (`app-k-courses-books.qmd`)** — Student-profile pairing guide, 20 live-verified online courses, 20 textbooks, and curriculum gap synthesis.

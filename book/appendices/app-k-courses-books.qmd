@@ -1,0 +1,213 @@
+---
+title: "Top 20 Online Courses and Top 20 Books"
+subtitle: "Curated external curriculum, student-profile recommendations, and syllabus gap synthesis"
+---
+
+This appendix curates the **top 20 online courses** and **top 20 books** spanning [information theory](https://en.wikipedia.org/wiki/Information_theory), [data compression](https://en.wikipedia.org/wiki/Data_compression), signal/wavelet transforms, image coding standards, geospatial/remote-sensing workflows, scientific array storage, parallel hardware engineering, security, digital preservation, and neural compression. Rather than leaving learners to wade through disconnected syllabi, every resource is matched explicitly to the **six student personas** and **five reading tracks** introduced in [Front Matter FM-1](../front-matter/fm01-how-to-use.qmd#sec-fm01-personas) (complementing the chapter-level references in [Appendix J](app-j-bibliography.qmd)). In addition, @sec-app-k-gap-synthesis documents canonical topics audited from these 40 curricula and links directly to where each subject is integrated inside Parts I–XI.
+
+## Matching Courses and Books to Student Profiles {#sec-app-k-profiles}
+
+| Student Profile | Primary Book Track | Recommended Online Courses | Recommended Books | Why This Combination Works |
+| :--- | :--- | :--- | :--- | :--- |
+| **1. Software Engineer / Novice Practitioner** | **Track A** (Linear Core) | `C1` (`EE 274`), `C7` (`Duke`), `C16` (`MIT 6.172`) | `B3` (Sayood), `B4` (Salomon & Motta), `B12` (Gonzalez & Woods) | Pairs practical Python/C intuition with approachable entropy, LZ, and still-image foundations before heavy measure theory. |
+| **2. Graduate Information & Coding Theorist** | **Track E** (Full Expert) | `C2` (`EE 276`), `C3` (`MIT 6.441`), `C4` (MacKay), `C5` (`MIT 6.451`), `C10` (`MIT 18.327`), `C20` (`CS236`) | `B1` (Cover & Thomas), `B2` (MacKay), `B6` (Gersho & Gray), `B7` (Mallat), `B8` (Strang & Nguyen), `B9` (Vetterli & Kovačević), `B18` (Richardson & Urbanke) | Covers rigorous $R(D)$, VQ/TCQ, PR filter banks, modern channel coding, and variational bounds behind Parts I, II, IX, and XI. |
+| **3. Geospatial, Remote Sensing & `SAR` Engineer** | **Track B** (Geospatial / EO) | `C6` (`EE 398A`), `C11` (Spatial Thoughts `GDAL`), `C12` (`EO College`), `C13` (`NASA ARSET`) | `B10` (Taubman & Marcellin), `B14` (Richards), `B15` (Garrard) | Connects `GDAL`/`COG`/`GeoTIFF`, `JPEG 2000`/`HTJ2K`, hyperspectral dimensionality, and `SAR` physics directly to Parts III, IV, and VII. |
+| **4. Scientific / HPC Array & Ocean-Atmosphere Researcher** | **Track C** (Scientific Arrays) | `C1` (`EE 274`), `C9` (`EPFL DSP`), `C14` (Project Pythia), `C15` (`NASA Earthdata Cloud`) | `B16` (Collette), `B5` (Witten, Moffat & Bell), `B9` (Vetterli & Kovačević), `B20` (Navarro) | Bridges `HDF5` chunk caches, `Zarr`/`Kerchunk` cloud cubes, succinct indexing, and multiscale numerical transforms across Parts V and VII. |
+| **5. Codec Implementer, Image Pipeline & GPU/Systems Architect** | **Tracks A / C / E** | `C6` (`EE 398A`), `C8` (Northwestern), `C9` (`EPFL DSP`), `C16` (`MIT 6.172`), `C17` (`CMU 15-418`) | `B10` (Taubman & Marcellin), `B11` (Pennebaker & Mitchell), `B13` (Bovik), `B17` (Hwu, Kirk & El Hajj), `B20` (Navarro) | Focuses on perceptual DCT design, EBCOT/bitstreams, CPU cache blocking, SIMD, and GPU warp parallelism across Parts IV, VI, and VIII. |
+| **6. AppSec, Digital Forensics & Archival Preservation Specialist** | **Track D** (Security & Preservation) | `C18` (`MIT 6.858`), `C19` (`DPC N2KH`), `C7` (`Duke`) | `B5` (Witten, Moffat & Bell), `B13` (Bovik), `B19` (Fridrich) | Combines memory-safe parser threat models, open archival lifecycle governance (`OAIS`), and steganographic/forensic signal analysis across Part IX. |
+
+: Study-track pairing guide mapping student backgrounds to the top 20 courses, top 20 books, and this handbook's five reading tracks. {#tbl-app-k-profiles}
+
+## Top 20 Online Courses {#sec-app-k-courses}
+
+The 20 courses below are grouped by domain and include open courseware (`MIT OCW`, university course sites), interactive geospatial/cloud cookbooks, digital preservation training, and MOOCs. Every link points to the official live course home.
+
+### Information Theory, Data Compression, and Channel Coding (`C1`–`C5`) {#sec-app-k-courses-info}
+
+1. **`C1`: [Stanford EE 274: Data Compression — Theory and Applications](https://stanforddatacompressionclass.github.io/)** (*Stanford University*; instructors Tsachy Weissman & Shubham Chandak; open lecture notes & YouTube lectures) [@app_k_c01]. Covers [entropy coding](https://en.wikipedia.org/wiki/Entropy_coding) (`Huffman`, arithmetic, `ANS`), `Tunstall` codes, `LZ77`/`Zstd`, `BWT`, [rate-distortion theory](https://en.wikipedia.org/wiki/Rate%E2%80%93distortion_theory), image/video codecs, and learned neural compression.
+   - **Who should take it:** Upper-division CS/EE undergraduates and software engineers wanting modern Python labs pairing classical compression (`Zstd`, `ANS`) with learned compressors (**Tracks A, E**; pairs with **Chapters 2, 6, 7, 43**).
+2. **`C2`: [Stanford EE 276: Information Theory](https://web.stanford.edu/class/ee276/)** (*Stanford University*; instructor Tsachy Weissman; open lecture schedule and readings) [@app_k_c02]. Develops entropy, AEP, Kraft–McMillan, universal source coding (`LZ`, `CTW`), channel capacity, Gaussian channels, and rate-distortion theory.
+   - **Who should take it:** Mathematically inclined students preparing for graduate compression, source–channel separation, or universal modeling (**Tracks C, E**; pairs with **Chapters 2, 6, 7, 42**).
+3. **`C3`: [MIT 6.441: Information Theory](https://ocw.mit.edu/courses/6-441-information-theory-spring-2016/)** (*MIT OpenCourseWare*; instructor Yury Polyanskiy; free lecture notes and exams) [@app_k_c03]. Graduate-level treatment of divergence, hypothesis testing, finite-blocklength dispersion, lossless source coding, noisy-channel coding, and continuous $R(D)$.
+   - **Who should take it:** Graduate students and researchers seeking proof-grade derivations of source–channel limits and multi-terminal bounds (**Track E**; pairs with **Chapters 2, 35, 42**).
+4. **`C4`: [Information Theory, Pattern Recognition, and Neural Networks](https://www.inference.org.uk/mackay/itila/)** (*University of Cambridge*; late Sir David J. C. MacKay; free book HTML/PDF + archived lectures) [@app_k_c04]. Unifies arithmetic coding, Bayesian inference, bits-back MDL intuition, sparse-graph `LDPC` codes, and neural learning algorithms in one cohesive narrative.
+   - **Who should take it:** Self-learners from physics, ML, or engineering who learn best from concrete puzzles, worked codes, and visual intuition (**Tracks A, C, E**; pairs with **Chapters 2, 6, 35, 43**).
+5. **`C5`: [MIT 6.451: Principles of Digital Communication II](https://ocw.mit.edu/courses/6-451-principles-of-digital-communication-ii-spring-2005/)** (*MIT OpenCourseWare*; instructor G. David Forney Jr.; free full lecture notes) [@app_k_c05]. Rigorous geometric and algebraic treatment of block codes, convolutional codes, Viterbi trellis decoding, LDPC/graph codes, and shaping/quantization lattices.
+   - **Who should take it:** Communications, spacecraft RF, and storage-system engineers designing error protection (`LDPC`, trellis/RS FEC) under strict link budgets (**Tracks D, E**; pairs with **Chapters 4, 30, 35**).
+
+### Image, Video, Signal Processing, and Wavelets (`C6`–`C10`) {#sec-app-k-courses-img}
+
+6. **`C6`: [Stanford EE 398A: Image and Video Compression](https://web.stanford.edu/class/ee398a/)** (*Stanford University*; instructor Bernd Girod; open syllabus and slides) [@app_k_c06]. Dedicated specialist course covering scalar/vector quantization, `DCT` transform coding, subband/wavelet coding, `EZW`/`SPIHT`/`JPEG 2000`, `JPEG-LS`, and hybrid motion-compensated video (`HEVC`).
+   - **Who should take it:** Codec developers, video/imaging engineers, and remote-sensing practitioners wanting the authoritative still-image-to-video progression (**Tracks B, E**; pairs with **Chapters 8, 9, 15, 16**).
+7. **`C7`: [Image and Video Processing: From Mars to Hollywood with a Stop at the Hospital](https://www.coursera.org/learn/image-processing)** (*Duke University / Coursera*; instructor Guillermo Sapiro; free audit tier) [@app_k_c07]. Accessible survey spanning HVS perception, `JPEG`/`MPEG` compression, wavelet denoising, PDE image restoration, and medical/Mars imagery case studies.
+   - **Who should take it:** Beginners, multidisciplinary scientists, and technical managers seeking real-world visual motivation with modest math prerequisites (**Tracks A, D**; pairs with **Chapters 1, 11, 15, 19**).
+8. **`C8`: [Fundamentals of Digital Image and Video Processing](https://www.coursera.org/learn/digital)** (*Northwestern University / Coursera*; instructor Aggelos K. Katsaggelos; free audit tier) [@app_k_c08]. Engineering formulation of 2D sampling, filtering, DFT/DCT frequency analysis, Wiener restoration, optical flow, and lossless/lossy image compression.
+   - **Who should take it:** Undergraduate/M.S. engineering students bridging 2D signal processing courses directly into JPEG and video algorithms (**Tracks A, B**; pairs with **Chapters 4, 9, 15, 18**).
+9. **`C9`: [Digital Signal Processing Specialization](https://www.coursera.org/specializations/digital-signal-processing)** (*EPFL / Coursera*; instructors Martin Vetterli & Paolo Prandoni; 4-course sequence, free audit) [@app_k_c09]. Ground-up Hilbert-space view of discrete signals, sampling, DFT/FFT, FIR/IIR filters, and Python notebooks linking vector spaces to multirate processing.
+   - **Who should take it:** Programmers and applied scientists missing formal DSP foundations (`FFT`, aliasing, filter stability) before reading Part II (**Tracks A, C**; pairs with **Chapters 2, 4, 9**).
+10. **`C10`: [MIT 18.327 / 1.130: Wavelets, Filter Banks and Applications](https://ocw.mit.edu/courses/18-327-wavelets-filter-banks-and-applications-spring-2003/)** (*MIT OpenCourseWare*; instructor Gilbert Strang; free assignments & course materials) [@app_k_c10]. Connects linear algebra directly to [Quadrature Mirror Filters](https://en.wikipedia.org/wiki/Quadrature_mirror_filter) (`QMF`), perfect-reconstruction filter banks, dilation equations, biorthogonal wavelets, and image compression.
+    - **Who should take it:** Applied mathematicians and wavelet/codec engineers wanting crystal-clear matrix derivations behind `CDF 5/3`, `CDF 9/7`, and `JPEG 2000` (**Tracks C, E**; pairs with **Chapters 9, 16, 22**).
+
+### Geospatial, Remote Sensing, and Cloud Scientific Arrays (`C11`–`C15`) {#sec-app-k-courses-geo}
+
+11. **`C11`: [Mastering GDAL Tools](https://courses.spatialthoughts.com/gdal-tools.html)** (*Spatial Thoughts*; instructor Ujaval Gandhi; 100% open courseware) [@app_k_c11]. Hands-on CLI and batch tutorial covering `gdal_translate`, `gdalwarp`, `GeoTIFF`/`COG` creation options (`COMPRESS`, `PREDICTOR`, `ZLEVEL`, tiling), overviews (`gdaladdo`), and `/vsicurl/` streaming.
+    - **Who should take it:** GIS analysts and geospatial data engineers optimizing GeoTIFF/COG footprints and S3 byte-range tiles in production (**Track B**; pairs with **Chapters 14, 29, 31, Appendix I**).
+12. **`C12`: [EO College: SAR and Hyperspectral Online Courses](https://eo-college.org/courses/)** (*ESA & Friedrich Schiller University Jena*; free modular courses) [@app_k_c12]. Includes flagship modules on Synthetic Aperture Radar (*Echoes in Space*) and imaging spectroscopy (*Beyond the Visible*), explaining radar I/Q backscatter, speckle, and multi-band spectral cubes.
+    - **Who should take it:** Earth-observation scientists and geospatial engineers who need physical intuition for why `SAR` complex I/Q and hyperspectral cubes stress generic codecs (**Track B**; pairs with **Chapters 4, 12, 18, 26**).
+13. **`C13`: [NASA Applied Remote Sensing Training (ARSET)](https://science.nasa.gov/earth-science/earth-action/)** (*NASA Earth Action*; free webinars & self-paced modules) [@app_k_c13]. Applied satellite workflows for water, topography, atmospheric constituents, disasters, and optical/radar Earth-observation products using open tools.
+    - **Who should take it:** Environmental scientists, hydrologists, hydrographers, and GIS practitioners learning downstream remote-sensing deliverables sensitive to lossy distortion (**Track B**; pairs with **Chapters 12, 17, 18, 40**).
+14. **`C14`: [Project Pythia Foundations & Cookbooks](https://foundations.projectpythia.org/)** (*UCAR/NCAR & Pangeo*; open interactive Jupyter Books) [@app_k_c14]. Teaches core geoscientific Python alongside reproducible cookbooks on NetCDF-4/HDF5, `Xarray`, chunking, `Zarr`, and `Kerchunk` virtual cloud access.
+    - **Who should take it:** Atmospheric, oceanographic, and climate scientists migrating legacy desktop NetCDF scripts into chunked cloud-native workflows (**Tracks B, C**; pairs with **Chapters 20, 21, 29, 31**).
+15. **`C15`: [NASA Earthdata Cloud Cookbook](https://nasa-openscapes.github.io/earthdata-cloud-cookbook/)** (*NASA Openscapes & DAACs*; open Quarto guide) [@app_k_c15]. Practical cloud-direct access recipes using `S3` range reads, `earthaccess`, `COG`, `HDF5`/`Zarr` virtualization, and out-of-core subsetting without full-file downloads.
+    - **Who should take it:** Scientific data engineers working against petabyte NASA/NOAA archives on AWS object storage (**Tracks B, C**; pairs with **Chapters 20, 29, 31, 41**).
+
+### Systems Performance, Parallel Hardware, Security, Preservation, and Neural Codecs (`C16`–`C20`) {#sec-app-k-courses-sys}
+
+16. **`C16`: [MIT 6.172: Performance Engineering of Software Systems](https://ocw.mit.edu/courses/6-172-performance-engineering-of-software-systems-fall-2018/)** (*MIT OpenCourseWare*; instructors Charles E. Leiserson & Julian Shun; free lectures & notes) [@app_k_c16]. Deep systems training on CPU instruction-level parallelism, vectorization (`SIMD`), cache-oblivious memory layouts, bit-hacks, and multithreaded scaling in C.
+    - **Who should take it:** Systems programmers writing custom predictors, bit-packers, or `Blosc2`/`AVX2` kernels who need to close the `200×` Python-to-C/Rust speed gap (**Tracks C, E**; pairs with **Chapters 27, 28, 32**).
+17. **`C17`: [CMU 15-418 / 15-618: Parallel Computer Architecture and Programming](https://www.cs.cmu.edu/~418/)** (*Carnegie Mellon University*; instructors Brian Railing et al.; open slides & lecture notes) [@app_k_c17]. Examines SIMD execution units, SIMT GPU warp divergence, memory coalescing, multi-core cache coherence, `OpenMP`, and [`CUDA`](https://en.wikipedia.org/wiki/CUDA) programming models.
+    - **Who should take it:** GPU/accelerator engineers optimizing `nvCOMP`, `cuZFP`, or parallel decompression without warp-divergence stalls (**Tracks C, E**; pairs with **Chapters 6, 33, 34, 44**).
+18. **`C18`: [MIT 6.858: Computer Systems Security](https://ocw.mit.edu/courses/6-858-computer-systems-security-fall-2014/)** (*MIT OpenCourseWare*; instructor Nickolai Zeldovich; free lecture notes & labs) [@app_k_c18]. Foundational systems security covering buffer overflows, integer bugs, sandboxing, privilege separation, and safe parsing of untrusted binary inputs.
+    - **Who should take it:** AppSec engineers and codec maintainers hardening `libtiff`/`OpenJPEG`/`GDAL` pipelines against parser CVEs and decompression bombs (**Track D**; pairs with **Chapters 28, 36, Appendix F**).
+19. **`C19`: [Digital Preservation Coalition: Novice to Know-How (N2KH)](https://www.dpconline.org/digipres/prof-development/n2kh-online-training)** (*Digital Preservation Coalition & The National Archives UK*; free self-paced online courses) [@app_k_c19]. Practical digital-stewardship curriculum covering `OAIS` preservation packages, format obsolescence risk, fixity checksums, and long-term repository planning.
+    - **Who should take it:** Data curators, museum/library archivists, and earth-science stewards planning multi-decade format migrations (**Track D**; pairs with **Chapters 37, 39, 41, Appendix G**).
+20. **`C20`: [Stanford CS236: Deep Generative Models](https://deepgenerativemodels.github.io/)** (*Stanford University*; instructor Stefano Ermon; open lecture notes & homework structure) [@app_k_c20]. Rigorous coverage of autoregressive likelihood models, variational autoencoders (`ELBO` / bits-back connection), normalizing flows, GANs, and score-based diffusion models.
+    - **Who should take it:** ML engineers and researchers building or auditing hyperprior VAEs, `BB-ANS` lossless neural coders, `JPEG AI`, or diffusion codecs (**Tracks C, E**; pairs with **Chapters 11, 43, 44**).
+
+| ID | Course Title & Institution | Cost / Format | Level | Best For Student Type | Key Chapters |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `C1` | `Stanford EE 274`: Data Compression [@app_k_c01] | Free open notes/videos | Undergrad / Grad | Systems & ML engineers | Ch 2, 6, 7, 43 |
+| `C2` | `Stanford EE 276`: Information Theory [@app_k_c02] | Free open syllabus/notes | Advanced Undergrad / Grad | Theory & modeling students | Ch 2, 6, 7, 42 |
+| `C3` | `MIT 6.441`: Information Theory [@app_k_c03] | Free MIT OCW PDF/notes | Graduate | Information theorists | Ch 2, 35, 42 |
+| `C4` | Cambridge MacKay: Info Theory & Learning [@app_k_c04] | Free book + lectures | Intermediate / Grad | Self-learners, ML/FEC | Ch 2, 6, 35, 43 |
+| `C5` | `MIT 6.451`: Digital Communication II [@app_k_c05] | Free MIT OCW notes | Graduate | RF, spacecraft, FEC engineers | Ch 4, 30, 35 |
+| `C6` | `Stanford EE 398A`: Image & Video Compression [@app_k_c06] | Free open slides | Graduate | Codec & video specialists | Ch 8, 9, 15, 16 |
+| `C7` | Duke / Coursera: Image & Video Processing [@app_k_c07] | Free audit / MOOC | Beginner / Interm | Novices, medical & EO users | Ch 1, 11, 15, 19 |
+| `C8` | Northwestern / Coursera: Digital Image/Video [@app_k_c08] | Free audit / MOOC | Intermediate | EE/CS undergrads & engineers | Ch 4, 9, 15, 18 |
+| `C9` | EPFL / Coursera: Digital Signal Processing [@app_k_c09] | Free audit / 4-course | Beginner / Interm | Programmers needing DSP | Ch 2, 4, 9 |
+| `C10` | `MIT 18.327`: Wavelets & Filter Banks [@app_k_c10] | Free MIT OCW | Advanced / Grad | Wavelet & JP2K engineers | Ch 9, 16, 22 |
+| `C11` | Spatial Thoughts: Mastering GDAL Tools [@app_k_c11] | Free open courseware | Practitioner | GIS / COG pipeline devs | Ch 14, 29, 31 |
+| `C12` | ESA / FSU Jena: EO College (`SAR` / Hyperspec) [@app_k_c12] | Free online modules | Practitioner / Grad | Remote sensing & SAR users | Ch 4, 12, 18, 26 |
+| `C13` | NASA ARSET: Remote Sensing Training [@app_k_c13] | Free webinars / modules | Novice / Practitioner | Hydrography, EO, GIS users | Ch 12, 17, 18, 40 |
+| `C14` | Project Pythia Foundations & Cookbooks [@app_k_c14] | Free Jupyter Books | Practitioner | Ocean/climate Python users | Ch 20, 21, 29, 31 |
+| `C15` | NASA Earthdata Cloud Cookbook [@app_k_c15] | Free open cookbook | Practitioner | Cloud-native S3 array devs | Ch 20, 29, 31, 41 |
+| `C16` | `MIT 6.172`: Performance Engineering [@app_k_c16] | Free MIT OCW | Adv Undergrad | C/C++/Rust/SIMD developers | Ch 27, 28, 32 |
+| `C17` | `CMU 15-418`: Parallel Architecture [@app_k_c17] | Free open slides/notes | Adv Undergrad / Grad | GPU & `nvCOMP` architects | Ch 6, 33, 34, 44 |
+| `C18` | `MIT 6.858`: Computer Systems Security [@app_k_c18] | Free MIT OCW | Adv Undergrad / Grad | AppSec & parser maintainers | Ch 28, 36, App F |
+| `C19` | DPC: Novice to Know-How (`N2KH`) [@app_k_c19] | Free online training | Novice / Curator | Archivists & data stewards | Ch 37, 39, 41 |
+| `C20` | `Stanford CS236`: Deep Generative Models [@app_k_c20] | Free open notes | Graduate / ML | Neural & diffusion codec devs | Ch 11, 43, 44 |
+
+: Summary of the top 20 online courses, access models, target student profiles, and aligned chapters. {#tbl-app-k-courses}
+
+## Top 20 Books {#sec-app-k-books}
+
+### Information Theory and General Data Compression (`B1`–`B5`) {#sec-app-k-books-info}
+
+1. **`B1`: Cover & Thomas (2006)** — *Elements of Information Theory* (2nd ed., Wiley-Interscience) [@app_k_b01]. The gold-standard mathematical treatise on entropy, AEP, Kraft–McMillan, source coding, channel capacity, source–channel separation, differential entropy, rate-distortion theory, and network/distributed coding.
+   - **Recommended for:** Advanced undergraduates, graduate researchers, and algorithm designers who want complete proofs behind **Chapters 2, 35, and 42** (**Tracks C, E**).
+2. **`B2`: MacKay (2003)** — *Information Theory, Inference, and Learning Algorithms* (Cambridge University Press; legally free online PDF) [@app_k_b02]. Deeply engaging bridge linking Shannon coding, arithmetic coding, Bayesian context modeling, and iterative `LDPC` error correction.
+   - **Recommended for:** Practicing engineers, ML researchers, and self-learners who thrive on intuition, puzzles, and working code (**Tracks A, C, E**).
+3. **`B3`: Sayood (2018)** — *Introduction to Data Compression* (5th ed., Morgan Kaufmann / Elsevier) [@app_k_b03]. The clearest comprehensive textbook walking step-by-step through Huffman, `Tunstall`, Golomb-Rice, arithmetic coding, `LZ77`/`LZ78`, `BWT`, scalar/vector quantization, subband/wavelet coding, and JPEG/video standards.
+   - **Recommended for:** Engineering students and working developers building solid algorithmic literacy from scratch (**Tracks A, B, E**).
+4. **`B4`: Salomon & Motta (2010)** — *Handbook of Data Compression* (5th ed., Springer) [@app_k_b04]. Encyclopedic practitioner desk reference cataloging hundreds of historical and specialized RLE, dictionary, statistical, image (`JBIG`, `FELICS`, `JPEG-LS`), and video methods.
+   - **Recommended for:** Format archaeologists, digital preservationists, and engineers needing quick algorithm lookups across legacy formats (**Tracks A, D**).
+5. **`B5`: Witten, Moffat & Bell (1999)** — *Managing Gigabytes: Compressing and Indexing Documents and Images* (2nd ed., Morgan Kaufmann) [@app_k_b05]. Classic systems-engineering text unifying Elias universal integers, arithmetic coding, bi-level document/fax compression (`CCITT`, `JBIG`), and compressed text/image indexing.
+   - **Recommended for:** Search/archive systems architects and document-imaging engineers balancing storage size against fast query retrieval (**Tracks C, D**).
+
+### Quantization, Wavelets, Filter Banks, and Image Coding Standards (`B6`–`B11`) {#sec-app-k-books-wavelets}
+
+6. **`B6`: Gersho & Gray (1992)** — *Vector Quantization and Signal Compression* (Springer) [@app_k_b06]. Foundational monograph on scalar vs. vector quantization, Voronoi geometry, `LBG` clustering, lattice quantizers, and trellis-structured quantization.
+   - **Recommended for:** Graduate researchers and lossy/neural (`VQ-VAE`) quantization specialists seeking deep geometric grounding behind **Chapters 4 and 43** (**Track E**).
+7. **`B7`: Mallat (2009)** — *A Wavelet Tour of Signal Processing: The Sparse Way* (3rd ed., Academic Press) [@app_k_b07]. Authoritative mathematical treatment of multiresolution analysis, continuous/discrete wavelets, frames, approximation theory, and compressed sensing.
+   - **Recommended for:** Signal-processing researchers and graduate students exploring mathematical foundations of `DWT` sparsity and compressed sensing (**Tracks C, E**).
+8. **`B8`: Strang & Nguyen (1996)** — *Wavelets and Filter Banks* (Wellesley-Cambridge Press) [@app_k_b08]. Linear-algebraic masterpiece developing two-channel `QMF`/PR filter banks, polyphase matrices, biorthogonal filter design, and wavelet pyramids.
+   - **Recommended for:** Engineers and applied math students who prefer matrix/polynomial clarity over functional analysis (**Tracks C, E**).
+9. **`B9`: Vetterli & Kovačević (1995)** — *Wavelets and Subband Coding* (Prentice Hall; legally hosted online) [@app_k_b09]. Connects filter bank design, multirate systems, modulated lapped transforms (`MDCT`), and subband image coding inside a unified geometric framework.
+   - **Recommended for:** Audio/image transform designers and students complementing `MIT 18.327` or `EPFL DSP` with free authoritative text (**Tracks C, E**).
+10. **`B10`: Taubman & Marcellin (2002)** — *JPEG2000: Image Compression Fundamentals, Standards and Practice* (Springer) [@app_k_b10]. The definitive treatise written by the creators of `EBCOT` and `TCQ` in JPEG 2000, explaining lifting, `MQ` coding, `PCRD-opt`, progression orders (`LRCP`/`RPCL`), and Part 2 extensions (`MCT`/`TCQ`).
+    - **Recommended for:** Geospatial, medical `PACS`/`DICOM`, defense (`NITF`), and `HTJ2K` engineers working directly with JPEG 2000 codestreams (**Tracks B, E**).
+11. **`B11`: Pennebaker & Mitchell (1993)** — *JPEG: Still Image Data Compression Standard* (Van Nostrand Reinhold / Springer) [@app_k_b11]. Definitive insider manual for `ITU-T T.81` (`JPEG-1`), complete with normative marker layouts, `DCT` quantization scaling, arithmetic `Q-Coder` clauses, and full compliance specification text.
+    - **Recommended for:** Codec implementers, forensic analysts, and parser security engineers dissecting `JPEG` byte streams (**Tracks A, D, E**).
+
+### Image Processing, Perceptual Quality, Remote Sensing, and Scientific Arrays (`B12`–`B16`) {#sec-app-k-books-science}
+
+12. **`B12`: Gonzalez & Woods (2018)** — *Digital Image Processing* (4th ed., Pearson) [@app_k_b12]. Broad, intuitive undergraduate/M.S. textbook covering pixel representation, color models, Fourier/wavelet filtering, morphological operations, and introductory image compression.
+    - **Recommended for:** Novices and computer-vision students needing a broad, visual prerequisite text alongside Parts I–IV (**Tracks A, B**).
+13. **`B13`: Bovik, ed. (2005)** — *Handbook of Image and Video Processing* (2nd ed., Academic Press / Elsevier) [@app_k_b13]. Comprehensive multi-author reference covering human visual perception, Watson/SSIM quality modeling, transform/wavelet compression (`EZW`/`SPIHT`/`JP2K`), and biomedical/remote imaging.
+    - **Recommended for:** Perceptual quality engineers and imaging researchers diving deeper into Part III metrics (**Tracks A, D, E**).
+14. **`B14`: Richards (2022)** — *Remote Sensing Digital Image Analysis: An Introduction* (6th ed., Springer) [@app_k_b14]. Canonical remote-sensing textbook detailing sensor radiometry, multispectral/hyperspectral transforms (`PCA`/`KLT`), atmospheric effects, classification, and radar data analysis.
+    - **Recommended for:** Geospatial and Earth-observation scientists needing domain rigor on why downstream classification/spectral angles constrain lossy compression (**Track B**).
+15. **`B15`: Garrard (2016)** — *Geoprocessing with Python* (Manning Publications) [@app_k_b15]. Practical developer guide to Python `osgeo.gdal` raster I/O, coordinate projections, block-by-block processing, and GeoTIFF pipelines.
+    - **Recommended for:** Python geospatial programmers translating GIS requirements into clean `GDAL` raster workflows (**Tracks A, B**).
+16. **`B16`: Collette (2013)** — *Python and HDF5* (O'Reilly Media) [@app_k_b16]. Focused systems handbook written by `h5py`'s creator explaining HDF5 groups, chunked B-trees, filter pipelines, and **raw data chunk cache (`rdcc`)** tuning for $N$D arrays.
+    - **Recommended for:** HPC, astronomy, and climate Python users optimizing NetCDF-4/`HDF5` read/write amplification in Part V (**Track C**).
+
+### Hardware, Error-Control Coding, Steganography, and Compact Data Structures (`B17`–`B20`) {#sec-app-k-books-hwsec}
+
+17. **`B17`: Hwu, Kirk & El Hajj (2022)** — *Programming Massively Parallel Processors: A Hands-on Approach* (4th ed., Morgan Kaufmann) [@app_k_b17]. Premier textbook on GPU memory hierarchies, warp execution, shared-memory coalescing, prefix scans, and throughput-oriented `CUDA` kernels.
+    - **Recommended for:** High-performance engineers building GPU-accelerated compressors (`nvCOMP`, `cuZFP`) or compressed-domain GPU analytics (**Tracks C, E**).
+18. **`B18`: Richardson & Urbanke (2008)** — *Modern Coding Theory* (Cambridge University Press) [@app_k_b18]. Authoritative graduate monograph on sparse-graph (`LDPC`) and iterative capacity-approaching channel codes powering noisy RF links and modern storage controllers.
+    - **Recommended for:** Spacecraft downlink and archival FEC architects extending Chapter 35 (**Tracks D, E**).
+19. **`B19`: Fridrich (2009)** — *Steganography in Digital Media: Principles, Algorithms, and Applications* (Cambridge University Press) [@app_k_b19]. Rigorous statistical and information-theoretic treatment of JPEG/spatial embedding (`F5`, distortion-minimizing syndrome-trellis codes), steganalysis, and embedding capacity bounds.
+    - **Recommended for:** Forensics, watermarking, and AppSec researchers expanding Chapter 37 and Chapter 38 (**Track D**).
+20. **`B20`: Navarro (2016)** — *Compact Data Structures: A Practical Approach* (Cambridge University Press) [@app_k_b20]. Practical algorithmic guide to bitvectors, `rank`/`select`, succinct trees, wavelet trees, and compressed `BWT` **`FM-index`** structures supporting queries directly inside compressed RAM.
+    - **Recommended for:** Systems architects and scientific database engineers connecting `BWT`/wavelets (Part II) to compressed-domain analytics in Chapter 44 (**Tracks C, E**).
+
+| ID | Book Authors & Year | Publisher | Level | Best For Student Type | Primary Book Chapters |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `B1` | Cover & Thomas (2006) [@app_k_b01] | Wiley | Graduate | Info theorists & grad students | Ch 2, 35, 42 |
+| `B2` | MacKay (2003) [@app_k_b02] | Cambridge UP (free) | Interm / Grad | Self-learners, ML & FEC | Ch 2, 6, 35, 43 |
+| `B3` | Sayood (2018) [@app_k_b03] | Morgan Kaufmann | Undergrad / Eng | First-time compression learners | Ch 4–9, 13–16 |
+| `B4` | Salomon & Motta (2010) [@app_k_b04] | Springer | Reference | Practitioners & format archivists | Ch 6–8, 13–15, 39 |
+| `B5` | Witten, Moffat & Bell (1999) [@app_k_b05] | Morgan Kaufmann | Adv Undergrad | Document, fax & index engineers | Ch 6, 7, 13, 44 |
+| `B6` | Gersho & Gray (1992) [@app_k_b06] | Springer | Graduate | Lossy/VQ quantization designers | Ch 4, 5, 43 |
+| `B7` | Mallat (2009) [@app_k_b07] | Academic Press | Graduate | Wavelet & sparse-signal theorists | Ch 3, 9, 16, 42 |
+| `B8` | Strang & Nguyen (1996) [@app_k_b08] | Wellesley-Cambridge | Adv Undergrad | Filter-bank & DSP engineers | Ch 9, 16 |
+| `B9` | Vetterli & Kovačević (1995) [@app_k_b09] | Prentice Hall (free) | Graduate | Subband/transform specialists | Ch 9, 15, 16 |
+| `B10` | Taubman & Marcellin (2002) [@app_k_b10] | Springer | Expert / Specialist | `JP2K`/`HTJ2K`/EO/DICOM devs | Ch 4, 6, 16, 18, 29 |
+| `B11` | Pennebaker & Mitchell (1993) [@app_k_b11] | Springer / VNR | Specialist | `JPEG-1`/parser/forensic engineers | Ch 6, 15, 36, 37 |
+| `B12` | Gonzalez & Woods (2018) [@app_k_b12] | Pearson | Undergrad | Beginners in image processing | Ch 1, 4, 9, 11 |
+| `B13` | Bovik, ed. (2005) [@app_k_b13] | Academic Press | Adv Undergrad / Grad | HVS & perceptual QA engineers | Ch 11, 15, 16 |
+| `B14` | Richards (2022) [@app_k_b14] | Springer | Grad / Scientist | Remote sensing & SAR analysts | Ch 12, 18, 26 |
+| `B15` | Garrard (2016) [@app_k_b15] | Manning | Practitioner | Python `GDAL`/GeoTIFF developers | Ch 14, 29, 31, App I |
+| `B16` | Collette (2013) [@app_k_b16] | O'Reilly | Practitioner | Scientific `HDF5`/`h5py` users | Ch 20, 21, 29 |
+| `B17` | Hwu, Kirk & El Hajj (2022) [@app_k_b17] | Morgan Kaufmann | Adv Undergrad / Eng | GPU/`CUDA`/`nvCOMP` architects | Ch 33, 44 |
+| `B18` | Richardson & Urbanke (2008) [@app_k_b18] | Cambridge UP | Graduate | Deep-space & storage FEC devs | Ch 30, 35 |
+| `B19` | Fridrich (2009) [@app_k_b19] | Cambridge UP | Grad / Security | Stego & blind forensic analysts | Ch 37, 38 |
+| `B20` | Navarro (2016) [@app_k_b20] | Cambridge UP | Adv CS / Systems | Compressed-domain index devs | Ch 7, 23, 44 |
+
+: Summary of the top 20 books, recommended student profiles, and aligned chapters. {#tbl-app-k-books}
+
+## Curriculum Gap Audit: Material Added From These 40 Resources {#sec-app-k-gap-synthesis}
+
+Auditing these 20 online courses and 20 canonical books against our initial 44-chapter manuscript surfaced twelve classic topics across ten chapters that belong in a complete novice-to-expert handbook. Rather than leaving them as external homework, every one of these topics has been integrated directly into the relevant chapters and indexed in [Appendix H](app-h-glossary.qmd):
+
+| Canonical Topic | Primary Course / Book Origin | Integrated Location in This Book | Key Concept Added |
+| :--- | :--- | :--- | :--- |
+| **Noisy-Channel Capacity & Source–Channel Separation** | `C2` (`EE 276`), `C3` (`MIT 6.441`), `B1` (Cover & Thomas) | @sec-ch02-channel-separation | Shannon–Hartley $C = B\log_2(1 + \mathrm{SNR})$, optimality of separate coding ($R(D) < C$), and why finite blocklength breaks separation |
+| **Vector Quantization (`LBG`) & Trellis Coded Quantization (`TCQ`)** | `C6` (`EE 398A`), `B6` (Gersho & Gray), `B10` (Taubman & Marcellin) | @sec-ch04-vq-tcq | Voronoi centroid conditions, `LBG` clustering, $1.53\text{ dB}$ spherical shaping gain, and `TCQ` (`JPEG 2000 Part 2`) |
+| **Tunstall Variable-to-Fixed Codes** | `C1` (`EE 274`), `B3` (Sayood) | @sec-ch06-tunstall | Greedy leaf-expansion dictionary producing fixed $b$-bit codes for branchless fast decoding |
+| **Universal Integer Codes ($\gamma$, $\delta$, Exp-Golomb, Fibonacci)** | `B3` (Sayood), `B5` (Witten, Moffat & Bell) | @sec-ch06-universal-codes | Parameter-free unbounded positive integer coding and Fibonacci `11`-delimiter self-synchronization |
+| **Context Tree Weighting (`CTW`)** | `C2` (`EE 276`), `B2` (MacKay) | @sec-ch07-ctw | Recursive 50/50 Bayesian weighting over context trees using the Krichevsky–Trofimov (`KT`) estimator |
+| **Compressed Substring Indexing (`FM-Index`)** | `C1` (`EE 274`), `B20` (Navarro) | @sec-ch07-fm-index | Backward `BWT` `LF`-mapping search supporting pattern matching inside compressed space |
+| **Transform Coding Gain ($G_{\mathrm{TC}}$) & `QMF` / PR Filter Banks** | `C9` (`EPFL DSP`), `C10` (`MIT 18.327`), `B8` (Strang & Nguyen), `B9` (Vetterli & Kovačević) | @sec-ch09-coding-gain and @sec-ch09-qmf | Arithmetic/geometric subband variance ratio $G_{\mathrm{TC}}$ plus aliasing cancellation and PR vs. linear phase |
+| **Watson's Perceptual DCT Model (`DCTune`)** | `C8` (Northwestern), `B11` (Pennebaker & Mitchell), `B13` (Bovik) | @sec-ch11-watson-dctune | Frequency JND, DC luminance masking, contrast masking, and Minkowski pooling for quantization matrices |
+| **`EZW` & `SPIHT` Wavelet Zerotree Precursors** | `C6` (`EE 398A`), `B3` (Sayood), `B10` (Taubman & Marcellin) | @sec-ch16-ezw-spiht | Cross-scale zerotree (`EZW`) and set-partitioning (`SPIHT`) algorithms and why `EBCOT` moved to spatial code-blocks |
+| **HDF5 Chunk Cache Tuning (`rdcc_nbytes`, `rdcc_nslots`, `rdcc_w0`)** | `C14` (Project Pythia), `B16` (Collette) | @sec-ch20-hdf5-chunk-cache | Direct-mapped prime slot sizing to avoid collision thrashing and `rdcc_w0` preemption control |
+| **Polar Codes (`CA-SCL` & Short Header FEC)** | `C3` (`MIT 6.441`), `C5` (`MIT 6.451`), `B18` (Richardson & Urbanke) | @sec-ch35-polar-codes | Channel polarization via $G_2^{\otimes n}$ and list-decoded protection of compact framing/tile headers |
+| **Bits-Back Neural Lossless Coding (`BB-ANS`)** | `C1` (`EE 274`), `C4` (MacKay), `C20` (`CS236`) | @sec-ch43-bits-back | Using `rANS` LIFO semantics to amortize latent transmission down to the ELBO for bit-exact lossless coding |
+
+: Curriculum gap audit linking external course and textbook topics to newly integrated book sections. {#tbl-app-k-gaps}
+
+## Recommended Videos {#sec-app-k-videos}
+
+The following external course lectures offer visual entry points into the curricula listed above (supplementary material; normative definitions remain in the primary references below):
+
+- [**Stanford EE274: Data Compression I 2023 I Lecture 1 - Course Intro, Lossless Data Compression Basics**](https://www.youtube.com/watch?v=FF7DRogZZdY) (*Stanford Online*) — Introduces Stanford EE 274's lossless compression foundations, prefix codes, and engineering tradeoffs.
+- [**Lecture 1: Introduction to Information Theory**](https://www.youtube.com/watch?v=BCiZc0n6COY) (*David MacKay / Cambridge Archive*) — Opens David MacKay's Cambridge lectures connecting channel noise, inference, and optimal source coding.
+- [**Mathematics of Signal Processing - Gilbert Strang**](https://www.youtube.com/watch?v=c4s5X-Bm2Wc) (*Serious Science / MIT*) — Summarizes why localized wavelet bases capture sharp signal discontinuities more cleanly than global cosines.
+- [**Image and Video Processing: From Mars to Hollywood with a Stop at the Hospital with Guillermo Sapiro**](https://www.youtube.com/watch?v=7L7MSPBD4Zk) (*Duke Center for Teaching and Learning*) — Previews Duke's introductory image/video processing course covering HVS, JPEG/MPEG, and scientific imaging.
+
+## References {#sec-app-k-references}
+
+All primary courses, textbooks, and foundational specifications cited in this appendix are consolidated in the book's [References](../references.qmd) chapter (see also [Appendix J](app-j-bibliography.qmd) for chapter-aligned papers and open-source codec repositories).

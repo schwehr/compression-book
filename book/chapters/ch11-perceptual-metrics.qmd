@@ -77,6 +77,30 @@ Three physiological mechanisms operate simultaneously inside modern HVS metrics 
 2. **Contrast and Texture Masking:** In cortical visual area V1, neurons tuned to similar spatial orientations and frequencies inhibit one another's responses (divisive normalization). Consequently, a `12`-count quantization error aligned with busy high-contrast edges or random leaf texture raises the detection threshold substantially compared to the exact same error sitting inside a flat sky or smooth computer-rendered gradient. In `SSIM`, dividing by $(\sigma_x^2 + \sigma_y^2 + C_2)$ implements a simplified form of variance masking; in `Butteraugli`, local directional activity maps suppress errors in high-frequency regions while penalizing smooth-region banding heavily.
 3. **Luminance vs. Chrominance Acuity:** Midget retinal ganglion cells in the human fovea sample `L` and `M` cones densely for achromatic luminance edges, whereas sparse `S` (short-wavelength blue) cones and opponent red-green/blue-yellow pathways carry roughly half to one-quarter the spatial resolution for natural imagery. Exploiting this asymmetry saves `33%` (`4:2:2`) or `50%` (`4:2:0`) of raw uncompressed channel samples via chroma subsampling—but only when images contain smooth photographic transitions rather than saturated `1`-pixel synthetic text, syntax-highlighted code editors, or color-coded weather radars.
 
+### Watson's Perceptual DCT Visibility Model (DCTune) {#sec-ch11-watson-dctune}
+
+While @eq-ch11-csf describes continuous spatial frequency sensitivity, `JPEG-1` quantizes discrete $8 \times 8$ **[`DCT`](https://en.wikipedia.org/wiki/Discrete_cosine_transform)** blocks. In 1993, Andrew Watson [@ch11_watson1993dctune] bridged HVS physiology directly to quantization matrix design (`DCTune`; reviewed in Bovik [@ch11_bovik2005handbook]) through a three-component visibility model:
+
+1. **Baseline Spatial-Frequency Threshold ($t_{ij}$):** Each `DCT` coefficient index $(i, j)$ ($0 \le i, j \le 7$) receives a baseline detection threshold $t_{ij}$ derived from the HVS CSF at the target display luminance and viewing geometry (`ppd`), defining the minimum coefficient perturbation visible on a uniform mid-gray field.
+2. **Local DC Luminance Masking ($t_{ijk}$):** Accounting for Weber-Fechner brightness adaptation, block $k$'s local DC coefficient $c_{00k}$ shifts sensitivity relative to the image mean DC $\bar{c}_{00}$:
+   $$
+   t_{ijk} = t_{ij}\left(\frac{c_{00k}}{\bar{c}_{00}}\right)^{a_T}, \qquad a_T \approx 0.649,
+   $$ {#eq-ch11-watson-lum}
+   elevating quantization tolerance in bright regions where equal absolute errors yield smaller relative contrast steps.
+3. **Self-Contrast Masking ($m_{ijk}$):** When existing edge or texture energy $|c_{ijk}|$ is already present at frequency $(i, j)$ in block $k$, cortical divisive inhibition raises the effective masked threshold to:
+   $$
+   m_{ijk} = \max\!\left(t_{ijk},\; |c_{ijk}|^{w_{ij}}\, t_{ijk}^{1 - w_{ij}}\right), \qquad w_{ij} \approx 0.7,
+   $$ {#eq-ch11-watson-mask}
+   leaving sub-threshold coefficients governed by $t_{ijk}$ while scaling masked tolerance sub-linearly as $|c_{ijk}|^{0.7}$ above threshold.
+
+Dividing quantization error $e_{ijk} = c_{ijk} - \hat{c}_{ijk}$ by $m_{ijk}$ expresses local error directly in `JND` units, $d_{ijk} = e_{ijk} / m_{ijk}$. Watson then pools visibility across blocks $k$ and frequencies $(i, j)$ using a Minkowski $L_\beta$ norm with $\beta = 4$ (modeling probability summation across independent cortical channels):
+
+$$
+D_{ij} = \left(\sum_k |d_{ijk}|^{\beta}\right)^{1/\beta}, \qquad P = \left(\sum_{i,j} D_{ij}^{\beta}\right)^{1/\beta}, \qquad \beta = 4.
+$$ {#eq-ch11-watson-pool}
+
+Because `JPEG-1` permits one custom 64-entry quantization table `Q[i,j]` per image without altering decoder syntax, `DCTune` numerically optimizes `Q[i,j]` for each individual frame to minimize perceptual error $P$ at a given bitrate (or minimize bitrate at a fixed `JND` target)—establishing the perceptual rate-distortion template behind modern `JPEG` encoders such as `mozjpeg` and `jpegli`.
+
 ## Structural and Information-Theoretic Metrics (`SSIM`, `MS-SSIM`, `FSIM`, `VIF`) [*] {#sec-ch11-structural-vif}
 
 ### Structural Similarity (`SSIM`) and Multi-Scale `SSIM` (`MS-SSIM`)

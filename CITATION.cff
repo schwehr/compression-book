@@ -1,6 +1,6 @@
 cff-version: 1.2.0
 title: "Compression for Raster Images and Multidimensional Matrices"
-message: "If you use this book, benchmark suite, or synthetic test grids, please cite it using the metadata below."
+message: "Agentically created under the direction of Kurt Schwehr. If you use this book, benchmark suite, or synthetic test grids, please cite it using the metadata below."
 type: book
 authors:
   - family-names: Schwehr

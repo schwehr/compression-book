@@ -146,6 +146,26 @@ Whereas `LZ77` searches only for *exact* repeating strings, statistical context 
 * **[`PPM`](https://en.wikipedia.org/wiki/Prediction_by_partial_matching) (Cleary & Witten, 1984)** [@ch07_cleary1984ppm]: Looks up the longest matching order-$k$ context ($k \le 5..16$). If $x_t$ has appeared in that context, it emits its empirical probability; otherwise it emits an **escape** token and backs off to order $k-1$ (with exclusion so symbols already ruled out at order $k$ receive zero probability mass at $k-1$). Variants (`PPMA`, `PPMB`, `PPMC`, `PPMD`, `PPMII`) differ primarily in how much pseudo-count mass they reserve for unseen escape events ($p_{\text{esc}} \propto \frac{u}{n + u}$ where $u$ is unique symbols observed in that context). On small text, categorical maps, or structured headers, `PPM` often beats `DEFLATE` and `Zstd` cleanly by modeling conditional byte transitions directly; its operational bottleneck is maintaining millions of context trie nodes in DRAM (`16–256 MiB` heap per stream) with pointer-heavy cache misses during both encode and decode.
 * **Context Mixing (`PAQ`, Matt Mahoney)** [@ch07_mahoney_paq]: Pushes compression near empirical Kolmogorov limits by decomposing compression to **bit-level prediction** across hundreds of heterogeneous models simultaneously—order-$n$ bit contexts, 2D *stride/image row contexts* (matching pixels directly above and diagonally in uncompressed rasters!), match models, and sparse contexts. Each model emits a probability $p_i \in (0, 1)$, transformed into log-odds $x_i = \operatorname{stretch}(p_i) = \ln(p_i / (1 - p_i))$, combined via online logistic regression $\sigma(\sum_i w_i x_i)$, and updated immediately after seeing the true bit $y \in \{0, 1\}$ (`w_i <- w_i + eta * (y - p_mix) * x_i`) before feeding an arithmetic coder! Although `PAQ`/`CMIX` runs `100×–1000×` slower than `Zstd`, it serves as our empirical yardstick for how close practical codecs sit to true statistical redundancy bounds (Chapter 42).
 
+### Context Tree Weighting (CTW) [*] {#sec-ch07-ctw}
+
+While `PPM` relies on heuristic escape rules and `PAQ` relies on gradient-updated logistic mixers, [**Context Tree Weighting (`CTW`)**](https://en.wikipedia.org/wiki/Context_tree_weighting)—introduced by Willems, Shtarkov, and Tjalkens in 1995 [@ch07_willems1995ctw]—computes an **exact Bayesian mixture** over *every* bounded-depth binary context tree up to depth $D$ simultaneously. Each node $s$ in the depth-$D$ binary context tree maintains counts $(a, b)$ of zeros and ones observed under context $s$ and tracks its sequential block probability using the [**Krichevsky–Trofimov (`KT`) estimator**](https://en.wikipedia.org/wiki/Krichevsky%E2%80%93Trofimov_estimator):
+
+$$P_e(a + 1, b) = \frac{a + 1/2}{a + b + 1} P_e(a, b), \qquad P_e(a, b + 1) = \frac{b + 1/2}{a + b + 1} P_e(a, b),$$ {#eq-ch07-kt}
+
+with $P_e(0, 0) = 1$. At internal nodes of depth $< D$, `CTW` assigns equal prior weight $1/2$ to treating $s$ as a leaf versus splitting into child contexts $0s$ and $1s$:
+
+$$P_w^s = \frac{1}{2} P_e^s + \frac{1}{2} P_w^{0s} P_w^{1s}$$ {#eq-ch07-ctw-mix}
+
+(with $P_w^s = P_e^s$ at depth $D$). Because each new bit modifies only the single root-to-leaf path of length $D$, updating the exact posterior across all $O(2^{2^D})$ tree structures takes just **$O(D)$ time per bit** and achieves **provable minimax redundancy** ($O(1)$ per tree parameter plus $2$ bits per model node) without heuristic escapes!
+
+### Compressed Substring Indexing with BWT: The FM-Index {#sec-ch07-fm-index}
+
+Beyond compression alone, Paolo Ferragina and Giovanni Manzini [@ch07_ferragina2005fm] showed that the `BWT` `LF`-mapping turns the transformed block $L$ into a self-index—the [**FM-index**](https://en.wikipedia.org/wiki/FM-index)—capable of substring search *without decompressing the full array* [@ch07_navarro2016compact]. Let $C[c]$ count bytes lexicographically smaller than $c$, and let $\mathrm{rank}(L, c, k)$ count occurrences of $c$ in the half-open prefix $L[0..k)$ (supported in compact $N H_k(S) + o(N)$ bits via **wavelet trees** and rank/select bitvectors). Starting from the full suffix-array interval $[sp, ep) = [0, N)$, **backward search** steps right-to-left across a query pattern $P[0..m-1]$ for $j = m - 1 \dots 0$:
+
+$$sp' = C[P[j]] + \mathrm{rank}(L, P[j], sp), \qquad ep' = C[P[j]] + \mathrm{rank}(L, P[j], ep).$$ {#eq-ch07-fm-search}
+
+After $m$ steps, $ep' - sp'$ gives the exact match count in **$O(m)$ rank queries** directly inside compressed storage—previewing the zero-decompression query architectures explored in Chapter 44 (@sec-ch44-analytics).
+
 ### Comparative Dictionary & Context Ecosystem
 
 | Algorithm / Codec | Matching / Modeling Core | Window / Block Memory | Entropy Stage | Ideal Raster / Scientific Use |

@@ -2,7 +2,7 @@
 
 *From Information Theory and Analog Foundations to Cloud-Native, Scientific, and Hardware-Accelerated Systems*
 
-An open, reproducible **Quarto** handbook (44 chapters across 11 Parts, Front Matter `FM-1`–`FM-3`, and Appendices `A`–`J`) paired with a deterministic multi-domain benchmark suite (`bench/`), companion code (`code/`), primary-source research dossiers (`research/`), and automated QA checks (`tools/`).
+An open, reproducible **Quarto** handbook—**agentically created** under the direction of Kurt Schwehr—spanning 44 chapters across 11 Parts, Front Matter `FM-1`–`FM-3`, and Appendices `A`–`K` paired with a deterministic multi-domain benchmark suite (`bench/`), companion code (`code/`), primary-source research dossiers (`research/`), and automated QA checks (`tools/`).
 
 ## Repository Layout
 

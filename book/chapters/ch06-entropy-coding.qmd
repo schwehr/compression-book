@@ -107,6 +107,10 @@ Production codecs (`DEFLATE`, `JPEG`, `Zstd`, `PNG`) almost never serialize the 
 **Zstandard's Two-Layer Header Trick (`RFC 8878`).** When `Zstd` encodes a Huffman table for up to 256 byte literals, it doesn't store 256 raw 4-bit code lengths (`128` bytes). Instead, per RFC 8878 §4.2.1, it stores weights $w_s = \text{Max\_Number\_Of\_Bits} + 1 - \ell_s$ (which equals `12 - \ell_s` when `Max_Number_Of_Bits == 11`, or `0` if absent, with $\text{Max\_Number\_Of\_Bits} \le 11$ derived from the weights) and compresses the weight array itself using **FSE (`tANS`)** (`Accuracy_Log <= 6`, §4.2.1.2), shrinking literal Huffman headers down to ~20–50 bytes on typical blocks [@ch06_rfc8878].
 :::
 
+### Variable-to-Fixed Coding: Tunstall Codes {#sec-ch06-tunstall}
+
+Huffman coding is **fixed-to-variable**: each single source symbol maps to a variable-length bitstring, forcing the decoder to parse arbitrary bit boundaries. [**Tunstall coding**](https://en.wikipedia.org/wiki/Tunstall_coding)—introduced in Brian Tunstall's 1967 PhD thesis and analyzed formally by Drmota and Szpankowski [@ch06_szpankowski_tunstall] and Sayood [@ch06_sayood2018]—flips that duality to **variable-to-fixed (`VF`) coding**: variable-length phrases from a full $D$-ary dictionary tree ($D = |\Sigma|$) map to fixed $b$-bit codewords ($M \le 2^b$ leaves). Starting from the $D$ single-symbol leaves, Tunstall's greedy builder repeatedly expands the highest-probability leaf $w$ into its $D$ one-symbol extensions $\{w a : a \in \Sigma\}$ (adding $D - 1$ leaves per split, so $M = D + k(D - 1) \le 2^b$), maximizing expected phrase length $\mathbb{E}[|W|]$ so the average rate $b / \mathbb{E}[|W|]$ approaches $H(X)$ for memoryless sources as $b$ grows. Crucially, fixing codeword width (e.g., $b = 8$ or $16$) gives **byte-aligned, branchless table-lookup decoding** (one index emits an entire phrase) and **bounded error propagation**: flipping a bit inside one $b$-bit codeword corrupts only that phrase without desynchronizing subsequent codewords.
+
 ---
 
 ## Golomb-Rice Coding for Geometric and Laplacian Residuals {#sec-ch06-golomb-rice}
@@ -127,6 +131,14 @@ When $M$ is restricted to a power of two, $M = 2^k$, Robert Rice at JPL [@ch06_r
 ::: {.callout-tip title="Bits on the Wire"}
 **Golomb-Rice Block Headers in Astronomical `FITS RICE_1`.** Inside NASA `FITS` tiled image compression (Chapter 19), `RICE_1` divides each tile into blocks of `nblock = 32` signed prediction residuals (`bytepix = 1, 2, 4`). Each block starts with a short `fsbits` header (`3`, `4`, or `5` bits for `8`, `16`, or `32`-bit pixels, matching `cfitsio` `ricecomp.c`): `fs = 0` signals an all-zero constant block (emitting zero additional bits!), `fs = 1..fsmax` selects Rice parameter $k = fs - 1$ (`fsmax = 6, 14, 25` for `1, 2, 4`-byte pixels), and `fs = fsmax + 1` signals an incompressible raw block emitted verbatim!
 :::
+
+### Universal Integer Codes: Elias Gamma/Delta, Exp-Golomb, and Fibonacci {#sec-ch06-universal-codes}
+
+When an encoder must emit positive integers $n \ge 1$ (run lengths, palette sizes, motion vectors, or heavy-tailed counts) without a prior histogram pass or Golomb parameter $M$, **universal integer codes** assign parameter-free prefix codewords:
+* **[Elias gamma coding](https://en.wikipedia.org/wiki/Elias_gamma_coding)** [@ch06_elias1975]: writes $L = \lfloor \log_2 n \rfloor$ unary zero bits followed by the $(L + 1)$-bit binary representation of $n$ (total length $2\lfloor \log_2 n \rfloor + 1$ bits), near-optimal when $P(n) \propto n^{-2}$.
+* **[Elias delta coding](https://en.wikipedia.org/wiki/Elias_delta_coding)** [@ch06_elias1975]: encodes the length $L + 1$ with Elias $\gamma$ followed by the $L$ trailing bits of $n$ (total $\lfloor \log_2 n \rfloor + 2\lfloor \log_2(\lfloor \log_2 n \rfloor + 1) \rfloor + 1$ bits), achieving **asymptotic optimality** ($\ell(n) / \log_2 n \to 1$) on heavy-tailed distributions.
+* **[Exponential-Golomb coding](https://en.wikipedia.org/wiki/Exponential-Golomb_coding) (order $k$):** shifts $n \ge 0$ by $2^k$, emitting $\lfloor \log_2(n + 2^k) \rfloor - k$ zeros, a `1` separator, and $\lfloor \log_2(n + 2^k) \rfloor$ value bits (reducing to Elias $\gamma$ on $n + 1$ when $k = 0$). **H.264/AVC** and **HEVC** parameter headers use `ue(v)` (order-$0$ unsigned) and zigzag-mapped `se(v)` (signed) syntax elements throughout (Chapter 15).
+* **[Fibonacci coding](https://en.wikipedia.org/wiki/Fibonacci_coding)** [@ch06_fraenkel1996]: decomposes $n \ge 1$ via Zeckendorf's theorem into a unique sum of non-adjacent Fibonacci numbers ($F_2 = 1, F_3 = 2, F_4 = 3, F_5 = 5, \dots$), emitted LSB-first and terminated by a **`11` sentinel**. Because consecutive `1` bits never appear inside a valid Zeckendorf sum, any bit error can only corrupt adjacent integers before the next `11` restores **automatic single-bit resynchronization**!
 
 ---
 

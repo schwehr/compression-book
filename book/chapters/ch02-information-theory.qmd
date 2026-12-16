@@ -152,6 +152,22 @@ $$-\frac{1}{n}\log_2 p(X_1, \dots, X_n) \xrightarrow{P} H(X) \quad \text{as } n 
 
 Almost all probability mass concentrates inside the **$\epsilon$-typical set** $A_\epsilon^{(n)}$ of sequences satisfying $2^{-n(H(X)+\epsilon)} \le p(x^n) \le 2^{-n(H(X)-\epsilon)}$. Because total probability $\le 1$, the typical set has cardinality $|A_\epsilon^{(n)}| \le 2^{n(H(X)+\epsilon)}$ while capturing $\Pr(A_\epsilon^{(n)}) > 1 - \epsilon$ of all observed datasets for sufficiently large $n$. Indexing just the typical set with $n(H(X)+\epsilon)$ bits achieves Shannon's entropy rate asymptotically.
 
+### Noisy-Channel Capacity and the Source–Channel Separation Theorem [*] {#sec-ch02-channel-separation}
+
+Data compression removes statistical redundancy before bits hit a noisy wire, radio link, or storage medium. How fast can those compressed bits cross a noisy channel with vanishing error probability? For a discrete memoryless channel (DMC) with input alphabet $\mathcal{X}$, output alphabet $\mathcal{Y}$, and transition kernel $p(y \mid x)$, Shannon's [**noisy-channel coding theorem**](https://en.wikipedia.org/wiki/Noisy-channel_coding_theorem) [@shannon1948; @cover2006] proves that the supremum of reliably achievable transmission rates (in bits per channel use) is the **channel capacity**:
+
+$$C = \max_{p(x)} I(X; Y),$$ {#eq-ch02-dmc-capacity}
+
+computed numerically via the same Arimoto–Blahut alternating optimization [@arimoto1972; @blahut1972] used for $R(D)$ later in this chapter. For a continuous-time bandlimited additive white Gaussian noise (AWGN) channel of bandwidth $B\text{ Hz}$, received signal power $P$, and noise power spectral density $N_0$, maximizing differential mutual information under power constraint $P$ yields the celebrated [**Shannon–Hartley theorem**](https://en.wikipedia.org/wiki/Shannon%E2%80%93Hartley_theorem) [@shannon1949; @cover2006]:
+
+$$C = B \log_2\!\left(1 + \mathrm{SNR}\right)\quad\text{bits/s}, \qquad \mathrm{SNR} = \frac{P}{N_0 B}$$ {#eq-ch02-shannon-hartley}
+
+(or $\frac{1}{2}\log_2(1 + \mathrm{SNR})$ bits per real discrete-time channel symbol).
+
+Combining source and channel coding gives **Shannon's Source–Channel Separation Theorem** [@shannon1948; @cover2006]: a stationary ergodic source with entropy rate $H(X)$ can be transmitted reliably over a memoryless channel of capacity $C$ **if and only if $H(X) < C$** (and conversely requires $H(X) \le C$). For lossy reconstruction at average distortion $D$, transmission is achievable **if and only if $R(D) < C$**, where $R(D)$ is Shannon's rate-distortion function (@sec-ch02-rd-kolmogorov). Crucially, *asymptotic* optimality requires zero joint tuning between the compressor and the modulator: an optimal source coder maps pixels to nearly i.i.d. uniform bits at rate $R(D) + \epsilon$, and an optimal channel coder protects those bits up to $C - \epsilon$ without knowing whether the payload is lidar elevations, multispectral bands, or text.
+
+In real-world systems, however, separation breaks whenever asymptotic assumptions fail. Under **finite-blocklength latency constraints** (e.g., low-delay spacecraft downlinks or interactive video) or **non-ergodic fading channels** where instantaneous capacity drops below $R(D)$, cascading a fragile variable-length entropy stream into a fixed-rate channel code risks catastrophic desynchronization on a single residual bit flip. Those regimes motivate **Joint Source–Channel Coding (`JSCC`)** and **Unequal Error Protection (`UEP`)**, which assign heavier forward error correction to critical container headers and coarse base layers than to high-frequency detail (Chapter 35, @sec-ch35-theory).
+
 ## Kolmogorov Complexity, MDL, and Rate-Distortion Theory [*] {#sec-ch02-rd-kolmogorov}
 
 ### Algorithmic Information: Solomonoff, Kolmogorov, Chaitin, and Rissanen MDL
