@@ -78,7 +78,7 @@ This dossier establishes verified primary CVE records, decompression-bomb amplif
    * `zbsm.zip`: $42,374\text{ bytes}$ ($\sim 42\text{ kB}$) expands to $5,461,307,620\text{ bytes}$ ($\sim 5.5\text{ GB}$, ratio $\approx 128,883\times$) across 250 files sharing one overlapping DEFLATE stream without Zip64.
    * `zbxl.zip`: $\sim 46\text{ MB}$ expands to $4.5\text{ PB}$ using Zip64 + overlapping files (matching classic 5-layer nested `42.zip` $4.5\text{ PB}$ output without recursion).
 2. **Raster Header & Entropy-Amplified Bombs (Bounded Defensive Pattern):**
-   * **PNG `IDAT` / `zTXt` bombs:** DEFLATE achieves up to $1032:1$ theoretical expansion ratio on constant zero runs (RFC 1951 max match 258 bytes per symbol (verify) exact bit-cost ratio calculation); a $100\text{ kB}$ PNG declaring `100,000 × 100,000` RGBA requires `40 GB` of decoded framebuffer RAM if the decoder allocates `width * height * 4` blindly before streaming.
+   * **PNG `IDAT` / `zTXt` bombs:** DEFLATE achieves up to $1032:1$ theoretical expansion ratio on constant zero runs ([RFC 1951](https://datatracker.ietf.org/doc/html/rfc1951) max match `258` bytes = `2064` bits encoded via a 1-bit dynamic Huffman length code `285` + 1-bit distance code `0` = `2` bits → `2064 / 2 = 1032:1`, per [Fifield 2019](https://www.bamsoftware.com/hacks/zipbomb/)); a $100\text{ kB}$ PNG declaring `100,000 × 100,000` RGBA requires `40 GB` of decoded framebuffer RAM if the decoder allocates `width * height * 4` blindly before streaming.
    * **TIFF / GeoTIFF Sparse & Tile Bombs:** `TileOffsets`/`TileByteCounts` pointing repeatedly to a single zeroed compressed tile (or `0`-byte sparse tiles) allow tiny files to declare gigapixels.
    * **JPEG 2000 `SIZ` Marker Bomb:** 4-byte `Xsiz`/`Ysiz` fields permit up to $(2^{32}-1) \times (2^{32}-1)$ grids with trivial empty packets.
 
@@ -86,8 +86,8 @@ This dossier establishes verified primary CVE records, decompression-bomb amplif
 
 ## 5. Open Verification Items
 
-1. **Exact DEFLATE theoretical maximum expansion ratio (`1032:1` = `258 bytes / 2 bits` or `258 * 8 / ...`) (verify):** Verify exact RFC 1951 symbol bit width for max-length match (`258` bytes at `10` bits vs `2` bits in non-standard Huffman tree) in Ch 36 worked math.
-2. **Format polyglot specification & real-world `PNG+ZIP` / `GIF+HTML` / `TIFF+PDF` cases (verify):** Add a primary reference (e.g., Ange Albertini `corkami` / PoC||GTFO polyglot documentation URL) when drafting Ch 36 polyglot subsection.
+1. **DEFLATE Theoretical Maximum Expansion Ratio (`1032:1`, Verified):** Under [RFC 1951](https://datatracker.ietf.org/doc/html/rfc1951), the maximum LZ77 match length is `258` bytes (`2,064` bits; length symbol `285`, 0 extra bits) with distance symbol `0` (0 extra bits). With a minimal dynamic Huffman tree assigning 1 bit to symbol `285` and 1 bit to distance `0` (2 bits total per match), the asymptotic compression limit is `2064 / 2 = 1032:1` ([Fifield 2019](https://www.bamsoftware.com/hacks/zipbomb/)).
+2. **Format Polyglot Specifications & Real-World Cases (Verified):** Documented via Ange Albertini's primary polyglot corpora ([corkami/pocs](https://github.com/corkami/pocs) and [corkami/mitra](https://github.com/corkami/mitra)) covering `PNG+ZIP`, `GIF+HTML`, and `TIFF+PDF` dual-parser constructions for Ch 36.
 
 ---
 

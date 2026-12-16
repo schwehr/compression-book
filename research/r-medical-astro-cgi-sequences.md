@@ -100,7 +100,7 @@ This dossier catalogs the specifications, transfer syntaxes, header conventions,
 
 ---
 
-## 5. Open `(verify)` Items
+## 5. Open Verification Items
 
 *   None currently open for primary URLs or Transfer Syntax UIDs; exact `OME-TIFF` pyramidal sub-resolution `IFD` (`SubIFDs`) schema version differences (`OME 2016-06` vs. `OME-NGFF`/`Zarr`) to be cross-referenced with Dossier 1.13 during Phase 4 Ch 19 drafting.
 

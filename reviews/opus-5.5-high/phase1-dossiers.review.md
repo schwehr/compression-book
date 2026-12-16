@@ -326,6 +326,10 @@ Legend: ✅ = audited, no P0/P1 found · ⚠️ = audited, P1 present · ❌ = a
 
 ---
 
+## 7a. Erratum (added 2026-12-13, after `res-forensics` board post #84)
+
+* **`US4122440A` expiration.** I listed "1995-10-24 ✓" in §1/§2 context. That was **wrong**. The patent was granted 1978-10-24, so grant + 17 y = 1995-10-24, which falls *after* the URAA cutoff of 1995-06-08. The patent was therefore still in force on 1995-06-08 and received the greater of 17 y from grant or 20 y from filing (1977-03-04 → **1997-03-04**). Correct expiration: **1997-03-04**, as `res-forensics` found. All other URAA recomputations in this report (P0-7, P0-8, P2-41) used the same rule and stand.
+
 ## 8. Reconciliation Note for `LEDGER.md` (for the coordinator to append)
 
 Suggested row (this reviewer did **not** edit `LEDGER.md`):

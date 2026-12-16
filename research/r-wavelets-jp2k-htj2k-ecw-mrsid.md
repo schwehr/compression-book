@@ -37,7 +37,7 @@ This dossier covers wavelet-based raster codecs and defense/geospatial container
 *   [ITU-T Recommendation T.800 / ISO/IEC 15444-1: JPEG 2000 Image Coding System — Core Coding System (Part 1)](https://www.itu.int/rec/T-REC-T.800/en) — Normative DWT 5/3 & 9/7, EBCOT, markers, progression orders, `JP2` boxes.
 *   [ITU-T Recommendation T.814 / ISO/IEC 15444-15: High-Throughput JPEG 2000 (HTJ2K)](https://www.itu.int/rec/T-REC-T.814/en) — Normative FBCOT block coder, `CAP` (`0xFF50`) and `CPF` (`0xFF59`) markers, Part 1 lossless transcoding.
 *   [MIL-STD-2500C: National Imagery Transmission Format Version 2.1 (NGA GWG NITFS)](https://gwg.nga.mil/), [Library of Congress BIIF / NITF FDD (`fdd000242`)](https://www.loc.gov/preservation/digital/formats/fdd/fdd000242.shtml), and [GDAL NITF Driver Documentation](https://gdal.org/en/stable/drivers/raster/nitf.html) — Defense/intelligence image container (`IC=NC/C3/C4/C8`, `NPJE`).
-*   [Library of Congress Format Description: JPEG 2000 Part 1 (`fdd000143`)](https://www.loc.gov/preservation/digital/formats/fdd/fdd000143.shtml) & [ECW (`fdd000284`)](https://www.loc.gov/preservation/digital/formats/fdd/fdd000284.shtml) & [MrSID (`fdd000178`)](https://www.loc.gov/preservation/digital/formats/fdd/fdd000178.shtml).
+*   [Library of Congress Format Description: JPEG 2000 Part 1 (`fdd000143`)](https://www.loc.gov/preservation/digital/formats/fdd/fdd000143.shtml) & [ECW (`fdd000648`)](https://www.loc.gov/preservation/digital/formats/fdd/fdd000648.shtml) & [MrSID MG2 (`fdd000031`)](https://www.loc.gov/preservation/digital/formats/fdd/fdd000031.shtml) / [MrSID MG3 (`fdd000184`)](https://www.loc.gov/preservation/digital/formats/fdd/fdd000184.shtml).
 
 ### Seminal Papers
 *   David S. Taubman, *"High performance scalable image compression with EBCOT,"* IEEE Transactions on Image Processing, vol. 9, no. 7, pp. 1158–1170, July 2000 — [DOI: 10.1109/83.847830](https://doi.org/10.1109/83.847830).
@@ -83,7 +83,7 @@ Verified directly from [`uclouvain/openjpeg/src/lib/openjp2/j2k.h`](https://gith
     *   `RPCL`: Resolution → Position → Component → Layer (**optimal for spatial ROI + overview cloud streaming**, e.g., DICOM HTJ2K `1.2.840.10008.1.2.4.202` and COG-like geospatial queries).
     *   `PCRL`: Position → Component → Resolution → Layer (spatial random access first).
     *   `CPRL`: Component → Position → Resolution → Layer (band-by-band access).
-*   **HTJ2K (`ISO/IEC 15444-15` / `FBCOT`):** Replaces the bit-serial adaptive MQ arithmetic coder (which requires 3 coding passes per bit-plane) with an ultra-fast block coder using `1–3` coding passes per code-block: a single **HT Cleanup** pass across all bit-planes combining an adaptive **MEL** run-length coder (for insignificant $2\times 2$ quads), **VLC** significance pattern codes, and raw **MagSgn** bits across three byte streams, optionally followed by **HT SigProp** and **HT MagRef** refinement passes. Yields ~10×+ decode speedup with ~5–7% rate overhead (Taubman, Naman & Mathew, [DOI: 10.1109/ICIP.2019.8803774](https://doi.org/10.1109/ICIP.2019.8803774) (verify)) and **bit-exact lossless transcoding** to/from Part 1.
+*   **HTJ2K (`ISO/IEC 15444-15` / `FBCOT`):** Replaces the bit-serial adaptive MQ arithmetic coder (which requires 3 coding passes per bit-plane) with an ultra-fast block coder using `1–3` coding passes per code-block: a single **HT Cleanup** pass across all bit-planes combining an adaptive **MEL** run-length coder (for insignificant $2\times 2$ quads), **VLC** significance pattern codes, and raw **MagSgn** bits across three byte streams, optionally followed by **HT SigProp** and **HT MagRef** refinement passes. Targets 10×+ block-coder decode speedup with ~5–15% typical rate overhead depending on bitrate regime (Taubman, Naman & Mathew, *High Throughput Block Coding in the HTJ2K Compression Standard*, ICIP 2019, [DOI: 10.1109/ICIP.2019.8803774](https://doi.org/10.1109/ICIP.2019.8803774)) and **bit-exact lossless transcoding** to/from Part 1.
 
 ### 4.3 GDAL `JP2OpenJPEG` & `NITF` Options (Verified via Local `gdalinfo`)
 *   **`JP2OpenJPEG`:** `CODEC=JP2|J2K`, `GeoJP2=YES|NO`, `GMLJP2=YES|NO`, `QUALITY` (comma-separated layers in `0..100`, default `25`), `REVERSIBLE=true|false`, `RESOLUTIONS=1..30`, `BLOCKXSIZE`/`BLOCKYSIZE` (default `1024`), `PROGRESSION=LRCP|RLCP|RPCL|PCRL|CPRL` (default `LRCP`), `SOP`, `EPH`, `YCC=YES|NO`, `YCBCR420=YES|NO`, `NBITS`.
@@ -94,14 +94,14 @@ Verified directly from [`uclouvain/openjpeg/src/lib/openjp2/j2k.h`](https://gith
     *   **v2 (1998/1999):** 8-bit per band only.
     *   **v3 (2013):** Added 16-bit (`uint16`) radiometric depth, multispectral bands, and alpha masks.
     *   **Licensing:** Free desktop decode via ERDAS ECW/JP2 SDK; commercial license required for encoding and server deployment.
-*   **MrSID (LANL → LizardTech → Extensis → GeoWGS84 (verify), [LoC `fdd000178`](https://www.loc.gov/preservation/digital/formats/fdd/fdd000178.shtml)):** Multi-resolution wavelet pyramid with embedded spatial indexing.
-    *   **MG2 (1998):** 2 GB file limit; 8-bit grayscale or 24-bit RGB (`fdd000178`).
-    *   **MG3 (~2003 (verify)):** Lifted 2 GB limit; AOI/crop optimization during encode (`fdd000178`).
-    *   **MG4 (~2010 (verify)):** Added multispectral/hyperspectral support, alpha transparency channels, and 3D LiDAR point-cloud compression (`fdd000178`).
+*   **MrSID (LANL → LizardTech → Extensis [2018] → Monotype [2024] → [GeoWGS84 Corp.](https://www.lizardtech.com/) [Nov 2025]; [LoC MG2 `fdd000031`](https://www.loc.gov/preservation/digital/formats/fdd/fdd000031.shtml), [LoC MG3 `fdd000184`](https://www.loc.gov/preservation/digital/formats/fdd/fdd000184.shtml)):** Multi-resolution wavelet pyramid with embedded spatial indexing.
+    *   **MG2 (1998):** 2 GB file limit; 8-bit grayscale or 24-bit RGB (`fdd000031`).
+    *   **MG3 (2003–2004 era):** Lifted 2 GB limit; added lossless compression, composite multi-image files, and AOI/crop optimization (`fdd000184`).
+    *   **MG4 (2009–2010 era):** Added multispectral/hyperspectral support, alpha transparency channels, and 3D LiDAR point-cloud compression (`fdd000184`, 2010 MG4 White Paper).
 
 ---
 
-## 5. Open `(verify)` Items
+## 5. Open Verification Items
 
 *   Optional direct PDF deep link for `MIL-STD-2500C` (NGA GWG portal `https://gwg.nga.mil/`, LoC BIIF/NITF `fdd000242`, and GDAL NITF documentation all return HTTP 200; direct PDF links on `gwg.nga.mil` and `quicksearch.dla.mil` return 403/404 to automated user-agents).
 

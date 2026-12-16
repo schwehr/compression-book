@@ -83,10 +83,10 @@
 
 ---
 
-## 5. Open `(verify)` Items
+## 5. Open Verification Items
 
 1. **Isolated `CompressAI` Environment (`D9`)**: Phase 0.2 confirmed `compressai==1.2.8` requires `numpy<2` (`numpy==1.26.4`), conflicting with `.venv`'s core `numpy>=2`/GDAL/scipy stack, and `torch`+`compressai`+`lpips` pull CUDA packages on a CPU-only host. Keep `D9` isolated via `[project.optional-dependencies].neural` or a dedicated secondary environment rather than the core `.venv`.
-2. **Subsequent `ISO/IEC 6048` Parts (`-2` and beyond)**: `ISO/IEC 6048-1:2025` / `ITU-T T.840.1` (Core Coding System) is verified published; confirm exact publication status of `ISO/IEC 6048-2+` (profiling, conformance, file format) on [jpeg.org/jpegai/](https://jpeg.org/jpegai/) (verify).
+2. **Subsequent `ISO/IEC 6048` Parts (`-2` through `-5`)**: Confirmed on [jpeg.org/jpegai/](https://jpeg.org/jpegai/) and ITU-T Recommendations: Part 1 Core coding system ([ITU-T T.840.1](https://www.itu.int/rec/T-REC-T.840.1/en), `03/25` / `ISO/IEC 6048-1:2025`), Part 2 Profiling ([ITU-T T.840.2](https://www.itu.int/rec/T-REC-T.840.2/en), `01/26`), Part 3 Reference software ([ITU-T T.840.3](https://www.itu.int/rec/T-REC-T.840.3/en), `01/26`), Part 4 Conformance ([ITU-T T.840.4](https://www.itu.int/rec/T-REC-T.840.4/en), `06/26`), and Part 5 File format ([ITU-T T.840.5](https://www.itu.int/rec/T-REC-T.840.5/en), `01/26`).
 
 ---
 

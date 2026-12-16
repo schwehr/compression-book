@@ -40,7 +40,7 @@
 | **SEG-F3** | *F3 Netherlands 3D Marine Seismic Benchmark* | dGB Earth Sciences / SEG Open Data | **CC BY-SA** | [SEG Wiki Open Data](https://wiki.seg.org/wiki/Open_data) |
 | **MAST-JWST** | *STScI MAST Archive (JWST / HST FITS)* | NASA / STScI | **U.S. Public Domain** (attribution requested) | [MAST Portal](https://mast.stsci.edu/portal/Mashup/Clients/Mast/Portal.html) |
 | **NAIP** | *USDA National Agriculture Imagery Program (NAIP) on AWS* | USDA FSA | **U.S. Public Domain** | [AWS Open Data: USDA NAIP](https://registry.opendata.aws/usda-naip/) |
-| **Sentinel-1** | *Copernicus Sentinel-1 SAR (GRD on AWS Open Data; SLC & GRD via ASF DAAC)* | ESA / NASA ASF DAAC | **Copernicus Open Data Policy** / **CC BY 4.0** (ASF AWS bucket; (verify) license per scene source) | [AWS Open Data: Sentinel-1](https://registry.opendata.aws/sentinel-1/) · [ASF Sentinel-1](https://asf.alaska.edu/datasets/daac/sentinel-1/) |
+| **Sentinel-1** | *Copernicus Sentinel-1 SAR (GRD on AWS Open Data; SLC & GRD via ASF DAAC)* | ESA / NASA ASF DAAC | **Copernicus Open Data Policy** (ESA/Element 84 AWS GRD bucket) / **CC BY 4.0** (NASA/ASF DAAC AWS SLC & GRD collections) | [AWS Open Data: Sentinel-1](https://registry.opendata.aws/sentinel-1/) · [AWS Open Data: NASA/ASF Sentinel-1A SLC](https://registry.opendata.aws/nasa-sentinel-1aslc/) · [ASF Sentinel-1](https://asf.alaska.edu/datasets/daac/sentinel-1/) |
 | **GOES** | *NOAA GOES-R ABI (`GOES-16/18`) on AWS NODD* | NOAA NESDIS | **U.S. Public Domain** | [AWS Open Data: NOAA GOES](https://registry.opendata.aws/noaa-goes/) |
 | **Blender** | *Blender Open Demo Files* (CGI renders) | Blender Foundation / Artists | **CC0 / CC BY** (per file) | [Blender Demo Files](https://www.blender.org/download/demo-files/) |
 | **NationalMap** | *USGS The National Map / US Topo Downloader* | USGS | **U.S. Public Domain** (see collar notes for 2010–2016 roads) | [USGS National Map Downloader](https://apps.nationalmap.gov/downloader/) |
@@ -109,7 +109,7 @@ Extracted directly from [`make_resample_grids.py`](https://github.com/schwehr/gd
 
 ---
 
-## 5. Open `(verify)` Items
+## 5. Open Verification Items
 
 1. **Exact Sample File URLs & SHA-256 Digests**: Phase 2 (`fetch_open_samples.py`) will pin concrete single-scene S3 keys / HTTP URLs (e.g., specific Sentinel-2 COG, Copernicus GLO-30 tile, MAST JWST FITS, TCIA DICOM series, HYCOM OPeNDAP/NetCDF slice) and record their exact SHA-256 digests in `data/PROVENANCE.md`.
 2. **Logo Replacement for Public Book**: Confirm replacing `img_ee_logo` (Google internal-use asset in `example_grid`) with a CC0/Apache-2.0 synthetic vector emblem in `bench/corpus/make_synthetic_grid.py` so the entire book corpus is 100% cleanly redistributable (`D2`/`D7`).

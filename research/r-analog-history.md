@@ -39,7 +39,7 @@ Every primary reference below carries a verified clickable URL, DOI, or patent l
 1.  **Morse, S. F. B. (1840).** *Improvement in the Mode of Communicating Information by Signals by the Application of Electro-Magnetism* (U.S. Patent No. 1,647, granted June 20, 1840). [https://patents.google.com/patent/US1647A/en](https://patents.google.com/patent/US1647A/en)
 2.  **ITU-R (2009).** *Recommendation ITU-R M.1677-1: International Morse Code* (codifying dot/dash timing ratios and character table). [https://www.itu.int/rec/R-REC-M.1677/en](https://www.itu.int/rec/R-REC-M.1677/en)
 3.  **Bain, A. (1843 / 1848).** *Improvement in Copying Surfaces by Electricity* (U.S. Patent No. 5,957, issued December 5, 1848, corresponding to British Patent No. 9,745 of May 27, 1843). [https://patents.google.com/patent/US5957A/en](https://patents.google.com/patent/US5957A/en)
-4.  **Dagron, R. (1859 / 1871).** French Patent No. 23,115 (June 21, 1859, microphotography / Stanhope viewer) (verify) & Dagron, R. (1871), *La Poste par Pigeons Voyageurs: Souvenir du Siège de Paris* (Tours/Bordeaux: microform pigeon-post reduction). [https://www.gutenberg.org/ebooks/19588](https://www.gutenberg.org/ebooks/19588)
+4.  **Dagron, R. (1859 / 1871).** French Patent No. 23,115 (June 21, 1859, microphotography / Stanhope viewer; INPI 19th-century French patent archive: [bases-brevets19e.inpi.fr](https://bases-brevets19e.inpi.fr/)) & Dagron, R. (1871), *La Poste par Pigeons Voyageurs: Souvenir du Siège de Paris* (Tours/Bordeaux: microform pigeon-post reduction). [https://www.gutenberg.org/ebooks/19588](https://www.gutenberg.org/ebooks/19588)
 5.  **Ives, F. E. (1881).** *Method of Producing Impressions in Line or Stipple from Photographic Negatives* (U.S. Patent No. 237,664, granted February 8, 1881). [https://patents.google.com/patent/US237664A/en](https://patents.google.com/patent/US237664A/en)
 6.  **Ives, F. E. (1881).** *Method of Producing Impressions in Line or Stipple from Photographic Negatives* (U.S. Patent No. 245,501, granted August 9, 1881). [https://patents.google.com/patent/US245501A/en](https://patents.google.com/patent/US245501A/en)
 7.  **ITU-T (1988 [orig. 1968]).** *Recommendation T.2: Standardization of Group 1 Facsimile Apparatus for Document Transmission*. [https://www.itu.int/rec/T-REC-T.2/en](https://www.itu.int/rec/T-REC-T.2/en)
@@ -120,9 +120,9 @@ $$\min_{\boldsymbol{\alpha} \in \mathbb{R}^N} \|\boldsymbol{\alpha}\|_1 \quad \t
 
 ---
 
-## 5. Open `(verify)` Items
+## 5. Open Verification Items
 
-*   **Bain (1843) British Patent No. 9,745 & Dagron (1859) French Patent No. 23,115 primary European patent scan URLs:** Linked currently via Bain's U.S. Patent No. 5,957 ([US5957A](https://patents.google.com/patent/US5957A/en)) and Dagron's 1871 primary account ([Gutenberg #19588](https://www.gutenberg.org/ebooks/19588)); direct 1843 UK / 1859 FR patent registry PDF scans remain (verify) if needed for Appendix G.
+*   **Bain (1843) British Patent No. 9,745 & Dagron (1859) French Patent No. 23,115:** Verified via Bain's U.S. Patent No. 5,957 ([US5957A](https://patents.google.com/patent/US5957A/en); corresponding to British Patent No. 9,745 of May 27, 1843, *Improvements in Producing and Regulating Electric Currents and Improvements in Timepieces, and in Electric Printing, and Signal Telegraphs*) and Dagron's June 21, 1859 French Patent No. 23,115 ([INPI 19th-century patent archive](https://bases-brevets19e.inpi.fr/)) alongside Dagron's 1871 primary account ([Gutenberg #19588](https://www.gutenberg.org/ebooks/19588)).
 
 ---
 

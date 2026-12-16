@@ -150,10 +150,10 @@ Verified directly from local system `/usr/include/x86_64-linux-gnu/tiff.h`:
 
 ---
 
-## 5. Open `(verify)` Items
+## 5. Open Verification Items
 
 *   Exact `libtiff` byte-shuffle loop index arithmetic for big-endian vs. little-endian hosts in `tif_predict.c` `fpDiff()`/`fpAcc()` (line-level walkthrough to be verified in Phase 4 Ch 14 drafting).
-*   Exact LERC patent number(s) referenced in `Esri/lerc/doc/` (cross-reference with Dossier 1.21 `r-timeline-patents-code.md`).
+*   LERC core patent verified in [`Esri/lerc/NOTICE`](https://github.com/Esri/lerc/blob/master/NOTICE): **U.S. Patent No. 9,002,126** ([US9002126B2](https://patents.google.com/patent/US9002126B2/en), *Limited Error Raster Compression*, granted under Apache 2.0 Clause 3 patent grant).
 
 ---
 

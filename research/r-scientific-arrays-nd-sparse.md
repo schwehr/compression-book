@@ -88,15 +88,15 @@ This dossier covers lossless and error-bounded lossy scientific $N$-dimensional 
 | **`BitRound`** | Information-theoretic bitwise mutual-information (`Xbitinfo`) to retain $k$ real-information mantissa bits + zeroing (`round-to-nearest` ties to even) | Mantissa-bit retention ($k$ bits $\implies$ relative error $\le 2^{-k-1}$) | Zeroes noisy LSBs before `Zstd`/`Bitshuffle` in NetCDF/Zarr |
 
 ### 4.3 Sparse, Masked & Non-Euclidean Grids
-*   **`HYCOM` & Masked Ocean Models:** Global ocean arrays (`(T, Z, Y, X)`) contain substantial masked land fractions (~30–40% (verify) depending on depth level and basin) marked by `NaN` or large sentinels (`1e20` / `-9999`). Naive lossy block transforms (`ZFP` `4×4×4`, `SZ3` spline, `SPERR` DWT) fail or blow up at coastline edges unless land cells are masked out or smoothly inpainted before compression.
+*   **`HYCOM` & Masked Ocean Models:** Global ocean arrays (`(T, Z, Y, X)`) contain substantial masked land/seafloor fractions (~29% land at the surface $z=0$, increasing monotonically with depth $z$ as continental shelves and abyssal basins narrow, per [HYCOM](https://www.hycom.org/dataserver)) marked by `NaN` or large sentinels (`1e20` / `-9999`). Naive lossy block transforms (`ZFP` `4×4×4`, `SZ3` spline, `SPERR` DWT) fail or blow up at coastline edges unless land cells are masked out or smoothly inpainted before compression.
 *   **`OpenVDB` / `NanoVDB`:** Hierarchical 3D `B+tree` (`5-4-3` bit branching: root → $2^5 = 32^3$ internal → $2^4 = 16^3$ internal → $2^3 = 8^3$ leaf nodes with active-voxel bitmasks) for sparse fluid/smoke/LiDAR fields; `NanoVDB` flattens the tree into a single linear read-only buffer for GPU traversal.
 *   **Spherical / DGGS Grids:** `HEALPix` ($N_{\text{pix}} = 12 N_{\text{side}}^2$ equal-area isolatitude pixels, nested Morton/Z-order or ring indexing), Uber `H3` (icosahedral aperture-7 hexagonal hierarchy, resolutions `0..15`), Google `S2` (cube-face Hilbert curve cell IDs).
 
 ---
 
-## 5. Open `(verify)` Items
+## 5. Open Verification Items
 
-*   Verify exact DOI/URL for Pen-Shu Yeh et al. (2002) HDF-EOS `SZIP` ESTC paper if cited in Ch 21 alongside `libaec` (already linked in Dossier 1.7 via `CCSDS 121.0-B-3`).
+*   Pen-Shu Yeh, Wei Xia-Serafino, Lowell Miles, Ben Kobler, and Daniel Menascé (2002), *"Implementation of CCSDS Lossless Data Compression in HDF,"* NASA Earth Science Technology Conference (ESTC 2002) — verified via [NASA NTRS 20020081027](https://ntrs.nasa.gov/citations/20020081027) (already complemented by `CCSDS 121.0-B-3` in Dossier 1.7).
 
 ---
 

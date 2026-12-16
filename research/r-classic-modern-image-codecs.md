@@ -23,7 +23,7 @@ This dossier covers the normative specifications, bitstream architectures, color
 
 1.  How do `CCITT T.4` (MH/MR), `T.6` (MMR), `JBIG` (`T.82`), and `JBIG2` (`T.88`) compress 1-bit bi-level CAD/document images, and what architectural mechanism enables `JBIG2` lossy symbol matching (and its infamous substitution risk)?
 2.  What are the exact `PNG` filter strategies (`0..4`: `None`, `Sub`, `Up`, `Average`, `Paeth`), `Adam7` interlacing passes, and `Third Edition` HDR/APNG chunks (`cICP`, `mDCV`, `cLLI`, `acTL`/`fcTL`/`fdAT`)?
-3.  Why does `QOI` achieve ~10–50× faster encoding than `PNG` (as reported by [qoiformat.org](https://qoiformat.org/) (verify)) in ~300 lines of C using 6 opcodes (`4` 2-bit tags `INDEX`/`DIFF`/`LUMA`/`RUN` plus `2` full-byte tags `RGB`/`RGBA`) and a 64-entry hash table?
+3.  Why does `QOI` achieve 20×–50× faster encoding and 3×–4× faster decoding than `PNG` (as reported by [qoiformat.org](https://qoiformat.org/)) in ~300 lines of C using 6 opcodes (`4` 2-bit tags `INDEX`/`DIFF`/`LUMA`/`RUN` plus `2` full-byte tags `RGB`/`RGBA`) and a 64-entry hash table?
 4.  How does `WebP` combine two completely unrelated codecs inside a `RIFF` container (`VP8` intra-frame DCT for lossy vs. spatial/color/LZ77+Huffman for `VP8L` lossless)?
 5.  How do `JPEG-1` (`T.81`), `JPEG XR` (`T.832`), `HEIF` (`23008-12`), `AVIF`, and `JPEG XL` (`18181`) differ in block sizes, transforms, color spaces (`YCbCr` vs `YCoCg` vs `XYB`), lossless modes (`DPCM`, `Modular`), and legacy JPEG lossless transcoding?
 6.  What compression modes does `OpenEXR` provide (`PIZ`, `ZIPS`, `ZIP`, `PXR24`, `B44`/`B44A`, `DWAA`/`DWAB`, and newer `HTJ2K256`/`HTJ2K32`), and how do they treat `fp16` (`half`) vs. `fp32` channels?
@@ -86,7 +86,7 @@ This dossier covers the normative specifications, bitstream architectures, color
 
 ---
 
-## 5. Open `(verify)` Items
+## 5. Open Verification Items
 
 *   Exact ISO/IEC 23008-12 edition date and latest amendment URL for HEIF container (`iso.org` page to be checked in Phase 4 Ch 15 drafting).
 *   Exact `OpenEXR` version that introduced `HTJ2K256`/`HTJ2K32` (seen in live `openexr.com/en/latest/TechnicalIntroduction.html`—check release tag in Phase 4 Ch 15/19).
