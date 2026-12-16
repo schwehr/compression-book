@@ -3,7 +3,7 @@ title: "Entropy Coding — Huffman, Golomb-Rice, Arithmetic, and ANS"
 subtitle: "Part II — Core Building Blocks: Entropy Coding, Dictionaries, Predictors, and Transforms"
 ---
 
-**In this chapter.** You will learn how the final stage of every compression pipeline—the **entropy coder**—turns predicted or transformed symbols into compact bitstreams approaching Shannon's entropy limit $H(X)$. Moving from everyday Morse-code intuition and a hand-traceable walkthrough of `"ABAC"` through canonical **Huffman** trees, **Golomb-Rice** codes for geometric residuals (`CCSDS 121.0`, `FITS`, `LOCO-I`), **Arithmetic and Range Coding** (`MQ-coder`, `CABAC`) `[*]`, and **Asymmetric Numeral Systems (`rANS`, `tANS` / FSE)** `[*]` in `Zstandard` and `JPEG XL`, you will understand why integer-bit prefix codes lose up to $1\text{ bit/symbol}$ on skewed probabilities and how ANS achieves arithmetic compression ratios at Huffman decoding speeds. Designed for Track A (Linear Core) and Track E (Full Reference), this chapter builds directly on Shannon entropy and Kraft-McMillan (Chapter 2) and feeds every codec in Parts IV and V.
+**In this chapter.** You will learn how the final stage of every compression pipeline—the **[entropy coder](https://en.wikipedia.org/wiki/Entropy_coding)**—turns predicted or transformed symbols into compact bitstreams approaching Shannon's entropy limit $H(X)$. Moving from everyday Morse-code intuition and a hand-traceable walkthrough of `"ABAC"` through canonical **Huffman** trees, **Golomb-Rice** codes for geometric residuals (`CCSDS 121.0`, `FITS`, `LOCO-I`), **Arithmetic and Range Coding** (`MQ-coder`, `CABAC`) `[*]`, and **Asymmetric Numeral Systems (`rANS`, `tANS` / FSE)** `[*]` in `Zstandard` and `JPEG XL`, you will understand why integer-bit prefix codes lose up to $1\text{ bit/symbol}$ on skewed probabilities and how ANS achieves arithmetic compression ratios at Huffman decoding speeds. Designed for Track A (Linear Core) and Track E (Full Reference), this chapter builds directly on Shannon entropy and Kraft-McMillan (Chapter 2) and feeds every codec in Parts IV and V.
 
 ## Core Intuition: Assigning Shorter Codes to Frequent Events {#sec-ch06-intuition}
 
@@ -13,7 +13,7 @@ $$
 H(X) = -0.5 \log_2 0.5 - 0.25 \log_2 0.25 - 2(0.125 \log_2 0.125) = 0.5(1) + 0.25(2) + 0.25(3) = 1.75\text{ bits/day}.
 $$
 
-Using variable-length prefix codes (`Clear` = `0`, `Cloudy` = `10`, `Rain` = `110`, `Blizzard` = `111`), the expected bit cost drops straight to `1.75` bits/day—exact optimality! Notice why the **prefix-free property** (no codeword may be the leading prefix of another) is non-negotiable: the moment you assign the 1-bit codeword `0` to `Clear`, every longer codeword beginning with `0` (`00`, `01`, `010`, ...) becomes illegal because a decoder reading `01...` would stop immediately after `0` and emit `Clear`! Visualizing codewords as leaves on a binary tree makes this obvious: placing a leaf at depth $1$ eliminates $1/2$ of the total Kraft budget ($\sum 2^{-\ell_i} \le 1$), forcing rarer symbols deeper down the surviving `1...` branch. Without that prefix-free tree rule, a variable-length code requires explicit inter-symbol delimiters (just like pauses in Morse code), wasting bandwidth.
+Using variable-length [prefix codes](https://en.wikipedia.org/wiki/Prefix_code) (`Clear` = `0`, `Cloudy` = `10`, `Rain` = `110`, `Blizzard` = `111`), the expected bit cost drops straight to `1.75` bits/day—exact optimality! Notice why the **prefix-free property** (no codeword may be the leading prefix of another) is non-negotiable: the moment you assign the 1-bit codeword `0` to `Clear`, every longer codeword beginning with `0` (`00`, `01`, `010`, ...) becomes illegal because a decoder reading `01...` would stop immediately after `0` and emit `Clear`! Visualizing codewords as leaves on a binary tree makes this obvious: placing a leaf at depth $1$ eliminates $1/2$ of the total Kraft budget ($\sum 2^{-\ell_i} \le 1$), forcing rarer symbols deeper down the surviving `1...` branch. Without that prefix-free tree rule, a variable-length code requires explicit inter-symbol delimiters (just like pauses in Morse code), wasting bandwidth.
 
 Now flip the probabilities to a skewed sensor flag: `Normal` (`p = 0.99`) vs. `Alert` (`p = 0.01`). Its true Shannon entropy is tiny:
 
@@ -24,7 +24,7 @@ $$
 Yet if you code one symbol at a time with whole bits—even the optimal 1-bit prefix code (`Normal` = `0`, `Alert` = `1`)—you **must** emit at least `1.000` bit per symbol! That wastes $1.000 - 0.0808 = 0.919\text{ bits/symbol}$, inflating your compressed file by **$12.4\times$** above the Shannon limit.
 
 ::: {.callout-note title="Intuition Check"}
-**Breaking the Integer-Bit Barrier.** Why did Huffman fail on the `99%/1%` flag? Not because Huffman's tree was built poorly, but because *no single-symbol prefix code can emit fractional bits*! To reach `0.081` bits/symbol, an encoder must pack *many* symbols together into one shared number:
+**Breaking the Integer-Bit Barrier.** Why did [Huffman](https://en.wikipedia.org/wiki/Huffman_coding) fail on the `99%/1%` flag? Not because Huffman's tree was built poorly, but because *no single-symbol prefix code can emit fractional bits*! To reach `0.081` bits/symbol, an encoder must pack *many* symbols together into one shared number:
 * **Arithmetic coding** shrinks a continuous interval $[0, 1)$ once per symbol so `Normal` consumes only $-\log_2(0.99) \approx 0.0145$ bits of interval width.
 * **Asymmetric Numeral Systems (`ANS`)** packs symbols into a single growing integer state $x$ (`x -> x / p_s`) so frequent events increase $x$ by fractional bits without maintaining two interval endpoints!
 :::
@@ -49,7 +49,7 @@ Let us trace a short 4-symbol message `M = "ABAC"` (empirical counts: `A`: 2, `B
 
 Imagine a spatial predictor (Chapter 8) produces signed pixel errors $r \in [0, -1, 1, -2, 3]$. First apply zigzag mapping $n = 2r$ ($r \ge 0$) or $-2r - 1$ ($r < 0$):
 * `0 -> 0`, `-1 -> 1`, `1 -> 2`, `-2 -> 3`, `3 -> 6`.
-Now split each non-negative $n$ into unary quotient $q = n \gg 2$ (`q` ones + terminating `'0'`) and $k=2$ raw remainder bits $n \mathbin{\&} 3$:
+Now split each non-negative $n$ into [unary](https://en.wikipedia.org/wiki/Unary_coding) quotient $q = n \gg 2$ (`q` ones + terminating `'0'`) and $k=2$ raw remainder bits $n \mathbin{\&} 3$:
 * `0` ($q=0, \text{rem}=00$): `0` + `00` = `000`
 * `1` ($q=0, \text{rem}=01$): `0` + `01` = `001`
 * `2` ($q=0, \text{rem}=10$): `0` + `10` = `010`
@@ -59,7 +59,7 @@ Concatenated bitstream (`16` bits): **`0000010100111010`** (verified bit-for-bit
 
 ### Step 3: Integer Arithmetic Interval Narrowing on `"ABAC"`
 
-Before jumping to `rANS`, trace classical **arithmetic coding** on `"ABAC"` inside the discrete integer range `[0, 1024)` ($M = 8$, cumulative frequencies $C_A=0, F_A=4$; $C_B=4, F_B=2$; $C_C=6, F_C=2$):
+Before jumping to `rANS`, trace classical **[arithmetic coding](https://en.wikipedia.org/wiki/Arithmetic_coding)** on `"ABAC"` inside the discrete integer range `[0, 1024)` ($M = 8$, cumulative frequencies $C_A=0, F_A=4$; $C_B=4, F_B=2$; $C_C=6, F_C=2$):
 * Start: $[L, H) = [0, 1024)$, width $R = 1024$.
 * `'A'` ($[0/8, 4/8)$): $L = 0$, $R = 1024 \cdot 4/8 = 512 \implies [0, 512)$.
 * `'B'` ($[4/8, 6/8)$): $L = 0 + 512 \cdot 4/8 = 256$, $R = 512 \cdot 2/8 = 128 \implies [256, 384)$.
@@ -97,10 +97,10 @@ $$ {#eq-ch06-huffman-bound}
 
 For distributions with $p_{\max} < 1/2$, Gallager [@ch06_gallager1978] proved the tighter upper bound $\mathbb{E}[\ell(X)] < H(X) + p_{\max} + 0.086$.
 
-Production codecs (`DEFLATE`, `JPEG`, `Zstd`, `PNG`) almost never serialize the explicit tree topology into the compressed header. Instead, they transmit **canonical Huffman code lengths** `L[s]` (e.g., `[1, 2, 2]`):
+Production codecs (`DEFLATE`, `JPEG`, `Zstd`, `PNG`) almost never serialize the explicit tree topology into the compressed header. Instead, they transmit **[canonical Huffman](https://en.wikipedia.org/wiki/Canonical_Huffman_code) code lengths** `L[s]` (e.g., `[1, 2, 2]`):
 * Both encoder and decoder sort symbols deterministically by `(length, symbol_id)` and assign consecutive binary integers (`code = (prev + 1) << delta_len`).
 * Transmitting only the code lengths cuts header overhead dramatically and enables $O(1)$ multi-bit lookup table decoding (`peek 11 bits` $\to$ `(symbol, bit_length)` in a single `2048`-entry L1-cache array!).
-* **Length Limiting (`max_bits`) and Package-Merge**: On skewed inputs of size $N$, a raw Huffman tree can grow as deep as $\min(|\Sigma|-1, \log_\phi N)$—reaching 20+ bits! Standards cap maximum code length so lookup tables stay small: **`DEFLATE` (`RFC 1951`) caps at 15 bits**, **`JPEG` (`T.81`) at 16 bits**, and **`Zstandard` (`RFC 8878`) at 11 bits** [@ch06_rfc8878]. To enforce $\ell_s \le L_{\max}$ optimally, the **Package-Merge** algorithm (Larmore & Hirschberg [@ch06_larmore1990]) creates $L_{\max}$ copies of the symbol list, pairs adjacent items by weight from longest to shortest bit-length level, and selects the $2(|\Sigma|-1)$ lightest items—guaranteeing minimum redundancy under the strict depth constraint. Simpler production encoders (`zlib`/`zstd`) achieve nearly identical lengths by scaling small counts upward or clamping lengths above $L_{\max}$ and redistributing Kraft weight.
+* **Length Limiting (`max_bits`) and Package-Merge**: On skewed inputs of size $N$, a raw Huffman tree can grow as deep as $\min(|\Sigma|-1, \log_\phi N)$—reaching 20+ bits! Standards cap maximum code length so lookup tables stay small: **`DEFLATE` (`RFC 1951`) caps at 15 bits**, **`JPEG` (`T.81`) at 16 bits**, and **`Zstandard` (`RFC 8878`) at 11 bits** [@ch06_rfc8878]. To enforce $\ell_s \le L_{\max}$ optimally, the **[Package-Merge](https://en.wikipedia.org/wiki/Package-merge_algorithm)** algorithm (Larmore & Hirschberg [@ch06_larmore1990]) creates $L_{\max}$ copies of the symbol list, pairs adjacent items by weight from longest to shortest bit-length level, and selects the $2(|\Sigma|-1)$ lightest items—guaranteeing minimum redundancy under the strict depth constraint. Simpler production encoders (`zlib`/`zstd`) achieve nearly identical lengths by scaling small counts upward or clamping lengths above $L_{\max}$ and redistributing Kraft weight.
 * **Fast Multi-Bit Lookup Table Decoding**: Instead of walking a binary tree 1 bit at a time (causing severe CPU branch misprediction), a canonical Huffman decoder peeks $T = \min(L_{\max}, 11)$ bits from the bitstream register and indexes a flat $2^T$-entry table (`table[bits] = (symbol, length)`). Any symbol with $\ell_s \le T$ decodes in **one single memory read and bit-shift**, while rare longer codes (`12..15` bits in `DEFLATE`) branch to a tiny secondary subtable!
 
 ::: {.callout-tip title="Bits on the Wire"}
@@ -119,7 +119,7 @@ $$ {#eq-ch06-golomb}
 
 When $M$ is restricted to a power of two, $M = 2^k$, Robert Rice at JPL [@ch06_rice1971] showed that division and modulo collapse into a single bit-shift and bitmask (`q = n >> k`, `r = n & ((1 << k) - 1)`), requiring zero multipliers in hardware:
 
-* **CCSDS 121.0 (`libaec` / `SZIP`)** [@ch06_ccsds121]: Divides sensor samples into tiny blocks of $J \in \{8, 16, 32, 64\}$ integers, tests every candidate split $k$ in parallel (from the $k = 0$ fundamental sequence up to $k = 5$, $13$, or $29$ for sample resolutions $n \le 8$, $8 < n \le 16$, and $16 < n \le 32$ bits, per Table 5-1 of the standard), and prepends a 3-, 4-, or 5-bit option `id` choosing the shortest encoding (or the uncompressed fallback). Crucially, because single-symbol Golomb-Rice hits the `1` bit/sample wall on flat low-entropy blocks (`p_0 > 0.9`), `CCSDS 121.0` adds two sub-1-bit modes: **Zero-Block Coding** (encoding multiple consecutive all-zero blocks with a single short run count) and **Second-Extension Coding** (pairing adjacent 2-sample tuples $(n_{2i}, n_{2i+1})$ via triangular mapping $m = \frac{1}{2}(n_{2i}+n_{2i+1})(n_{2i}+n_{2i+1}+1) + n_{2i+1}$ so all-zero pairs drop to `0.5` bits/sample!).
+* **CCSDS 121.0 (`libaec` / `SZIP`)** [@ch06_ccsds121]: Divides sensor samples into tiny blocks of $J \in \{8, 16, 32, 64\}$ integers, tests every candidate split $k$ in parallel (from the $k = 0$ fundamental sequence up to $k = 5$, $13$, or $29$ for sample resolutions $n \le 8$, $8 < n \le 16$, and $16 < n \le 32$ bits, per Table 5-1 of the standard), and prepends a 3-, 4-, or 5-bit option `id` choosing the shortest encoding (or the uncompressed fallback). Crucially, because single-symbol [Golomb-Rice](https://en.wikipedia.org/wiki/Golomb_coding) hits the `1` bit/sample wall on flat low-entropy blocks (`p_0 > 0.9`), `CCSDS 121.0` adds two sub-1-bit modes: **Zero-Block Coding** (encoding multiple consecutive all-zero blocks with a single short run count) and **Second-Extension Coding** (pairing adjacent 2-sample tuples $(n_{2i}, n_{2i+1})$ via triangular mapping $m = \frac{1}{2}(n_{2i}+n_{2i+1})(n_{2i}+n_{2i+1}+1) + n_{2i+1}$ so all-zero pairs drop to `0.5` bits/sample!).
 * **JPEG-LS (`LOCO-I`)**: Tracks running context sums $A[Q]$ and sample counts $N[Q]$ per quantized local gradient context $Q$, computing $k = \min\{k : 2^k N[Q] \ge A[Q]\}$ in two lines of C!
 * **Adaptive Sub-Symbol Escapes**: Because unary $q$ grows linearly if an outlier residual reaches $n = 60{,}000$ under $k = 2$ (emitting `15,000` unary `1` bits!), practical Rice coders (`JPEG-LS`, `CCSDS 121.0`, `FITS`) define an escape threshold `LIMIT`: in `JPEG-LS` (`T.87` §A.5.3), when $q \ge \text{LIMIT} - \text{qbpp} - 1$, the encoder emits `LIMIT - qbpp - 1` unary bits as an escape flag followed by the raw `qbpp`-bit binary integer (`MErrval - 1`)!
 * **Why Golomb-Rice Survives in Spacecraft Silicon**: Unlike `Huffman` (which needs histogram passes and tree construction) or `tANS` (which builds `256`- to `512`-entry state tables), Rice coding runs in **single-pass streaming** with almost zero SRAM—ideal for radiation-hardened satellite instruments (Chapters 18 and 34).
@@ -154,7 +154,7 @@ As symbols arrive, $R$ shrinks exponentially toward zero. Whenever $R$ drops bel
 Notice that @eq-ch06-arith-update performs an integer multiplication (and division if $M$ is not a power of two) on *every symbol*, which was prohibitively expensive in 1980s–1990s silicon and led to two landmark binary (`{0, 1}` alphabet) approximations:
 
 * **IBM Q-Coder / JPEG 2000 `MQ-Coder`** [@ch06_itut_t800]: Restricts the alphabet to binary decisions (`MPS` = Most Probable Symbol, `LPS` = Least Probable Symbol) and maintains $R \in [0.75, 1.5)$ (integer $A \in [\texttt{0x8000}, \texttt{0xFFFF}]$, i.e. `0x8000 <= A <= 0xFFFF`). Because $A \approx 1$, $A \cdot Q_e \approx Q_e$—**eliminating the multiplier completely!** Probability estimation uses a compact 47-state finite-state machine (`Qe` table) that adapts automatically after every renormalization. To prevent accidental `JPEG 2000` marker collisions (`0xFF90..0xFFFF`), `MQ-coder` enforces a clever **carry-safe bit-stuffing rule**: whenever the encoder emits `0xFF`, the immediately following output byte carries only 7 new code bits, and its top bit is reserved to absorb a carry. The byte after `0xFF` therefore never exceeds `0x8F`, so no two-byte value in `0xFF90..0xFFFF` can appear inside a code-block payload (a decoder such as `OpenJPEG` [@ch06_openjpeg] treats `0xFF` followed by a byte above `0x8F` as a marker, not as data)!
-* **H.264 / HEVC `CABAC`** (*Context-Adaptive Binary Arithmetic Coding*) [@ch06_marpe2003cabac]: Adapts non-binary syntax elements (transform coefficients, motion vectors) to binary arithmetic coding via a three-step pipeline:
+* **H.264 / HEVC `CABAC`** (*[Context-Adaptive Binary Arithmetic Coding](https://en.wikipedia.org/wiki/Context-adaptive_binary_arithmetic_coding)*) [@ch06_marpe2003cabac]: Adapts non-binary syntax elements (transform coefficients, motion vectors) to binary arithmetic coding via a three-step pipeline:
   1. **Binarization**: Maps integer residuals into bit sequences using **Unary**, **Truncated Unary**, or **Exp-Golomb ($k=0$)** prefix codes so frequent small magnitudes sit in the leading bins.
   2. **Context Selection & Initialization**: Each bit position selects one of hundreds of adaptive contexts initialized from the slice quantization parameter `QP` (`preCtxState`).
   3. **Table-Driven Interval Update**: Replaces exact $A \cdot Q_e$ multiplication with a tiny `4 × 64` 2D lookup table indexed by the top 2 bits of quantized range $R$ and 64 logarithmic probability states `pStateIdx` (decay factor $\alpha \approx 0.949$). Furthermore, `CABAC` runs a fast **bypass mode** (`R >> 1` shift) for equiprobable sign/trailing bits, keeping multi-megabit video bitstreams within single-cycle hardware pipelines.
@@ -169,7 +169,7 @@ Notice that @eq-ch06-arith-update performs an integer multiplication (and divisi
 
 In 2009–2013, Jarek Duda [@ch06_duda2013ans] posed a deceptively simple question: *Why does arithmetic coding need two registers ($L$ and $R$, representing a 1D interval), when a single integer state $x$ already encodes information at rate $\log_2 x$?*
 
-Think about ordinary base-10 or base-2 positional notation: appending digit $d \in \{0, 1\}$ to integer $x$ computes $x' = 2x + d$—multiplying $x$ by $2$ (adding exactly `1` bit) because `0` and `1` have equal probability $1/2$. **Asymmetric Numeral Systems (`ANS`)** generalize positional base-2 encoding to *unequal* probabilities $p_s = F_s / M$: appending symbol $s$ scales the integer state $x$ by $M / F_s \approx 1 / p_s$, adding $-\log_2(p_s)$ fractional bits of information to $x$!
+Think about ordinary base-10 or base-2 positional notation: appending digit $d \in \{0, 1\}$ to integer $x$ computes $x' = 2x + d$—multiplying $x$ by $2$ (adding exactly `1` bit) because `0` and `1` have equal probability $1/2$. **[Asymmetric Numeral Systems](https://en.wikipedia.org/wiki/Asymmetric_numeral_systems) (`ANS`)** generalize positional base-2 encoding to *unequal* probabilities $p_s = F_s / M$: appending symbol $s$ scales the integer state $x$ by $M / F_s \approx 1 / p_s$, adding $-\log_2(p_s)$ fractional bits of information to $x$!
 
 ### `rANS` (Range ANS) Equations and LIFO Order
 
@@ -245,7 +245,7 @@ From our deterministic hand-worked and Python checks (`code/ch06/entropy_coders_
 2. **Single-Bit Desynchronization**: Flipping 1 bit inside a variable-length Huffman, Rice, or `rANS` stream corrupts every subsequent symbol until the next independent chunk, restart marker (`RST`), or frame boundary (Chapter 35).
 
 ::: {.callout-important title="Security & Resilience"}
-**Validate Normalized Frequency Sums Before Indexing `tANS` / Huffman Tables.** Never assume a compressed header's frequency table sums to $M = 2^P$ or satisfies the Kraft inequality. In `RFC 8878` (`Zstd`), if the final decoded FSE symbol probability overshoots `1 << Accuracy_Log`, the decoder must reject the frame immediately as corrupted rather than clamping or writing past table bounds [@ch06_rfc8878].
+**Validate Normalized Frequency Sums Before Indexing `tANS` / Huffman Tables.** Never assume a compressed header's frequency table sums to $M = 2^P$ or satisfies the [Kraft inequality](https://en.wikipedia.org/wiki/Kraft%E2%80%93McMillan_inequality). In `RFC 8878` (`Zstd`), if the final decoded FSE symbol probability overshoots `1 << Accuracy_Log`, the decoder must reject the frame immediately as corrupted rather than clamping or writing past table bounds [@ch06_rfc8878].
 :::
 
 ---
@@ -288,6 +288,15 @@ Try modifying `freq = {"A": 7, "B": 1}` (`m_pow=3`) in `code/ch06/entropy_coders
 6. Given an `rANS` alphabet of size $|\Sigma| = 256$ using $4$-way interleaved states (`32`-bit state registers, $L = 2^{16}$, $b = 2^8$, $M = 2^{12}$), calculate the exact overhead bits incurred by flushing four final 32-bit states (`16 bytes`) at the end of a chunk of size $K \in \{256\text{ B}, 4\text{ KiB}, 64\text{ KiB}\}$.
 
 ---
+
+## Recommended Videos {#sec-ch06-videos}
+
+The following external videos offer visual walkthroughs and technical talks related to this chapter's topics (supplementary material; normative definitions remain in the primary references below):
+
+- [**How Huffman Trees Work - Computerphile**](https://www.youtube.com/watch?v=umTbivyJoiI) (*Computerphile*) — Demonstrates building binary Huffman prefix trees from symbol frequencies and compares average codeword length against Shannon entropy.
+- [**Information Theory, Lecture 7: Huffman and Arithmetic codes - Oxford Mathematics 3rd Year Lecture**](https://www.youtube.com/watch?v=y9jUqbSJF2U) (*Oxford Mathematics*) — Derives prefix coding and interval-narrowing arithmetic coding in a university lecture, highlighting finite-precision renormalization challenges.
+- [**Huffman coding is not optimal. (Arithmetic Coding and ANS)**](https://www.youtube.com/watch?v=RFWJM8JMXBs) (*JentGent*) — Contrasts Huffman's 1-bit-per-symbol floor against fractional-bit arithmetic coding and Asymmetric Numeral Systems (`rANS` and `tANS` lookup tables).
+- [**10. Golomb and Rice codes with examples**](https://www.youtube.com/watch?v=GfCu9tn0dLk) (*worldmapper*) — Works through Golomb and power-of-two Rice coding step by step using unary quotients and truncated binary remainders on integer examples.
 
 ## References {#sec-ch06-references}
 

@@ -3,7 +3,7 @@ title: "The Unified Four-Stage Compression Pipeline and Tradeoff Space"
 subtitle: "Part I — Foundations: Information, Signals, and Analog Origins"
 ---
 
-**In this chapter.** Rather than memorizing sixty disconnected file formats as black boxes, you can understand *every* raster and multidimensional compressor through one unified architecture: **Preconditioner / Predictor $\to$ Transform $\to$ Quantizer $\to$ Entropy Coder**. You will trace six iconic codecs—`PNG`, `JPEG-1`, `ZSTD + Predictor`, `JPEG 2000`, `LERC`, and `ZFP`—side by side onto this single diagram, dissect what each stage contributes (and when a stage is bypassed as identity), evaluate every format along a **10-axis systems tradeoff space**, verify how stage mismatches cause real-world scientific corruption and security overflows, and formalize multi-objective codec selection via **Pareto frontiers** and **Lagrangian Rate-Distortion Optimization (`RDO`)** in a starred `[*]` section. Mastering this shared mental model prepares you to analyze any algorithm in Parts II through IX cleanly. Relevant to **Track A (Zero-to-Practitioner)** and **Track E (Full Reference)**.
+**In this chapter.** Rather than memorizing sixty disconnected file formats as black boxes, you can understand *every* raster and multidimensional compressor through one unified architecture: **Preconditioner / Predictor $\to$ Transform $\to$ Quantizer $\to$ Entropy Coder**. You will trace six iconic codecs—`PNG`, `JPEG-1`, `ZSTD + Predictor`, `JPEG 2000`, `LERC`, and `ZFP`—side by side onto this single diagram, dissect what each stage contributes (and when a stage is bypassed as identity), evaluate every format along a **10-axis systems tradeoff space**, verify how stage mismatches cause real-world scientific corruption and security overflows, and formalize multi-objective codec selection via **Pareto frontiers** and **Lagrangian [Rate-Distortion Optimization](https://en.wikipedia.org/wiki/Rate%E2%80%93distortion_optimization) (`RDO`)** in a starred `[*]` section. Mastering this shared mental model prepares you to analyze any algorithm in Parts II through IX cleanly. Relevant to **Track A (Zero-to-Practitioner)** and **Track E (Full Reference)**.
 
 ## Core Intuition: One Architecture Behind Sixty Codecs {#sec-ch05-intuition}
 
@@ -19,7 +19,7 @@ Some codecs fill all four boxes actively (`JPEG XL VarDCT`, `SZ3`, `SPERR`). Oth
 Think of the four stages as packing a cluttered workshop into shipping containers:
 1. **Preconditioner / Predictor:** Sort identical parts together and subtract obvious baseline patterns so only tiny differences remain.
 2. **Transform:** Rotate measurements onto natural coordinates (frequencies, wavelets, principal axes) so energy piles into a few big numbers and lots of near-zeros.
-3. **Quantizer:** Decide which tiny numbers are too small to care about and round them off—the stage explicitly designed to discard information permanently (noting that Stage-1 `4:2:0` chroma subsampling and `BitRound` act as in-stage quantizers too!).
+3. **Quantizer:** Decide which tiny numbers are too small to care about and round them off—the stage explicitly designed to discard information permanently (noting that Stage-1 `4:2:0` chroma subsampling and `BitRound` act as in-stage [quantizers](https://en.wikipedia.org/wiki/Quantization_%28signal_processing%29) too!).
 4. **Entropy Coder:** Pack the remaining symbols tightly into binary bits at rates approaching Shannon's $H(X)$.
 :::
 
@@ -94,7 +94,7 @@ Stage 3 is the **irreversible gate** of lossy compression—and the sole locus w
 ### Stage 4: Entropy Coder (Asymptotic Bit Packing)
 Once Stages 1–3 produce a stream of integers, flags, and zero runs, Stage 4 assigns compact variable-length bits without losing a single symbol:
 * **Dictionary / Match Coders:** `LZ77` / `LZ4` / `ZSTD` / `LZMA` replace repeated sequences with `(offset, length)` tokens—excelling on UI screenshots, flat masks, and repeating textures.
-* **Prefix & Residual Coders:** Canonical Huffman (`JPEG`, `DEFLATE`, `WebP` `VP8L`) and Golomb-Rice (`JPEG-LS`, `CCSDS 121.0`, `FITS RICE_1`) give ultra-fast low-complexity bit packing (whereas minimal byte codecs like `QOI` [@qoi_spec] bypass entropy coding altogether).
+* **Prefix & Residual Coders:** Canonical Huffman (`JPEG`, `DEFLATE`, `WebP` `VP8L`) and Golomb-Rice (`JPEG-LS`, `CCSDS 121.0`, `FITS RICE_1`) give ultra-fast low-complexity bit packing (whereas minimal byte codecs like `QOI` [@qoi_spec] bypass [entropy coding](https://en.wikipedia.org/wiki/Entropy_coding) altogether).
 * **Fractional-Bit Entropy Coders:** Arithmetic / Range / `MQ` / `CABAC` and Asymmetric Numeral Systems (`tANS`/`FSE` in `ZSTD` and `Pcodec`; `rANS` in `JPEG XL`) approach exact conditional entropy $H(X \mid \text{context})$ down to $< 0.01\text{ bpp}$ overhead.
 
 ### How Each Stage Controls the Final Bitstream
@@ -102,7 +102,7 @@ Once Stages 1–3 produce a stream of integers, flags, and zero runs, Stage 4 as
 Notice a practical debugging rule whenever a compression pipeline disappoints on ratio, speed, or distortion: **diagnose by stage, never blindly tweak Stage 4 flags.**
 * If `ZSTD` level 22 barely shrinks a `float32` array beyond level 3, Stage 4 is already saturating what Stage 1 delivered; swapping Stage 1 from raw bytes to `PREDICTOR=3` or `Bitshuffle` yields a far bigger leap than tuning `ZSTD` compression level.
 * If a lossy satellite scene exhibits block seams or ringing around coastal `NoData` boundaries, Stage 4 is blameless—the fault lies inside Stage 1 (missing mask separation) or Stage 2 ($8 \times 8$ block boundaries / unmasked `CDF 9/7` wavelet support).
-* If a compressed archive passes visual inspection yet breaks downstream terrain slope or scientific invariants, Stage 3 (quantizer step size, color space weighting, or `4:2:0` subsampling in Stage 1) discarded critical physical signal.
+* If a compressed archive passes visual inspection yet breaks downstream terrain slope or scientific invariants, Stage 3 (quantizer step size, color space weighting, or `4:2:0` [subsampling](https://en.wikipedia.org/wiki/Chroma_subsampling) in Stage 1) discarded critical physical signal.
 
 ## The 10-Axis Tradeoff Space {#sec-ch05-tradeoffs}
 
@@ -135,7 +135,7 @@ To see why no single codec can win all 10 axes simultaneously, @tbl-ch05-tradeof
 
 Notice a recurring strategic rule across @tbl-ch05-tradeoff-axes: **compressing harder almost always couples samples more tightly together**, which inherently degrades random access (Axis 7), increases error propagation under bit flips (Axis 8), raises code complexity (Axis 6), and slows encode/decode throughput (Axes 3–4). Selecting an architecture is therefore an exercise in identifying which axes are *hard constraints* (e.g., strict $L_\infty \le 0.01\text{ m}$ or `< 10 MiB` FPGA SRAM) before optimizing along the remaining flexible axes.
 
-Consider two vivid historical clashes that prove why Axes 6–10 often beat raw compression ratio (Axis 1) in the real world. First, `JPEG 2000` outperformed baseline `JPEG-1` cleanly on rate-distortion curves in 2000, yet lost the consumer web because of high software complexity, slow single-threaded `EBCOT` Tier-1 decoding, and patent-licensing uncertainty—until `HTJ2K` replaced arithmetic `EBCOT` with fast bit-parallel `FBCOT` for cloud/medical speed. Second, `QOI` compresses PNG-like screenshots slightly *worse* than `PNG` (`DEFLATE`) on ratio, yet rapidly captured game engines and embedded pipelines because its minimalist C implementation runs an order of magnitude faster with near-zero audit burden [@qoi_spec].
+Consider two vivid historical clashes that prove why Axes 6–10 often beat raw compression ratio (Axis 1) in the real world. First, [`JPEG 2000`](https://en.wikipedia.org/wiki/JPEG_2000) outperformed baseline [`JPEG-1`](https://en.wikipedia.org/wiki/JPEG) cleanly on rate-distortion curves in 2000, yet lost the consumer web because of high software complexity, slow single-threaded `EBCOT` Tier-1 decoding, and patent-licensing uncertainty—until `HTJ2K` replaced arithmetic `EBCOT` with fast bit-parallel `FBCOT` for cloud/medical speed. Second, `QOI` compresses PNG-like screenshots slightly *worse* than `PNG` (`DEFLATE`) on ratio, yet rapidly captured game engines and embedded pipelines because its minimalist C implementation runs an order of magnitude faster with near-zero audit burden [@qoi_spec].
 
 ## Pareto Frontiers and Multi-Objective Optimization [*] {#sec-ch05-pareto}
 
@@ -149,7 +149,7 @@ Let each codec configuration $c \in \mathcal{C}$ achieve a vector of $m$ minimiz
 
 $$\forall j \in \{1, \dots, m\}: f_j(c_1) \le f_j(c_2) \quad \text{and} \quad \exists k: f_k(c_1) < f_k(c_2).$$ {#eq-ch05-pareto}
 
-The **Pareto frontier** $\mathcal{P}(\mathcal{C})$ is the subset of non-dominated configurations. Any codec sitting strictly behind the Pareto frontier (higher bitrate *and* higher distortion *and* slower decode) should be discarded immediately unless mandated by legacy compatibility!
+The **[Pareto frontier](https://en.wikipedia.org/wiki/Pareto_front)** $\mathcal{P}(\mathcal{C})$ is the subset of non-dominated configurations. Any codec sitting strictly behind the Pareto frontier (higher bitrate *and* higher distortion *and* slower decode) should be discarded immediately unless mandated by legacy compatibility!
 
 ### Lagrangian Rate-Distortion Optimization (`RDO`)
 
@@ -157,7 +157,7 @@ Inside a single encoder (such as `JPEG 2000` `PCRD-opt`, `HEVC`/`AV1` mode selec
 
 $$\min_{\text{modes},\, \Delta} D \quad \text{subject to} \quad R \le R_{\text{budget}}$$
 
-transforms via a **Lagrange multiplier $\lambda > 0$** into the unconstrained minimization:
+transforms via a **[Lagrange multiplier](https://en.wikipedia.org/wiki/Lagrange_multiplier) $\lambda > 0$** into the unconstrained minimization:
 
 $$\min_{\text{modes},\, \Delta} J = D + \lambda R.$$ {#eq-ch05-rdo}
 
@@ -165,7 +165,7 @@ At an optimal operating point on the convex hull of $(R, D)$, all active blocks 
 
 ### Convexity, KKT Intuition, and Where Lagrangian Scalarization Fails
 
-Let us check why matching marginal slopes $-\frac{\partial D_k}{\partial R_k} = \lambda$ holds mathematically when total distortion $D = \sum_{k=1}^K D_k(R_k)$ and total rate $R = \sum_{k=1}^K R_k$ decompose additively across $K$ independent blocks or subbands (with smooth, convex, strictly decreasing $D_k(R_k)$). Forming the Lagrangian $\mathcal{L}(R_1, \dots, R_K, \lambda) = \sum_{k=1}^K D_k(R_k) + \lambda\left(\sum_{k=1}^K R_k - R_{\text{budget}}\right)$ and setting partial derivatives to zero gives the Karush-Kuhn-Tucker (KKT) stationarity condition:
+Let us check why matching marginal slopes $-\frac{\partial D_k}{\partial R_k} = \lambda$ holds mathematically when total distortion $D = \sum_{k=1}^K D_k(R_k)$ and total rate $R = \sum_{k=1}^K R_k$ decompose additively across $K$ independent blocks or subbands (with smooth, convex, strictly decreasing $D_k(R_k)$). Forming the Lagrangian $\mathcal{L}(R_1, \dots, R_K, \lambda) = \sum_{k=1}^K D_k(R_k) + \lambda\left(\sum_{k=1}^K R_k - R_{\text{budget}}\right)$ and setting partial derivatives to zero gives the [Karush-Kuhn-Tucker](https://en.wikipedia.org/wiki/Karush%E2%80%93Kuhn%E2%80%93Tucker_conditions) (KKT) stationarity condition:
 
 $$\frac{\partial \mathcal{L}}{\partial R_k} = \frac{d D_k}{d R_k} + \lambda = 0 \quad \Longrightarrow \quad -\frac{d D_k}{d R_k} = \lambda \quad \text{for all active } k.$$
 
@@ -208,7 +208,7 @@ Mapping codecs onto the 4-stage pipeline clarifies exactly *where* failures and 
 4. **Metadata & Pipeline Lineage Gaps:** Knowing only that a file uses "TIFF" or "HDF5" tells a downstream consumer nothing about Stage 1 (`PREDICTOR`, `NoData`), Stage 2 (`DCT` vs. `DWT`), or Stage 3 (`MAX_Z_ERROR`, Q-tables). Retaining explicit processing provenance (`EXIF`, `GDAL` metadata, `STAC`, `CF-NetCDF` history) alongside blind quantization-comb forensics preserves scientific accountability across multi-stage workflows (Chapter 37).
 
 ::: {.callout-important title="Security & Resilience"}
-Complex multi-stage pipelines (`AVIF`, `HEIF`, `JPEG XL`) deliver the highest rate-distortion efficiency on natural imagery, yet carry far larger codebases than minimalist Stage 1+4 designs (`QOI`, `LERC`). When parsing untrusted user uploads, Axis 6 (**code complexity & memory safety**, e.g., Rust/`Wuffs` parsers and strict pixel limits) often outweighs Axis 1 (**compression ratio**).
+Complex multi-stage pipelines (`AVIF`, `HEIF`, [`JPEG XL`](https://en.wikipedia.org/wiki/JPEG_XL)) deliver the highest rate-distortion efficiency on natural imagery, yet carry far larger codebases than minimalist Stage 1+4 designs (`QOI`, `LERC`). When parsing untrusted user uploads, Axis 6 (**code complexity & memory safety**, e.g., Rust/`Wuffs` parsers and strict pixel limits) often outweighs Axis 1 (**compression ratio**).
 :::
 
 ## Try It Yourself {#sec-ch05-try-it}
@@ -241,12 +241,21 @@ Notice how all `6` configurations with `use_predictor=True` (`1.469` to `7.600 b
 ### Intermediate (Coding & Empirical)
 
 4. **3-Axis Pareto Filter:** Extend `pareto_frontier` in `code/ch05/demo_pipeline_pareto.py` to handle **3 objectives** simultaneously: minimize `bpp`, minimize `rmse`, and minimize `encode_ms` (measure real wall-clock encode time with `time.perf_counter_ns`). Which configurations survive on the 3D Pareto surface?
-5. **Closed-Loop vs. Open-Loop Predictor Drift:** Simulate a 1D smooth ramp $x_n = n$ ($n=0\dots 63$) encoded with a horizontal difference predictor $r_n = x_n - x_{n-1}$ followed by uniform quantization $\Delta = 2.0$. Compare decoding from *(a)* open-loop residuals (encoder predicted from unquantized $x_{n-1}$) vs. *(b)* closed-loop DPCM (encoder predicts from reconstructed $\hat{x}_{n-1}$). Plot $|x_n - \hat{x}_n|$ across $n = 0\dots 63$.
+5. **Closed-Loop vs. Open-Loop Predictor Drift:** Simulate a 1D smooth ramp $x_n = n$ ($n=0\dots 63$) encoded with a horizontal difference predictor $r_n = x_n - x_{n-1}$ followed by uniform quantization $\Delta = 2.0$. Compare decoding from *(a)* open-loop residuals (encoder predicted from unquantized $x_{n-1}$) vs. *(b)* closed-loop [DPCM](https://en.wikipedia.org/wiki/Differential_pulse-code_modulation) (encoder predicts from reconstructed $\hat{x}_{n-1}$). Plot $|x_n - \hat{x}_n|$ across $n = 0\dots 63$.
 
 ### Expert (Research & Mathematics)
 
 6. **Lagrangian Slope Equalizer:** Suppose a two-band system has independent Gaussian subbands with rate-distortion curves $D_1(R_1) = 16 \cdot 2^{-2 R_1}$ and $D_2(R_2) = 4 \cdot 2^{-2 R_2}$. Using Lagrangian minimization of $J = (D_1 + D_2) + \lambda(R_1 + R_2)$, find the exact optimal rates $(R_1^*, R_2^*)$ as a function of $\lambda$, verify that $\frac{\partial D_1}{\partial R_1} = \frac{\partial D_2}{\partial R_2} = -\lambda$, and compute the resulting allocation for total budget $R_1 + R_2 = 4\text{ bits}$.
 7. **Non-Convex Discrete Operating Points:** Construct a concrete 4-point `(R, D)` table where point `P2` is Pareto non-dominated (neither `P1` nor `P3` beats it on both `R` and `D`), yet *no* positive Lagrange multiplier $\lambda > 0$ can ever make `P2` minimize $D + \lambda R$! Explain why non-convex discrete menus matter in practical codec mode selection.
+
+## Recommended Videos {#sec-ch05-videos}
+
+The following external videos offer visual walkthroughs and technical talks related to this chapter's topics (supplementary material; normative definitions remain in the primary references below):
+
+- [**JPEG 'files' & Colour (JPEG Pt1)- Computerphile**](https://www.youtube.com/watch?v=n_uNPbdenRs) (*Computerphile*) — Walks through Stage 1 of the JPEG pipeline, converting RGB images into YCbCr luminance and chrominance channels and applying chroma subsampling.
+- [**JPEG DCT, Discrete Cosine Transform (JPEG Pt2)- Computerphile**](https://www.youtube.com/watch?v=Q2aEzeMDHMA) (*Computerphile*) — Traces the 8x8 Discrete Cosine Transform, quantization matrix division, and Huffman entropy coding stages inside baseline JPEG compression.
+- [**JPEG XL: An Update By Jon Sneyers ( IMAGE READY v1.2 )**](https://www.youtube.com/watch?v=YsbsKimR-Fw) (*Henri Helvetica*) — Covers the JPEG XL architecture, progressive decoding, wide-gamut HDR support, and lossless legacy JPEG recompression.
+- [**Overview: Cloud-Optimized GeoTIFF**](https://www.youtube.com/watch?v=wjHtJicaRsI) (*Open Geospatial Consortium*) — Introduces Cloud Optimized GeoTIFF (COG) internal tiling and overviews for HTTP range-based random access in cloud object storage.
 
 ## References {#sec-ch05-references}
 

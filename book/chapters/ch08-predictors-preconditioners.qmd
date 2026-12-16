@@ -9,7 +9,7 @@ subtitle: "Part II — Core Building Blocks: Entropy Coding, Dictionaries, Predi
 
 Suppose you are transmitting daily noon air temperatures over a slow radio link: `[21.1, 21.2, 21.4, 21.5, 21.5, 21.6]`. Sending the full numbers costs several bytes each. Instead, agree with your receiver on one dead-simple rule: *"Predict today's temperature equals yesterday's temperature, and transmit only the difference."* Your stream collapses into `[21.1, +0.1, +0.2, +0.1, 0.0, +0.1]`.
 
-Why does that simple subtraction work wonders for compression? Look at the **Unified Four-Stage Pipeline** (Chapter 5): predictors sit in **Stage 1 (Preconditioner / Predictor)** *before* any entropy coder runs. Raw pixel intensities in a photograph, elevation DEM, or satellite band span `[0..255]` or `[-1000..+4000]` uniformly—meaning its histogram is wide and flat (`~7.5` bits/byte Shannon entropy!). Subtracting a causal neighbor prediction $r = x - \hat{x}$ leaves the information content unchanged (the decoder simply adds $\hat{x} + r = x$ back, **100% lossless**!) while collapsing the wide uniform histogram into a razor-sharp **Laplacian spike** centered at `0`!
+Why does that simple subtraction work wonders for compression? Look at the **Unified Four-Stage Pipeline** (Chapter 5): predictors sit in **Stage 1 (Preconditioner / Predictor)** *before* any entropy coder runs. Raw pixel intensities in a photograph, elevation DEM, or satellite band span `[0..255]` or `[-1000..+4000]` uniformly—meaning its histogram is wide and flat (`~7.5` bits/byte Shannon entropy!). Subtracting a causal neighbor prediction $r = x - \hat{x}$ leaves the information content unchanged (the decoder simply adds $\hat{x} + r = x$ back, **100% lossless**!) while collapsing the wide uniform histogram into a razor-sharp **[Laplacian](https://en.wikipedia.org/wiki/Laplace_distribution) spike** centered at `0`!
 
 Even better, that Laplacian shape gives you an instant back-of-the-envelope entropy estimator before touching an entropy coder: for a continuous Laplacian distribution $p(r) = \frac{1}{2b} e^{-|r|/b}$ with mean absolute residual $b = \mathbb{E}[|r|]$, its differential entropy is $\log_2(2 e b) \approx \log_2(b) + 2.44\text{ bits}$! Cutting average prediction error $b$ by $16\times$---say from `32` down to `2` via a good 2D predictor---automatically shaves roughly $\log_2(16) = \mathbf{4.0\text{ bits/pixel}}$ off the theoretical minimum file size. And because predictors remove *spatial* autocorrelation (`x[r, c]` vs. `x[r, c-1]`), the remaining residual sequence becomes nearly statistically independent (`i.i.d.`), allowing simple, fast Stage 4 coders like Golomb-Rice or `tANS` (Chapter 6) to approach optimal compression without heavy multi-symbol context trees!
 
@@ -101,7 +101,7 @@ Let $A = W = x[r, c-1]$ (left), $B = N = x[r-1, c]$ (above), $C = NW = x[r-1, c-
 
 ### PNG Filter Types `0–4` (`RFC 2083`)
 
-Portable Network Graphics (`PNG`, `RFC 2083`) [@ch08_rfc2083] selects one of five byte-wise filters (`mod 256`) independently for *each scanline*, prepending a single 1-byte filter ID before the scanline bytes:
+[Portable Network Graphics](https://en.wikipedia.org/wiki/PNG) (`PNG`, `RFC 2083`) [@ch08_rfc2083] selects one of five byte-wise filters (`mod 256`) independently for *each scanline*, prepending a single 1-byte filter ID before the scanline bytes:
 
 | Type | Name | Formula ($\hat{x}$) | Ideal Input Structure |
 | :---: | :--- | :--- | :--- |
@@ -115,7 +115,7 @@ Notice a classic `PNG` trap: `Sub`, `Up`, `Average`, and `Paeth` operate **byte-
 
 ### JPEG-LS `MED` (`LOCO-I`) and `CALIC GAP`
 
-To fix planar predictor ringing across sharp edges (`A + B - C` overshoots badly at corners!), **LOCO-I / JPEG-LS** (Weinberger, Seroussi, & Sapiro, 2000) [@ch08_weinberger2000locoi] uses the **Median Edge Detector (`MED`)**:
+To fix planar predictor ringing across sharp edges (`A + B - C` overshoots badly at corners!), **[LOCO-I / JPEG-LS](https://en.wikipedia.org/wiki/Lossless_JPEG)** (Weinberger, Seroussi, & Sapiro, 2000) [@ch08_weinberger2000locoi] uses the **Median Edge Detector (`MED`)**:
 
 $$
 \hat{x}_{\mathrm{MED}} = \begin{cases}
@@ -149,8 +149,8 @@ Every causal spatial predictor faces an awkward question along the top row (`r =
 ### Adaptive Filter Selection per Scanline or Tile (`PNG` & `WebP`)
 
 Rather than committing an entire raster to a single predictor, modern image codecs adapt predictors locally:
-* **`PNG` Per-Scanline Selection (`RFC 2083`)** [@ch08_rfc2083]: A `PNG` encoder evaluates candidate filters `0..4` on each scanline and picks the filter minimizing the **Minimum Sum of Absolute Differences (`SAD`)** over signed byte residuals (`sum(abs(int8(r)))`)—a tiny proxy for entropy! On mixed screenshots containing text headers (rows `0..100`, where `Up`/`Sub` win) above a photograph (rows `101..900`, where `Paeth` wins), per-row adaptation captures both regimes cleanly at a cost of just `1` byte per row. (High-effort tools like `oxipng`/`zopflipng` go further by testing entropy-estimated costs across scanline sequences.)
-* **`WebP` Lossless (`VP8L`, `RFC 9649`) 14-Mode Tile Prediction** [@ch08_rfc9649]: Instead of predicting globally row-by-row, `WebP` lossless divides the image into square blocks whose side is a power of two from `4` to `512` pixels (`size_bits = ReadBits(3) + 2`) and assigns each block one of **14 prediction modes** (black, `L`, `T`, `TR`, `TL`, averages, and clamped `L + T - TL` variants)—storing the selected predictor map itself as a tiny compressed sub-image before `LZ77` + Huffman runs (Chapter 13).
+* **`PNG` Per-Scanline Selection (`RFC 2083`)** [@ch08_rfc2083]: A `PNG` encoder evaluates candidate filters `0..4` on each scanline and picks the filter minimizing the **Minimum [Sum of Absolute Differences](https://en.wikipedia.org/wiki/Sum_of_absolute_differences) (`SAD`)** over signed byte residuals (`sum(abs(int8(r)))`)—a tiny proxy for entropy! On mixed screenshots containing text headers (rows `0..100`, where `Up`/`Sub` win) above a photograph (rows `101..900`, where `Paeth` wins), per-row adaptation captures both regimes cleanly at a cost of just `1` byte per row. (High-effort tools like `oxipng`/`zopflipng` go further by testing entropy-estimated costs across scanline sequences.)
+* **[`WebP`](https://en.wikipedia.org/wiki/WebP) Lossless (`VP8L`, `RFC 9649`) 14-Mode Tile Prediction** [@ch08_rfc9649]: Instead of predicting globally row-by-row, `WebP` lossless divides the image into square blocks whose side is a power of two from `4` to `512` pixels (`size_bits = ReadBits(3) + 2`) and assigns each block one of **14 prediction modes** (black, `L`, `T`, `TR`, `TL`, averages, and clamped `L + T - TL` variants)—storing the selected predictor map itself as a tiny compressed sub-image before `LZ77` + Huffman runs (Chapter 13).
 
 ### $d$-Dimensional `Lorenzo` and `SZ3` Regression Predictors
 
@@ -165,10 +165,10 @@ Because `Lorenzo` computes the mixed finite difference $\Delta_1 \Delta_2 \cdots
 
 ## Byte-Plane and Bit-Level Preconditioners: TIFF `PREDICTOR=2/3` and Shuffling {#sec-ch08-tiff-shuffle}
 
-Notice how **TIFF / GDAL** (`libtiff`) separates horizontal predictors from compression schemes (`DEFLATE`, `LZW`, `ZSTD`, `LZMA`, Chapter 14) using the `Predictor` tag (`Tag 317`) [@ch08_gdal_gtiff]:
+Notice how **[TIFF](https://en.wikipedia.org/wiki/TIFF) / GDAL** (`libtiff`) separates horizontal predictors from compression schemes (`DEFLATE`, `LZW`, `ZSTD`, `LZMA`, Chapter 14) using the `Predictor` tag (`Tag 317`) [@ch08_gdal_gtiff]:
 
 * **`PREDICTOR=1` (Default)**: No preconditioning.
-* **`PREDICTOR=2` (Horizontal Differencing)**: Subtracts each pixel (or sample) from its immediate left neighbor ($x[r, c] - x[r, c-1]$) in full sample arithmetic (`uint8`, `uint16`, `uint32`). Notice **multi-channel stride awareness**: on a 3-band `BIP` (`INTERLEAVE=PIXEL`) RGB image `[R0, G0, B0, R1, G1, B1, ...]`, `PREDICTOR=2` subtracts channel-for-channel (`R1 - R0`, `G1 - G0`, `B1 - B0`---stride `samples_per_pixel = 3`), whereas a 1-sample stride would subtract `G0 - R0` and destroy spatial correlation! While `libtiff` accepts `PREDICTOR=2` on `float32`/`float64` via exact integer differencing of the raw 32/64-bit word representations (preserving bit-exact lossless round-trips in `GDAL 3.13.2`), XOR/subtraction across un-shuffled exponent+mantissa words compresses far worse than `PREDICTOR=3`.
+* **`PREDICTOR=2` (Horizontal [Differencing](https://en.wikipedia.org/wiki/Delta_encoding))**: Subtracts each pixel (or sample) from its immediate left neighbor ($x[r, c] - x[r, c-1]$) in full sample arithmetic (`uint8`, `uint16`, `uint32`). Notice **multi-channel stride awareness**: on a 3-band `BIP` (`INTERLEAVE=PIXEL`) RGB image `[R0, G0, B0, R1, G1, B1, ...]`, `PREDICTOR=2` subtracts channel-for-channel (`R1 - R0`, `G1 - G0`, `B1 - B0`---stride `samples_per_pixel = 3`), whereas a 1-sample stride would subtract `G0 - R0` and destroy spatial correlation! While `libtiff` accepts `PREDICTOR=2` on `float32`/`float64` via exact integer differencing of the raw 32/64-bit word representations (preserving bit-exact lossless round-trips in `GDAL 3.13.2`), XOR/subtraction across un-shuffled exponent+mantissa words compresses far worse than `PREDICTOR=3`.
 * **`PREDICTOR=3` (Floating-Point Horizontal Byte-Plane Delta)**: Specifically engineered for `float16`, `float32`, and `float64` rasters! As implemented in `tiff_predictor3_encode` (`code/ch08/predictors_demo.py`), `PREDICTOR=3` **first transposes the bytes of each scanline** into separate big-endian byte planes (all sign+exponent MSBs together, down to all mantissa LSBs together) and **then computes horizontal byte differences (`mod 256`) continuously across the entire shuffled byte row** (`fpDiff()`, bridged across plane transitions rather than reset per plane)! Notice that in `libtiff`, `PREDICTOR=3` respects `samples_per_pixel` across interleaved bands inside the shuffled row and preserves every `-0.0`, subnormal, and `NaN` bit pattern losslessly! Keep two practical `libtiff` caveats in mind: first, `PREDICTOR=3` enforces byte-order normalization to big-endian internally before byte-plane shuffling, so little-endian x86 hosts pay a tiny byte-swap cost alongside the transpose; second, when compressing `float64` grids with noisy mantissas, pairing `PREDICTOR=3` with `Zstd` or switching to `HDF5`/`Zarr` `Pcodec` or `Bitshuffle` avoids byte-straddling inefficiencies across the `11`-bit `float64` exponent.
 
 Compare `PREDICTOR=3` against `Blosc2` `SHUFFLE` and `Bitshuffle` [@ch08_bitshuffle] (Chapter 21):
@@ -207,7 +207,7 @@ Just as `BitRound` discards noisy trailing mantissa bits in floating-point array
 
 Instead of subtracting integers or shuffling whole chunks, time-series and columnar float preconditioners operate element-by-element at the bit level (covered in depth in Chapter 21):
 
-* **XOR Differencing (`Gorilla`, `Chimp`)** [@ch08_pelkonen2015gorilla; @ch08_liakos2022chimp]: Computes bitwise XOR $d_t = v_t \oplus v_{t-1}$ (or against the best of the last 128 values in `Chimp128`, avoiding `Gorilla`'s 5-bit leading-zero cap and trailing-zero waste). Identical sign, exponent, and leading mantissa bits XOR directly to `0` bits! Notice why **`Chimp128` outperforms `Gorilla`** on oscillatory telemetry (`14.50 -> 14.51 -> 14.50`): `Gorilla` compares `14.50` only against immediately preceding `14.51`, emitting ~30+ meaningful XOR bits twice; `Chimp128` peeks 2 slots back in its ring buffer, finds exact `14.50 == 14.50`, and emits just a 7-bit ring index plus a `0`-XOR flag!
+* **XOR Differencing (`Gorilla`, `Chimp`)** [@ch08_pelkonen2015gorilla; @ch08_liakos2022chimp]: Computes bitwise [XOR](https://en.wikipedia.org/wiki/Exclusive_or) $d_t = v_t \oplus v_{t-1}$ (or against the best of the last 128 values in `Chimp128`, avoiding `Gorilla`'s 5-bit leading-zero cap and trailing-zero waste). Identical sign, exponent, and leading mantissa bits XOR directly to `0` bits! Notice why **`Chimp128` outperforms `Gorilla`** on oscillatory telemetry (`14.50 -> 14.51 -> 14.50`): `Gorilla` compares `14.50` only against immediately preceding `14.51`, emitting ~30+ meaningful XOR bits twice; `Chimp128` peeks 2 slots back in its ring buffer, finds exact `14.50 == 14.50`, and emits just a 7-bit ring index plus a `0`-XOR flag!
 * **Decimal Rescaling (`ALP`)** [@ch08_afroozeh2024alp]: Multiplies decimal-origin floats by $10^e$ into exact integers (`round(x * 10^e) / 10^e == x`) so integer Frame-of-Reference bit-packing replaces messy IEEE-754 mantissas cleanly.
 * **Bit-Grooming and `BitRound`** [@ch08_klower2021bitround]: Preconditions noisy IEEE-754 mantissas *lossily* (within a strict relative-precision bound $\le 2^{-(k+1)}$) by zeroing or rounding-to-nearest-even trailing bits beyond the $k$ bits carrying genuine mutual information—turning incompressible LSB sensor noise into clean `0` runs before `PREDICTOR=3`, `Bitshuffle`, or `Zstd` runs (Chapter 22).
 
@@ -219,14 +219,14 @@ Watch carefully for **statistical bias** when dropping trailing mantissa bits:
 
 ## 3D Spectral Linear Prediction (`CCSDS 123.0` Issues 1 & 2) [*] {#sec-ch08-ccsds123}
 
-In 2D images, a pixel correlates with its spatial neighbors (`W`, `N`, `NW`). In **multispectral and hyperspectral cubes** (e.g., `224`-band AVIRIS or `200+`-band EnMAP imagery, Chapter 18), correlation along the **spectral band axis $z$** is frequently *even stronger* than spatial correlation—because adjacent narrow wavelengths (`650 nm` vs. `660 nm`) observe the exact same ground material through slightly different reflectance curves!
+In 2D images, a pixel correlates with its spatial neighbors (`W`, `N`, `NW`). In **multispectral and [hyperspectral](https://en.wikipedia.org/wiki/Hyperspectral_imaging) cubes** (e.g., `224`-band AVIRIS or `200+`-band EnMAP imagery, Chapter 18), correlation along the **spectral band axis $z$** is frequently *even stronger* than spatial correlation—because adjacent narrow wavelengths (`650 nm` vs. `660 nm`) observe the exact same ground material through slightly different reflectance curves!
 
 The **CCSDS 123.0-B-2** spaceborne standard [@ch08_ccsds123] exploits both axes simultaneously using a **Fast Lossless / Adaptive 3D Linear Predictor**:
 1. For sample $s_{z, y, x}$ in band $z$, compute the **local sum** (divided by 4 for the local mean $\mu_{z, y, x}$) from a tiny causal spatial stencil: `N + NW + NE + W` in wide neighbor-oriented mode, or **`4 * N`** (`4 * s_{z, y-1, x}`, falling back to `4 * W` only on row `0`) in fast hardware column-oriented mode!
 2. Form the central-difference prediction vector $\mathbf{d}_{z, y, x}$ over the local spatial differences $(s_{z-p, \dots} - \mu_{z-p, \dots})$ from the **previous $P$ spectral bands** ($P \in [0, 15]$) plus optional intra-band spatial differences.
 3. Compute the predicted residual via a **dot product with adaptive weights** $\mathbf{w}_{z, y, x}$:
    $$\hat{s}_{z, y, x} = \mu_{z, y, x} + \text{clip}\!\left(\mathbf{w}_{z, y, x}^\top \mathbf{d}_{z, y, x}\right),$$ {#eq-ch08-ccsds123}
-   and immediately update the weight vector online via **Sign-Algorithm Least Mean Squares (`Sign-LMS`)** using the causal prediction error $e_{z,y,x} = s_{z,y,x} - \hat{s}_{z,y,x}$:
+   and immediately update the weight vector online via **Sign-Algorithm [Least Mean Squares](https://en.wikipedia.org/wiki/Least_mean_squares_filter) (`Sign-LMS`)** using the causal prediction error $e_{z,y,x} = s_{z,y,x} - \hat{s}_{z,y,x}$:
    $$\mathbf{w}_{z, y, x}^{\text{next}} = \mathbf{w}_{z, y, x} + \rho \cdot \operatorname{sgn}(e_{z, y, x}) \cdot \mathbf{d}_{z, y, x},$$
    where $\rho$ is a power-of-two learning rate shift! Notice the hardware genius of `Sign-LMS`: adapting weights per pixel needs **zero floating-point arithmetic and zero multipliers** in the weight update—making `CCSDS 123.0` implementable in streaming radiation-hardened spacecraft FPGAs (Chapter 34) while compressing hyperspectral cubes cleanly down to `3–5 bpv` losslessly!
 
@@ -308,6 +308,15 @@ Extend `predict_med_i16()` in `code/ch08/predictors_demo.py` to add an inverse d
 6. Derive the exact bit-width and arithmetic bounds required to compute `CCSDS 123.0` `Sign-LMS` weight updates in fixed-point integer registers without floating-point overflow, and explain why normalizing weights every $t_{\text{inc}}$ samples keeps spacecraft hardware multipliers unnecessary [@ch08_ccsds123].
 
 ---
+
+## Recommended Videos {#sec-ch08-videos}
+
+The following external videos offer visual walkthroughs and technical talks related to this chapter's topics (supplementary material; normative definitions remain in the primary references below):
+
+- [**How PNG Works: Compromising Speed for Quality**](https://www.youtube.com/watch?v=EFUYNoFRHQI) (*Reducible*) — Explains PNG scanline filtering (`Sub`, `Up`, `Average`, `Paeth`) paired with `DEFLATE` and contrasts PNG's speed-ratio tradeoff against `QOI`.
+- [**How is PNG lossless given that it has a compression parameter?**](https://www.youtube.com/watch?v=Sn_eXLwGgis) (*The Computer Oracle*) — Explains how PNG encoders select per-scanline prediction filters and `DEFLATE` compression levels to reduce size without altering pixels.
+- [**Introduction to Predictive Coding - Image Compression - Image Processing**](https://www.youtube.com/watch?v=brMKyCbh_7E) (*Ekeeda*) — Introduces causal spatial predictive coding for images, showing how subtracting neighbor predictions concentrates residuals before entropy coding.
+- [**#5.3 Lossless Predictive Coding in Digital Image Processing - Shiva Gyawali**](https://www.youtube.com/watch?v=DN_vFqYnD9E) (*Shiva Gyawali*) — Walks through lossless predictive image encoder and decoder feedback loops and causal neighbor prediction equations.
 
 ## References {#sec-ch08-references}
 

@@ -3,7 +3,7 @@ title: "Spatial, Spectral, and Multidimensional Transforms"
 subtitle: "Part II — Core Building Blocks: Entropy Coding, Dictionaries, Predictors, and Transforms"
 ---
 
-**In this chapter.** You will learn how **decorrelating transforms** move compression beyond local pixel-by-pixel prediction by rotating correlated blocks, images, or $N$-dimensional tensors into sparse frequency, scale, or principal-component coordinates where most coefficients collapse near zero. Progressing from musical-chord intuition and a hand-worked integer **CDF 5/3 wavelet lifting** walkthrough through formal transform theory (`[*]`), we cover the **1D/2D DFT and FFT**, **DCT-II / DCT-IV and integer approximations** (`JPEG`, `WebP`, `HEVC`, `AV1`), **Haar and biorthogonal wavelets (`CDF 5/3` reversible and `CDF 9/7` lossy)** via the lifting scheme, **Karhunen-Loève Transform (`KLT`/PCA)** for multispectral/hyperspectral cubes, **`ZFP`'s `4×4×4` block transform**, **MGARD's multilevel finite-element basis**, and **Tucker/HOSVD tensor decomposition (`TTHRESH`)**. Serving Track A (Linear Core, skipping `[*]` proofs on first pass), Track B (Geospatial), Track C (Scientific Arrays), and Track E (Full Reference), this chapter completes Part II before Part III examines distortion measurement.
+**In this chapter.** You will learn how **decorrelating transforms** move compression beyond local pixel-by-pixel prediction by rotating correlated blocks, images, or $N$-dimensional tensors into sparse frequency, scale, or principal-component coordinates where most coefficients collapse near zero. Progressing from musical-chord intuition and a hand-worked integer **CDF 5/3 wavelet lifting** walkthrough through formal transform theory (`[*]`), we cover the **1D/2D DFT and FFT**, **DCT-II / DCT-IV and integer approximations** (`JPEG`, `WebP`, `HEVC`, `AV1`), **Haar and biorthogonal wavelets (`CDF 5/3` reversible and `CDF 9/7` lossy)** via the lifting scheme, **Karhunen-Loève Transform (`KLT`/PCA)** for multispectral/hyperspectral cubes, **`ZFP`'s `4×4×4` block transform**, **MGARD's multilevel finite-element basis**, and **Tucker/[HOSVD](https://en.wikipedia.org/wiki/Higher-order_singular_value_decomposition) tensor decomposition (`TTHRESH`)**. Serving Track A (Linear Core, skipping `[*]` proofs on first pass), Track B (Geospatial), Track C (Scientific Arrays), and Track E (Full Reference), this chapter completes Part II before Part III examines distortion measurement.
 
 ## Core Intuition: Rotating Correlated Pixels into Sparse Frequencies {#sec-ch09-intuition}
 
@@ -70,9 +70,9 @@ Look closely at those two contrasts:
 
 ### From DFT/FFT to Why JPEG Chose DCT-II
 
-The **Discrete Fourier Transform (`DFT`)**—computed in $O(N \log N)$ via Cooley-Tukey's **Fast Fourier Transform (`FFT`)** [@ch09_cooley1965fft]—decomposes a finite sequence onto complex sinusoids $e^{-i 2\pi k n / N}$. Yet the DFT has a fatal flaw for finite image blocks: it implicitly assumes the block wraps around **periodically** from right edge $x_{N-1}$ back to left edge $x_0$. Whenever $x_0 \ne x_{N-1}$ (for example, any simple linear ramp!), periodic wraparound creates an artificial jump discontinuity at the block boundary, polluting high-frequency DFT coefficients ($O(1/k)$ slow decay — **Gibbs leakage**).
+The **[Discrete Fourier Transform](https://en.wikipedia.org/wiki/Discrete_Fourier_transform) (`DFT`)**—computed in $O(N \log N)$ via Cooley-Tukey's **[Fast Fourier Transform](https://en.wikipedia.org/wiki/Fast_Fourier_transform) (`FFT`)** [@ch09_cooley1965fft]—decomposes a finite sequence onto complex sinusoids $e^{-i 2\pi k n / N}$. Yet the DFT has a fatal flaw for finite image blocks: it implicitly assumes the block wraps around **periodically** from right edge $x_{N-1}$ back to left edge $x_0$. Whenever $x_0 \ne x_{N-1}$ (for example, any simple linear ramp!), periodic wraparound creates an artificial jump discontinuity at the block boundary, polluting high-frequency DFT coefficients ($O(1/k)$ slow decay — **Gibbs leakage**).
 
-In 1974, Nasir Ahmed, T. Natarajan, and K. R. Rao [@ch09_ahmed1974dct] solved boundary wraparound cleanly with the **Discrete Cosine Transform (`DCT-II`)**. Mirror-reflecting an $N$-point block symmetrically across its half-sample boundaries eliminates any jump discontinuity between $x_{N-1}$ and its mirrored neighbor! For $N$ samples $x_0, \dots, x_{N-1}$, the 1D orthonormal `DCT-II` is:
+In 1974, Nasir Ahmed, T. Natarajan, and K. R. Rao [@ch09_ahmed1974dct] solved boundary wraparound cleanly with the **[Discrete Cosine Transform](https://en.wikipedia.org/wiki/Discrete_cosine_transform) (`DCT-II`)**. Mirror-reflecting an $N$-point block symmetrically across its half-sample boundaries eliminates any jump discontinuity between $x_{N-1}$ and its mirrored neighbor! For $N$ samples $x_0, \dots, x_{N-1}$, the 1D orthonormal `DCT-II` is:
 
 $$
 X_k = \sqrt{\frac{2}{N}}\, c_k \sum_{n=0}^{N-1} x_n \cos\!\left[\frac{\pi (2n + 1) k}{2N}\right], \qquad c_k = \begin{cases} \frac{1}{\sqrt{2}}, & k = 0, \\ 1, & 1 \le k < N. \end{cases}
@@ -83,7 +83,7 @@ Notice the architectural distinction among our three fundamental linear transfor
 * **`DCT-II`** computes $N$ real symmetric frequencies over small local blocks ($8 \times 8$ or `4×4..64×64`) with zero phase-wrap jumps—delivering near-`KLT` compaction on smooth textures while risking block-boundary seams at coarse quantization.
 * **`DWT`** operates across whole tiles in **$O(N)$ linear time** (because each dyadic octave processes $N + N/2 + N/4 + \dots = 2N$ samples with short finite-impulse-response lifting filters!) while keeping spatial locality in every high-frequency subband.
 
-For a stationary first-order Markov process (`AR(1)`) with inter-pixel correlation $\rho \to 1$ (which closely models smooth natural photography), the `DCT-II` basis asymptotically converges to the optimal **Karhunen-Loève Transform (`KLT`)** without needing image-specific eigenvector transmission!
+For a stationary first-order Markov process (`AR(1)`) with inter-pixel correlation $\rho \to 1$ (which closely models smooth natural photography), the `DCT-II` basis asymptotically converges to the optimal **[Karhunen-Loève Transform](https://en.wikipedia.org/wiki/Karhunen%E2%80%93Lo%C3%A8ve_theorem) (`KLT`)** without needing image-specific eigenvector transmission!
 
 How does 2D `DCT-II` extend @eq-ch09-dct2 to an $8 \times 8$ block? By **separability**:
 1. Apply 1D `DCT-II` to each of the 8 rows independently;
@@ -94,7 +94,7 @@ Equivalently, each output coefficient $X_{u,v}$ measures the inner product of th
 
 Computing @eq-ch09-dct2 directly via an $8 \times 8$ matrix multiply costs `64` multiplications and `56` additions per 1D vector (`1,024` multiplications per $8\times 8$ block!). Exploiting cosine symmetry and odd/even butterfly decomposition, Loeffler, Ligtenberg, and Moschytz (`LLM`) [@ch09_loeffler1989llm] factored an exact 8-point scaled `DCT-II` down to just **11 multiplications and 29 additions**, while Arai, Agui, and Nakajima (`AAN`, 1988) dropped it further to **5 multiplications and 29 additions** by deferring 8 post-scaling multipliers and folding them directly into JPEG's quantization matrix division (`Q[u,v] * scale[u] * scale[v]`)!
 
-Irrational cosines ($\cos(\pi / 16)$) in @eq-ch09-dct2 also introduce platform-dependent floating-point rounding drift across CPUs. Modern video and image codecs (`H.264`, `HEVC`, `AV1`, `WebP`) replace transcendental floating-point DCTs with **dyadic integer butterfly matrices** (such as `HEVC`'s 4-point integer `DCT`, whose matrix is built from the three coefficients `64`, `83`, and `36`, or its 4-point `DST-VII` with first row `[29, 55, 74, 84]`, scaled by integer shifts, using only integer multiplications and right-shifts `>>`) so encoder and decoder inverse transforms match bit-for-bit across x86, ARM, and ASIC silicon! Additionally, `HEVC` and `AV1` pair `DCT-II` with the **Discrete Sine Transform (`DST-VII` / `ADST`)** on intra-predicted directional residuals, because residuals anchored at a predicted left/top edge are zero at $n = -1$ and grow across the block—matching sine boundary conditions better than symmetric cosine reflection.
+Irrational cosines ($\cos(\pi / 16)$) in @eq-ch09-dct2 also introduce platform-dependent floating-point rounding drift across CPUs. Modern video and image codecs (`H.264`, `HEVC`, `AV1`, `WebP`) replace transcendental floating-point DCTs with **dyadic integer butterfly matrices** (such as `HEVC`'s 4-point integer `DCT`, whose matrix is built from the three coefficients `64`, `83`, and `36`, or its 4-point `DST-VII` with first row `[29, 55, 74, 84]`, scaled by integer shifts, using only integer multiplications and right-shifts `>>`) so encoder and decoder inverse transforms match bit-for-bit across x86, ARM, and ASIC silicon! Additionally, `HEVC` and `AV1` pair `DCT-II` with the **[Discrete Sine Transform](https://en.wikipedia.org/wiki/Discrete_sine_transform) (`DST-VII` / `ADST`)** on intra-predicted directional residuals, because residuals anchored at a predicted left/top edge are zero at $n = -1$ and grow across the block—matching sine boundary conditions better than symmetric cosine reflection.
 
 ### Worked 4-Point `DCT-II` Energy Compaction Check
 
@@ -113,19 +113,19 @@ Let us verify energy compaction directly on a tiny 4-point smooth ramp `[10, 12,
 
 ## Wavelets and the Lifting Scheme (`Haar`, `CDF 5/3`, `CDF 9/7`) [*] {#sec-ch09-wavelets-lifting}
 
-Block transforms (`8 × 8` DCT) suffer from **blocking artifacts** at low bitrates because adjacent blocks transform independently without sharing context across seams. **Discrete Wavelet Transforms (`DWT`)** solve blocking by applying overlapping multi-scale filters across the entire image (or large tiles), simultaneously producing a built-in multi-resolution pyramid (`LL` subbands at $1/2, 1/4, 1/8, \dots$ scale).
+Block transforms (`8 × 8` DCT) suffer from **blocking artifacts** at low bitrates because adjacent blocks transform independently without sharing context across seams. **[Discrete Wavelet Transforms](https://en.wikipedia.org/wiki/Discrete_wavelet_transform) (`DWT`)** solve blocking by applying overlapping multi-scale filters across the entire image (or large tiles), simultaneously producing a built-in multi-resolution pyramid (`LL` subbands at $1/2, 1/4, 1/8, \dots$ scale).
 
 ### Second-Generation Lifting Scheme (Daubechies & Sweldens 1998)
 
-Historically, wavelet transforms required convolving an entire signal with two separate floating-point FIR filter banks (`lowpass` $h$, `highpass` $g$) and downsampling by 2—doubling intermediate memory and breaking integer reversibility. Daubechies and Sweldens [@ch09_daubechies1998factoring] proved via the Euclidean algorithm on Laurent polynomials that *any* finite-length biorthogonal wavelet filter bank factors cleanly into a short sequence of in-place **Split $\to$ Predict ($P$) $\to$ Update ($U$) $\to$ Scale ($K$)** lifting steps (Sweldens 1998 [@ch09_sweldens1998lifting]):
+Historically, wavelet transforms required convolving an entire signal with two separate floating-point FIR filter banks (`lowpass` $h$, `highpass` $g$) and downsampling by 2—doubling intermediate memory and breaking integer reversibility. Daubechies and Sweldens [@ch09_daubechies1998factoring] proved via the Euclidean algorithm on Laurent polynomials that *any* finite-length biorthogonal wavelet filter bank factors cleanly into a short sequence of in-place **Split $\to$ Predict ($P$) $\to$ Update ($U$) $\to$ Scale ($K$)** [lifting](https://en.wikipedia.org/wiki/Lifting_scheme) steps (Sweldens 1998 [@ch09_sweldens1998lifting]):
 
-1. **Haar Lifting** (2-tap orthogonal, the simplest wavelet):
+1. **[Haar](https://en.wikipedia.org/wiki/Haar_wavelet) Lifting** (2-tap orthogonal, the simplest wavelet):
    $$d_i = x_{2i+1} - x_{2i}, \qquad s_i = x_{2i} + \left\lfloor \frac{d_i}{2} \right\rfloor.$$
    Exact integer reversible (`JPEG 2000` / `S-transform` precursor), though piecewise-constant Haar steps show staircase blocking on smooth ramps.
 2. **CDF 5/3 Reversible Integer Lifting (`JPEG 2000 Part 1` Lossless & `HTJ2K`)** [@ch09_calderbank1998int; @ch09_itut_t800]:
    $$d_i = x_{2i+1} - \left\lfloor \frac{x_{2i} + x_{2i+2}}{2} \right\rfloor, \qquad s_i = x_{2i} + \left\lfloor \frac{d_{i-1} + d_i + 2}{4} \right\rfloor.$$ {#eq-ch09-cdf53}
    Uses 5-tap lowpass / 3-tap highpass analysis filters, vanishes on linear ramps (`2` vanishing moments on analysis), operates **in-place** in integers, and recovers original samples bit-identically.
-3. **CDF 9/7 Irreversible Lifting (`JPEG 2000` Lossy & `SPERR`)** [@ch09_itut_t800]: Factors the smooth Cohen-Daubechies-Feauveau 9/7 biorthogonal filters (`4` vanishing moments!) into **four alternating lifting steps plus normalization scaling $K$**:
+3. **CDF 9/7 Irreversible Lifting (`JPEG 2000` Lossy & `SPERR`)** [@ch09_itut_t800]: Factors the smooth [Cohen-Daubechies-Feauveau 9/7](https://en.wikipedia.org/wiki/Cohen%E2%80%93Daubechies%E2%80%93Feauveau_wavelet) biorthogonal filters (`4` vanishing moments!) into **four alternating lifting steps plus normalization scaling $K$**:
    $$\begin{aligned}
    d_i^{(1)} &= x_{2i+1} + \alpha\,(x_{2i} + x_{2i+2}), & s_i^{(1)} &= x_{2i} + \beta\,(d_{i-1}^{(1)} + d_i^{(1)}), \\
    d_i^{(2)} &= d_i^{(1)} + \gamma\,(s_i^{(1)} + s_{i+1}^{(1)}), & s_i &= K^{-1}\left(s_i^{(1)} + \delta\,(d_{i-1}^{(2)} + d_i^{(2)})\right), \quad d_i = K\, d_i^{(2)},
@@ -165,7 +165,7 @@ Natural 2D RGB images have only 3 channels (well-served by fixed `YCbCr`, `RCT`,
 
 ### `KLT` / `PCA` vs. `DCT` on Hyperspectral Cubes
 
-Harold Hotelling's **Principal Component Analysis (`PCA`) / Karhunen-Loève Transform (`KLT`)** [@ch09_hotelling1933pca] computes the data-dependent orthogonal eigenvectors $V$ of the $B \times B$ inter-band covariance matrix $\Sigma = \frac{1}{N} X^\top X$ (via SVD or eigendecomposition). Unlike `DCT-II`'s fixed cosine waves (which assume bands vary smoothly like a spatial sinusoid!), `KLT` discovers arbitrary non-monotonic cross-band correlations—such as vegetation red-edge jumps or atmospheric $O_2$/$H_2O$ absorption dips (`band 4` inverted relative to `bands 1–3`!).
+Harold Hotelling's **[Principal Component Analysis](https://en.wikipedia.org/wiki/Principal_component_analysis) (`PCA`) / Karhunen-Loève Transform (`KLT`)** [@ch09_hotelling1933pca] computes the data-dependent orthogonal eigenvectors $V$ of the $B \times B$ inter-band covariance matrix $\Sigma = \frac{1}{N} X^\top X$ (via SVD or eigendecomposition). Unlike `DCT-II`'s fixed cosine waves (which assume bands vary smoothly like a spatial sinusoid!), `KLT` discovers arbitrary non-monotonic cross-band correlations—such as vegetation red-edge jumps or atmospheric $O_2$/$H_2O$ absorption dips (`band 4` inverted relative to `bands 1–3`!).
 
 In `code/ch09/transforms_demo.py`, testing an 8-band correlated spectral cube containing one inverted absorption band shows **2 `KLT` components capturing `99.74%` of total variance**, whereas **the top 2 `DCT-II` components capture only `56.19%`**! That huge gap explains why **JPEG 2000 Part 2 (MCT / KLT)** and hyperspectral compression pipelines use `KLT` (plus `5/3` or `9/7` spatial wavelets) when storing the $B \times B$ eigenvector header is tiny relative to millions of pixels.
 
@@ -265,6 +265,15 @@ Modify `sig` in `code/ch09/transforms_demo.py` to test a 16-pixel smooth quadrat
 6. Show via eigendecomposition of the sample covariance matrix $\Sigma = \frac{1}{N} X^\top X$ that among *all* orthogonal $B \times B$ linear transforms $Y = X Q$, the **Karhunen-Loève Transform (`KLT`)** maximizes the energy retained in the first $k < B$ components simultaneously for every $k \in \{1, \dots, B\}$ (Ky Fan / Eckart-Young optimality theorem).
 
 ---
+
+## Recommended Videos {#sec-ch09-videos}
+
+The following external videos offer visual walkthroughs and technical talks related to this chapter's topics (supplementary material; normative definitions remain in the primary references below):
+
+- [**The Fast Fourier Transform (FFT)**](https://www.youtube.com/watch?v=E8HeD-MUrjY) (*Steve Brunton*) — Introduces the Discrete Fourier Transform matrix, $O(N \log N)$ FFT factorization, and applications to image compression and denoising.
+- [**The Discrete Cosine Transform**](https://www.youtube.com/watch?v=Aq7YgjbVrPg) (*Barry Van Veen*) — Explains how the Discrete Cosine Transform represents finite signals with real cosine basis functions and compacts energy in transform coding.
+- [**Wavelets and Multiresolution Analysis**](https://www.youtube.com/watch?v=y7KLbd7n75g) (*Steve Brunton*) — Compares Fourier and spectrogram decompositions against orthogonal multiresolution wavelet bases and explains why wavelets power `JPEG 2000`.
+- [**Principal Component Analysis (PCA)**](https://www.youtube.com/watch?v=fkf4IBRSeEc) (*Steve Brunton*) — Derives PCA/KLT covariance eigendecomposition and SVD rotation onto orthogonal directions of maximal variance.
 
 ## References {#sec-ch09-references}
 

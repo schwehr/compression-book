@@ -11,7 +11,7 @@ In Chapter 6, entropy coders treated each symbol as an independent draw from a s
 
 Dictionary and context compressors exploit those multi-symbol patterns through three distinct mental models:
 
-1. **Run-Length Encoding (RLE)**: Don't emit `0, 0, 0, 0, 0, 0, 0` seven times; emit `(count=7, value=0)`. Brilliant for flat margins, bi-level fax scanlines, and constant map polygons—catastrophic on noisy photos where runs have length `1`.
+1. **[Run-Length Encoding](https://en.wikipedia.org/wiki/Run-length_encoding) (RLE)**: Don't emit `0, 0, 0, 0, 0, 0, 0` seven times; emit `(count=7, value=0)`. Brilliant for flat margins, bi-level fax scanlines, and constant map polygons—catastrophic on noisy photos where runs have length `1`.
 2. **Dictionary Back-References (`LZ77` / `LZW`)**: Instead of repeating a sequence you saw 50 bytes ago, emit a compact pointer `(distance_back=50, length=12)` meaning *"copy 12 bytes starting 50 bytes back"* (`LZ77`), or assign an integer code `256` to `"AB"` in a growing phrasebook (`LZW`).
 3. **Context Modeling (`BWT`, `PPM`, `PAQ`)**: Ask *"Given the last $k$ bytes I just saw, what is the probability distribution of the next byte?"* Grouping or modeling symbols by their preceding context squeezes far more predictability out of structured rasters and mixed binaries than a single global histogram.
 
@@ -61,7 +61,7 @@ Now look at the notorious **`LZW` `KwKwK` edge case** on `"ABABABA"` starting fr
 
 Sorting all 16 cyclic rotations of `"ABABABABCABABABC"` lexicographically and extracting the last character of each sorted rotation produces:
 * `BWT = "CCBBBBBAAAAAAABB"` (`primary_idx = 0`, matching `code/ch07/dictionary_bwt_demo.py`).
-* Notice how sorting grouped the `'C'`s, `'B'`s, and `'A'`s into long contiguous runs (`C x 2`, `B x 5`, `A x 7`, `B x 2`)! Applying **Move-to-Front (`MTF`)** (`0..255` list, moving each emitted byte to front `index 0`) transforms `"CCBBBBBAAAAAAABB"` into `[67, 0, 67, 0, 0, 0, 0, 67, 0, 0, 0, 0, 0, 0, 1, 0]`---twelve zeros out of sixteen bytes ready for RLE + Huffman (`bzip2`)!
+* Notice how sorting grouped the `'C'`s, `'B'`s, and `'A'`s into long contiguous runs (`C x 2`, `B x 5`, `A x 7`, `B x 2`)! Applying **[Move-to-Front](https://en.wikipedia.org/wiki/Move-to-front_transform) (`MTF`)** (`0..255` list, moving each emitted byte to front `index 0`) transforms `"CCBBBBBAAAAAAABB"` into `[67, 0, 67, 0, 0, 0, 0, 67, 0, 0, 0, 0, 0, 0, 1, 0]`---twelve zeros out of sixteen bytes ready for RLE + Huffman (`bzip2`)!
 
 Let us trace **why `BWT` inversion works** on a 6-byte toy string `S = "BANANA"`:
 1. Sort the 6 rotations: `(0)"ABANAN"`, `(1)"ANABAN"`, `(2)"ANANAB"`, `(3)"BANANA"`, `(4)"NABANA"`, `(5)"NANABA"`.
@@ -74,7 +74,7 @@ Let us trace **why `BWT` inversion works** on a 6-byte toy string `S = "BANANA"`
 
 ### `PackBits` and Byte RLE
 
-Macintosh / TIFF **`PackBits`** (`COMPRESSION=32773`, Chapter 14) solves RLE's worst-case expansion trap (where random alternating bytes double in size if every byte carries a `count=1` prefix) using a signed 8-bit control byte `n`:
+Macintosh / TIFF **[`PackBits`](https://en.wikipedia.org/wiki/PackBits)** (`COMPRESSION=32773`, Chapter 14) solves RLE's worst-case expansion trap (where random alternating bytes double in size if every byte carries a `count=1` prefix) using a signed 8-bit control byte `n`:
 * `0 <= n <= 127`: copy the next `n + 1` literal bytes verbatim (`1..128` bytes), bounding incompressible noise expansion to just `1/128 = 0.78%`!
 * `-127 <= n <= -1`: repeat the single following byte `1 - n` times (`2..128` copies).
 * `n = -128`: no-op.
@@ -97,10 +97,10 @@ Scanned engineering drawings, blueprints, faxes, and binary land/cloud masks com
 
 ## Sliding Windows, Tries, and Markov Models: `LZ77`, `LZ78`/`LZW`, `LZSS`, and `LZMA` {#sec-ch07-theory}
 
-In 1978, Ziv and Lempel proved `LZ78` asymptotically optimal for any stationary ergodic source [@ch07_ziv1978], and Wyner and Ziv (1994) later proved the same universal asymptotic optimality for sliding-window `LZ77` [@ch07_wyner1994], without requiring prior source probabilities:
+In 1978, Ziv and Lempel proved [`LZ78`](https://en.wikipedia.org/wiki/LZ77_and_LZ78) asymptotically optimal for any stationary ergodic source [@ch07_ziv1978], and Wyner and Ziv (1994) later proved the same universal asymptotic optimality for sliding-window `LZ77` [@ch07_wyner1994], without requiring prior source probabilities:
 
 1. **`LZ77` (Sliding Window)** [@ch07_ziv1977]: Searches a fixed-size recent history buffer (window size $W$, e.g., `32 KiB` in `DEFLATE`, `64 KiB` in `LZ4`, up to gigabytes in `Zstd`/`LZMA`) for the longest prefix matching the lookahead buffer.
-   * **`LZSS` (Storer & Szymanski, 1982)** [@ch07_storer1982]: Fixes `LZ77`'s waste of emitting `(0, 0, literal)` tuples on non-matching bytes and forcing a literal after every match. `LZSS` prefixes tokens with a 1-bit flag (`0` + raw byte vs. `1` + `(offset, length)`) and suppresses matches shorter than a minimum threshold (`min_match = 3` or `4`).
+   * **[`LZSS`](https://en.wikipedia.org/wiki/Lempel%E2%80%93Ziv%E2%80%93Storer%E2%80%93Szymanski) (Storer & Szymanski, 1982)** [@ch07_storer1982]: Fixes `LZ77`'s waste of emitting `(0, 0, literal)` tuples on non-matching bytes and forcing a literal after every match. `LZSS` prefixes tokens with a 1-bit flag (`0` + raw byte vs. `1` + `(offset, length)`) and suppresses matches shorter than a minimum threshold (`min_match = 3` or `4`).
    * **Hash Chains & Lazy Matching (`zlib` / `Zstd`)**: How does an `LZ77` encoder find matches inside a `32 KiB`–`8 MiB` window without scanning $O(W)$ bytes per position? It hashes 3- or 4-byte prefixes (`H(b[i..i+2])`) into a fixed hash table pointing to the most recent occurrence, chaining older occurrences via a `prev[]` array bounded by `max_chain_length`. At moderate levels (`zlib -6`, `Zstd -6..12`), **lazy matching** checks position $i+1$ before committing a match at $i$: if $i+1$ finds a strictly longer match (say `length = 12` vs `length = 3` at $i$), the encoder emits byte $i$ as a literal and takes the longer match at $i+1$!
    * **Optimal Parsing (`Zopfli`, `libdeflate`, `Zstd` levels `16+`)**: Greedy matching always takes the longest local match, ignoring symbol-cost variation across Huffman/`FSE` bit lengths. Dynamic programming over the directed acyclic graph of candidate matches prices exact `(literal, offset, length)` bit costs to find the minimum-bit path in $O(n)$ or $O(n \log n)$ time.
 
@@ -110,13 +110,13 @@ In 1978, Ziv and Lempel proved `LZ78` asymptotically optimal for any stationary 
 * **Distance alphabet (`0..29`)**: encodes lookback offsets `1..32,768` using `0..13` extra bits (`0` = offset `1`, `4` + `1` extra bit = offsets `5..6`, `29` + `13` extra bits = offsets `24,577..32,768`).
 Separating base magnitude (Huffman-coded) from low-entropy fine offset bits keeps `DEFLATE` header tables tiny!
 :::
-2. **`LZ78` and `LZW` (Explicit Phrase Trie)** [@ch07_ziv1978; @ch07_welch1984]: Instead of searching a sliding window of raw bytes, `LZ78` builds an explicit tree of seen phrases; Terry Welch (`LZW`, 1984) [@ch07_welch1984] pre-populated the tree with all 256 single bytes (`0..255`) and removed explicit next-character emissions.
+2. **`LZ78` and `LZW` (Explicit Phrase Trie)** [@ch07_ziv1978; @ch07_welch1984]: Instead of searching a sliding window of raw bytes, `LZ78` builds an explicit tree of seen phrases; Terry Welch ([`LZW`](https://en.wikipedia.org/wiki/Lempel%E2%80%93Ziv%E2%80%93Welch), 1984) [@ch07_welch1984] pre-populated the tree with all 256 single bytes (`0..255`) and removed explicit next-character emissions.
    * *Why `LZW` lost to `LZ77`/`DEFLATE`*: (a) Sperry/Unisys `US4558302A` patent enforcement on GIF/TIFF (Chapter 39); (b) fixed dictionary limits (`12`-bit `4096` entries in `TIFF`/`GIF`) saturate on long files, forcing either stale dictionaries or full dictionary clears (`CLEAR_CODE`), whereas `LZ77`'s sliding window automatically adapts to changing image regions!
-3. **`DEFLATE` (`RFC 1951`) Block Modes and `zlib` vs. `libdeflate`**: Combining `LZ77` (`32 KiB` window, match lengths `3..258`) with canonical Huffman (`<= 15`-bit codes), `DEFLATE` splits streams into self-contained blocks using a 3-bit header (`BFINAL` + 2-bit `BTYPE`):
+3. **[`DEFLATE`](https://en.wikipedia.org/wiki/Deflate) (`RFC 1951`) Block Modes and `zlib` vs. `libdeflate`**: Combining `LZ77` (`32 KiB` window, match lengths `3..258`) with canonical Huffman (`<= 15`-bit codes), `DEFLATE` splits streams into self-contained blocks using a 3-bit header (`BFINAL` + 2-bit `BTYPE`):
    * `BTYPE = 00` (**Stored Uncompressed**): byte-aligns and writes a `<= 65,535`-byte raw payload preceded by `LEN` and its one's-complement `NLEN`—guaranteeing that incompressible random noise expands by at most `5 bytes` per `64 KiB` (`0.008%`)!
    * `BTYPE = 01` (**Fixed Huffman**): omits header tables by using a hardcoded RFC 1951 Huffman tree, ideal for tiny `100`–`500`-byte payloads.
    * `BTYPE = 10` (**Dynamic Huffman**): transmits two compact code-length trees (up to `286` literal/length symbols + `30` distance symbols) themselves compressed via a tiny 19-symbol run-length code (`CL` codes `0..18`). Whole-buffer **`libdeflate`** [@ch07_libdeflate] achieves substantially higher throughput and tighter ratios than incremental `zlib` on the exact same `DEFLATE` wire format by eliminating streaming state-machine overhead, packing multi-byte loads, and using 4-byte hash chains + greedy/near-optimal parsing.
-4. **`LZMA` (Lempel-Ziv-Markov Chain Algorithm)** [@ch07_pavlov_lzma]: Combines a massive sliding window (up to `4 GiB`), three context-bit parameters (`lc` for previous byte's upper bits, `lp` for literal position alignment, `pb` for match/length position states), a 4-slot recent-offset cache (`rep0..rep3`---crucial for fixed-stride 2D raster scanlines and struct arrays!), and a bit-level range coder (Chapter 6). `LZMA` achieves exceptional ratios on multi-megabyte rasters at slow encode speeds.
+4. **`LZMA` ([Lempel-Ziv-Markov Chain Algorithm](https://en.wikipedia.org/wiki/Lempel%E2%80%93Ziv%E2%80%93Markov_chain_algorithm))** [@ch07_pavlov_lzma]: Combines a massive sliding window (up to `4 GiB`), three context-bit parameters (`lc` for previous byte's upper bits, `lp` for literal position alignment, `pb` for match/length position states), a 4-slot recent-offset cache (`rep0..rep3`---crucial for fixed-stride 2D raster scanlines and struct arrays!), and a bit-level range coder (Chapter 6). `LZMA` achieves exceptional ratios on multi-megabyte rasters at slow encode speeds.
 
 ::: {.callout-note title="Historical Note"}
 **How Patent Enforcement Shaped Dictionary Coding.** In 1987, CompuServe adopted `LZW` (`US4558302A`) inside `GIF87a`. When Unisys began enforcing royalties on commercial GIF encoders in December 1994, developers rapidly rallied around Phil Katz's unpatented `DEFLATE` (`RFC 1951`) and created `PNG` (`RFC 2083`) in 1995–1997—cementing `LZ77` + Huffman (`zlib`/`DEFLATE`) as the universal lossless raster baseline long before the `LZW` patent expired in 2003 (Chapter 39, Appendix A).
@@ -132,7 +132,7 @@ Separating base magnitude (Huffman-coded) from low-entropy fine offset bits keep
 
 ### Burrows-Wheeler Transform (`BWT`)
 
-Introduced by Burrows and Wheeler in 1994 (`SRC-124`) [@ch07_burrows1994bwt], `BWT` is a **zero-compression reversible permutation** of a $N$-byte block that groups bytes sharing identical *following* contexts together!
+Introduced by Burrows and Wheeler in 1994 (`SRC-124`) [@ch07_burrows1994bwt], [`BWT`](https://en.wikipedia.org/wiki/Burrows%E2%80%93Wheeler_transform) is a **zero-compression reversible permutation** of a $N$-byte block that groups bytes sharing identical *following* contexts together!
 * Sort all $N$ cyclic shifts of block $S$ (`suffix array` construction in $O(N)$ worst-case time via `SA-IS` induced sorting—critical because naive quicksort degrades to $O(N^2)$ on blocks containing long repeating runs!). In fact, `bzip2` applies an **Initial Run-Length Pre-pass (`RLE1`)** before `BWT` (collapsing runs of `4..255` identical bytes into `4` bytes + `1` count byte) specifically to bound pathological worst-case suffix-sorting runtime on blank masks or constant margins.
 * Emit the last column $L[i] = S[(SA[i] - 1) \bmod N]$ plus the single index `primary_idx` where $SA[i] = 0$.
 * **LF-Mapping Inversion**: Because stable sorting preserves relative order of identical characters across the first column $F$ (simply sorted $L$) and last column $L$, the $k$-th `'A'` in $L$ is the *exact same byte* as the $k$-th `'A'` in $F$! Stepping backward from `primary_idx` reconstructs $S$ in $O(N)$ time with zero search.
@@ -143,7 +143,7 @@ Notice why `BWT` was once king of archival rasters and text in the late 1990s–
 ### Prediction by Partial Matching (`PPM`) and Context Mixing (`PAQ` / `CMIX`)
 
 Whereas `LZ77` searches only for *exact* repeating strings, statistical context models estimate the probability $P(x_t \mid x_{t-k}, \dots, x_{t-1})$ directly and feed it to an arithmetic coder:
-* **`PPM` (Cleary & Witten, 1984)** [@ch07_cleary1984ppm]: Looks up the longest matching order-$k$ context ($k \le 5..16$). If $x_t$ has appeared in that context, it emits its empirical probability; otherwise it emits an **escape** token and backs off to order $k-1$ (with exclusion so symbols already ruled out at order $k$ receive zero probability mass at $k-1$). Variants (`PPMA`, `PPMB`, `PPMC`, `PPMD`, `PPMII`) differ primarily in how much pseudo-count mass they reserve for unseen escape events ($p_{\text{esc}} \propto \frac{u}{n + u}$ where $u$ is unique symbols observed in that context). On small text, categorical maps, or structured headers, `PPM` often beats `DEFLATE` and `Zstd` cleanly by modeling conditional byte transitions directly; its operational bottleneck is maintaining millions of context trie nodes in DRAM (`16–256 MiB` heap per stream) with pointer-heavy cache misses during both encode and decode.
+* **[`PPM`](https://en.wikipedia.org/wiki/Prediction_by_partial_matching) (Cleary & Witten, 1984)** [@ch07_cleary1984ppm]: Looks up the longest matching order-$k$ context ($k \le 5..16$). If $x_t$ has appeared in that context, it emits its empirical probability; otherwise it emits an **escape** token and backs off to order $k-1$ (with exclusion so symbols already ruled out at order $k$ receive zero probability mass at $k-1$). Variants (`PPMA`, `PPMB`, `PPMC`, `PPMD`, `PPMII`) differ primarily in how much pseudo-count mass they reserve for unseen escape events ($p_{\text{esc}} \propto \frac{u}{n + u}$ where $u$ is unique symbols observed in that context). On small text, categorical maps, or structured headers, `PPM` often beats `DEFLATE` and `Zstd` cleanly by modeling conditional byte transitions directly; its operational bottleneck is maintaining millions of context trie nodes in DRAM (`16–256 MiB` heap per stream) with pointer-heavy cache misses during both encode and decode.
 * **Context Mixing (`PAQ`, Matt Mahoney)** [@ch07_mahoney_paq]: Pushes compression near empirical Kolmogorov limits by decomposing compression to **bit-level prediction** across hundreds of heterogeneous models simultaneously—order-$n$ bit contexts, 2D *stride/image row contexts* (matching pixels directly above and diagonally in uncompressed rasters!), match models, and sparse contexts. Each model emits a probability $p_i \in (0, 1)$, transformed into log-odds $x_i = \operatorname{stretch}(p_i) = \ln(p_i / (1 - p_i))$, combined via online logistic regression $\sigma(\sum_i w_i x_i)$, and updated immediately after seeing the true bit $y \in \{0, 1\}$ (`w_i <- w_i + eta * (y - p_mix) * x_i`) before feeding an arithmetic coder! Although `PAQ`/`CMIX` runs `100×–1000×` slower than `Zstd`, it serves as our empirical yardstick for how close practical codecs sit to true statistical redundancy bounds (Chapter 42).
 
 ### Comparative Dictionary & Context Ecosystem
@@ -167,7 +167,7 @@ Whereas `LZ77` searches only for *exact* repeating strings, statistical context 
 Modern systems codecs (`LZ4` [@ch07_lz4_repo] and `Zstandard` [@ch07_zstd_repo]) redesign `LZ77` around CPU branch predictors, wide loads, and entropy separation:
 
 * **`LZ4` (Yann Collet)**: Omits Huffman/ANS entropy coding entirely. Every token begins with a 1-byte `token` (`4-bit literal_len | 4-bit match_len - 4`), optional `255`-saturating additive extra length bytes, raw literal bytes, and a fixed 16-bit little-endian match offset (`<= 64 KiB` window). Because decoding copies 8-byte/16-byte chunks with zero bit-unpacking or Huffman lookups, `LZ4` hits **multi-GB/s per core**---saturating DRAM and NVMe buses effortlessly (Chapter 21 `Blosc2`).
-* **`Zstandard` (`Zstd`, `RFC 8878`)** [@ch07_zstd_repo]: Separates decoded literals (`Huffman` coded, 4 parallel streams) from `(literal_length, offset, match_length)` sequences (`FSE`/`tANS` coded, Chapter 6), adds a **3-slot repeat-offset cache** (`rep1, rep2, rep3`---mirroring `LZMA`'s stride trick so 2D scanlines or structured `RGB`/`RGBA` pixels reference row-above matches in 1–2 bits!), and scales cleanly across strategies from levels `1..2` (`fast`), `3..4` (`dfast`), `5` (`greedy`), `6..7` (`lazy`), `8..12` (`lazy2`), `13..15` (`btlazy2`), `16..17` (`btopt`), and `18` (`btultra`) up to levels `19..22` (`btultra2` binary-tree optimal parsing).
+* **[`Zstandard`](https://en.wikipedia.org/wiki/Zstandard) (`Zstd`, `RFC 8878`)** [@ch07_zstd_repo]: Separates decoded literals (`Huffman` coded, 4 parallel streams) from `(literal_length, offset, match_length)` sequences (`FSE`/`tANS` coded, Chapter 6), adds a **3-slot repeat-offset cache** (`rep1, rep2, rep3`---mirroring `LZMA`'s stride trick so 2D scanlines or structured `RGB`/`RGBA` pixels reference row-above matches in 1–2 bits!), and scales cleanly across strategies from levels `1..2` (`fast`), `3..4` (`dfast`), `5` (`greedy`), `6..7` (`lazy`), `8..12` (`lazy2`), `13..15` (`btlazy2`), `16..17` (`btopt`), and `18` (`btultra`) up to levels `19..22` (`btultra2` binary-tree optimal parsing).
 
 ### `Zstandard` Frame Anatomy and Pre-Trained Dictionaries
 
@@ -266,6 +266,15 @@ Extend `demo_2d_vertical_lz_trap()` with a 1-LSB uniform random noise overlay (`
 6. Explain why `DEFLATE` (`RFC 1951`) max window size `32 KiB` limits its compression ratio on a `16384 × 16384` `uint16` raster (`32,768` bytes/row) or `16384 × 16384` `float32` raster (`65,536` bytes/row), and compute the maximum image width (`uint8` vs `float32`) for which a `32 KiB` window can reach even **one scanline back** (`row - 1`).
 
 ---
+
+## Recommended Videos {#sec-ch07-videos}
+
+The following external videos offer visual walkthroughs and technical talks related to this chapter's topics (supplementary material; normative definitions remain in the primary references below):
+
+- [**Data Compression (Summer 2020) - Lecture 11 - DEFLATE (gzip)**](https://www.youtube.com/watch?v=oi2lMBBjQ8s) (*BillBird*) — Explains DEFLATE block types (`stored`, fixed Huffman, and dynamic Huffman) alongside `LZSS` sliding-window matching.
+- [**Lempel-Ziv-Welch Compression Algorithm - Tutorial**](https://www.youtube.com/watch?v=j2HSd3HCpDs) (*TechRetox*) — Traces LZW phrase-dictionary construction and decompression step by step without transmitting the explicit dictionary table.
+- [**How Bzip2 Works (Burrows Wheeler Transform) - Computerphile**](https://www.youtube.com/watch?v=GYbCttCF25A) (*Computerphile*) — Visualizes the Burrows-Wheeler block-sorting permutation and its `LF`-mapping inversion as used inside `bzip2`.
+- [**Beyond Zstandard: The Future of Data Compression - Yann Collet, Meta**](https://www.youtube.com/watch?v=PyPViJiCewM) (*The Linux Foundation*) — Zstandard creator Yann Collet discusses Zstandard's evolution, dictionary training, and hardware acceleration directions.
 
 ## References {#sec-ch07-references}
 

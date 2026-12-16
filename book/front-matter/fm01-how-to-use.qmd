@@ -4,7 +4,7 @@ subtitle: "Front Matter (FM-1) — Personas, Reading Tracks, and Reproducibility
 
 # How to Use This Book {.unnumbered}
 
-Welcome to *Compression for Raster Images and Multidimensional Matrices*. Whether you are writing your very first Python image script, optimizing Cloud Optimized GeoTIFFs (`COG`) on object storage, tuning error-bounded `ZFP`/`SZ3` checkpoints on supercomputers, or auditing image parsers for security vulnerabilities, this handbook is structured so you can enter at your exact skill level and reach deep operational mastery without drowning in disconnected jargon.
+Welcome to *Compression for Raster Images and Multidimensional Matrices*. Whether you are writing your very first Python image script, optimizing [Cloud Optimized GeoTIFFs](https://en.wikipedia.org/wiki/GeoTIFF) (`COG`) on object storage, tuning error-bounded `ZFP`/`SZ3` checkpoints on supercomputers, or auditing image parsers for security vulnerabilities, this handbook is structured so you can enter at your exact skill level and reach deep operational mastery without drowning in disconnected jargon.
 
 ## FM-1.1 Who This Book Is For {#sec-fm01-personas .unnumbered}
 
@@ -13,8 +13,8 @@ Six distinct engineering and scientific communities rely on raster and $N$-dimen
 | Target Persona | Entry Background | Core Operational Questions | Key Book Destinations |
 | :--- | :--- | :--- | :--- |
 | **Complete Novice / Student** | Basic Python & high-school algebra; no DSP | Why do some files shrink $50\times$ while noise stays $1\times$? Which format should I pick? | `FM-1`–`FM-3`, Ch 1–5, Ch 13, Ch 40, App E |
-| **Geospatial & EO Engineer** | Uses GDAL/QGIS/COG; knows projections & bands | How do `PREDICTOR=2/3`, `LERC_ZSTD`, `JP2K`, `HTJ2K`, and overviews affect S3 range reads and DEM watersheds? | Ch 4–5, Ch 8, Ch 12, Ch 14, Ch 16–18, Ch 29, Ch 31, App I |
-| **Scientific / HPC Researcher** | Uses NumPy, HDF5, NetCDF-4, or Zarr on 3D/4D arrays | Why does raw `ZSTD` fail on `float32`? How do `ZFP`, `SZ3`, `MGARD`, `SPERR`, and `HYCOM` land masks preserve physics? | Ch 2, Ch 4, Ch 8–10, Ch 12, Ch 20–23, Ch 26, Ch 42–43 |
+| **Geospatial & EO Engineer** | Uses [GDAL](https://en.wikipedia.org/wiki/GDAL)/QGIS/COG; knows projections & bands | How do `PREDICTOR=2/3`, `LERC_ZSTD`, `JP2K`, `HTJ2K`, and overviews affect S3 range reads and DEM watersheds? | Ch 4–5, Ch 8, Ch 12, Ch 14, Ch 16–18, Ch 29, Ch 31, App I |
+| **Scientific / HPC Researcher** | Uses NumPy, [HDF5](https://en.wikipedia.org/wiki/Hierarchical_Data_Format), [NetCDF-4](https://en.wikipedia.org/wiki/NetCDF), or Zarr on 3D/4D arrays | Why does raw `ZSTD` fail on `float32`? How do `ZFP`, `SZ3`, `MGARD`, `SPERR`, and `HYCOM` land masks preserve physics? | Ch 2, Ch 4, Ch 8–10, Ch 12, Ch 20–23, Ch 26, Ch 42–43 |
 | **Systems / Cloud Architect** | Understands storage media, HTTP, and throughput | What is the Pareto frontier of `MB/s`, RAM, TCO, SIMD/GPU offload, and LTO/SMR/NVMe/S3 media physics? | Ch 5, Ch 25, Ch 27–34, Ch 41, Ch 44 |
 | **Security, Forensics & Preservation Specialist** | AppSec, digital forensics, or archival curation | Where do parser CVEs and zipbombs strike? How do Rust/`Wuffs` defend? How do blind forensics, stego, and OAIS work? | Ch 4–7, Ch 13–16, Ch 28, Ch 35–39, App A, App F, App G |
 | **Spacecraft / Hardware Engineer** | Embedded, FPGA/ASIC, or RF link background | How do `CCSDS 121–123`, SAR `BAQ`/`FDBAQ`, rad-hard FPGA line buffers, and LDPC/RS FEC operate under strict watts/kbps? | Ch 3, Ch 18, Ch 28, Ch 30, Ch 32–35 |
@@ -33,10 +33,10 @@ You do not need to read all 44 chapters cover to cover in strict linear order. C
    *Goal:* Master `libtiff`/GDAL, `LERC`, `JP2K`/`HTJ2K`, `COG` cloud HTTP range optimization, `CCSDS`/`SAR` pipelines, and DEM/spectral fidelity.
 3. **Track C — Scientific Computing & Multidimensional Arrays:**
    *Path:* Ch 2, 4, 5 $\to$ Ch 8–10, 12 $\to$ Ch 20–23 $\to$ Ch 25–26, 28–33 $\to$ Ch 42–44.
-   *Goal:* Master IEEE-754 representation, `Zarr v3` sharding, `Blosc2`/`Pcodec`, error-bounded `ZFP`/`SZ3`/`MGARD`/`SPERR`, masked/sparse grids, and physics-informed limits.
+   *Goal:* Master [IEEE-754](https://en.wikipedia.org/wiki/IEEE_754) representation, `Zarr v3` sharding, `Blosc2`/`Pcodec`, error-bounded `ZFP`/`SZ3`/`MGARD`/`SPERR`, masked/sparse grids, and physics-informed limits.
 4. **Track D — Security, Forensics, Resilience & Preservation:**
    *Path:* Ch 4–7 $\to$ Ch 13–16 $\to$ Ch 27–28 $\to$ Ch 35–39 $\to$ Appendix A, Appendix F, Appendix G.
-   *Goal:* Master parser attack surfaces, memory-safe implementation languages, fault/truncation resilience, blind quantization forensics, steganography, and archival governance.
+   *Goal:* Master parser attack surfaces, memory-safe implementation languages, fault/truncation resilience, blind quantization forensics, [steganography](https://en.wikipedia.org/wiki/Steganography), and archival governance.
 5. **Track E — Full Expert / Graduate Reference:**
    *Path:* Sequential Part I through Part XI + Appendices A–J, including all starred `[*]` mathematical derivations, bit-level walkthroughs, and empirical benchmark reproductions.
 
