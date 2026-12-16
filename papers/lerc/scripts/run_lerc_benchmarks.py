@@ -45,7 +45,7 @@ MANIFEST_PATH = ROOT / "papers" / "lerc" / "results" / "dataset_manifest.json"
 RESULTS_DIR = ROOT / "papers" / "lerc" / "results"
 
 WARMUP_TRIALS = 1
-TIMED_TRIALS = 5
+TIMED_TRIALS = 3
 TILE_BLOCK = 512
 
 # Representative 4-dataset subset (one per modality) for deep sweeps
@@ -243,7 +243,7 @@ def _gdal_gtiff_bench(
     meta_out: dict[str, str] = {}
     cbytes, dec, t_enc, t_dec = _time_encode_decode(
         functools.partial(_gtiff_enc, mem_ds, vsi_path, options),
-        functools.partial(_gtiff_dec, vsi_path, meta_out),
+        functools.partial(_gtiff_dec, meta_out=meta_out),
         _gtiff_clean,
     )
     return cbytes, dec, t_enc, t_dec, meta_out
@@ -483,7 +483,8 @@ def _benchmark_dataset(
     lerc_mask_buf = np.empty(arr.shape, dtype=bool)
 
     print(
-        f"Benchmarking {did} (valid={rec['valid_fraction']:.1%}, inpaint={inpaint_ms:.1f} ms)..."
+        f"Benchmarking {did} (valid={rec['valid_fraction']:.1%}, inpaint={inpaint_ms:.1f} ms)...",
+        flush=True,
     )
 
     def record_main(
@@ -890,11 +891,9 @@ def _benchmark_dataset(
     if did in REP_DATASETS:
         for lvl in [1, 3, 6, 9, 12, 15, 19, 22]:
             for cname, mze, pred in [
-                ("ZSTD", 0.0, "2"),
                 ("ZSTD", 0.0, "3"),
                 ("LERC_ZSTD", 0.0, None),
                 ("LERC_ZSTD", 0.01, None),
-                ("LERC_ZSTD", 0.1, None),
             ]:
                 opts = base_tile + [f"COMPRESS={cname}", f"ZSTD_LEVEL={lvl}"]
                 if pred:
@@ -923,11 +922,9 @@ def _benchmark_dataset(
 
         for lvl in [1, 3, 6, 9, 12]:
             for cname, mze, pred in [
-                ("DEFLATE", 0.0, "2"),
                 ("DEFLATE", 0.0, "3"),
                 ("LERC_DEFLATE", 0.0, None),
                 ("LERC_DEFLATE", 0.01, None),
-                ("LERC_DEFLATE", 0.1, None),
             ]:
                 opts = base_tile + [f"COMPRESS={cname}", f"ZLEVEL={lvl}"]
                 if pred:
@@ -963,7 +960,6 @@ def _benchmark_dataset(
             ("ZSTD", ["ZSTD_LEVEL=9"]),
             ("DEFLATE", ["ZLEVEL=6"]),
             ("LZW", []),
-            ("LZMA", ["LZMA_PRESET=6"]),
         ]:
             for pred in [None, "1", "2", "3"]:
                 opts = base_tile + [f"COMPRESS={cname}"] + extra
@@ -1052,6 +1048,10 @@ def run_all() -> None:
 
     lossless_sub = df_main[df_main["max_z_error_req"] == 0.0]
     summary = {
+        "benchmark_protocol": {
+            "warmup_trials": WARMUP_TRIALS,
+            "timed_trials": TIMED_TRIALS,
+        },
         "environment_provenance": {
             "cpu_model": _cpu_model(),
             "platform": platform.platform(),
