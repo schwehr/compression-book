@@ -1,11 +1,11 @@
 ---
-title: "Chapter 5: The Unified Four-Stage Compression Pipeline and Tradeoff Space"
+title: "The Unified Four-Stage Compression Pipeline and Tradeoff Space"
 subtitle: "Part I — Foundations: Information, Signals, and Analog Origins"
 ---
 
 **In this chapter.** Rather than memorizing sixty disconnected file formats as black boxes, you can understand *every* raster and multidimensional compressor through one unified architecture: **Preconditioner / Predictor $\to$ Transform $\to$ Quantizer $\to$ Entropy Coder**. You will trace six iconic codecs—`PNG`, `JPEG-1`, `ZSTD + Predictor`, `JPEG 2000`, `LERC`, and `ZFP`—side by side onto this single diagram, dissect what each stage contributes (and when a stage is bypassed as identity), evaluate every format along a **10-axis systems tradeoff space**, verify how stage mismatches cause real-world scientific corruption and security overflows, and formalize multi-objective codec selection via **Pareto frontiers** and **Lagrangian Rate-Distortion Optimization (`RDO`)** in a starred `[*]` section. Mastering this shared mental model prepares you to analyze any algorithm in Parts II through IX cleanly. Relevant to **Track A (Zero-to-Practitioner)** and **Track E (Full Reference)**.
 
-## 5.1 Core Intuition: One Architecture Behind Sixty Codecs {#sec-ch05-intuition}
+## Core Intuition: One Architecture Behind Sixty Codecs {#sec-ch05-intuition}
 
 When engineers first encounter the compression ecosystem, it feels like an intimidating zoo of incompatible acronyms: `DEFLATE`, `ZSTD`, `PNG`, `JPEG`, `JPEG-LS`, `JPEG XL`, `JP2K`, `HTJ2K`, `LERC`, `CCSDS 123.0`, `Blosc2`, `Pcodec`, `ZFP`, `SZ3`, `MGARD`, `SPERR`. Every manual uses different jargon—quantization matrices, Paeth filters, lifting steps, FSE tables, bit-plane contexts, byte-shuffling—making it look as though each algorithm shares nothing with the others.
 
@@ -13,7 +13,7 @@ In reality, almost every compressor in active use is assembled from the **same f
 
 $$\text{Raw Matrix } \mathbf{X} \;\longrightarrow\; \boxed{\text{1. Preconditioner / Predictor}} \;\longrightarrow\; \boxed{\text{2. Transform}} \;\longrightarrow\; \boxed{\text{3. Quantizer}} \;\longrightarrow\; \boxed{\text{4. Entropy Coder}} \;\longrightarrow\; \text{Bitstream}.$$ {#eq-ch05-pipeline}
 
-Some codecs fill all four boxes actively (`JPEG XL VarDCT`, `SZ3`, `SPERR`). Others leave Stage 2 or Stage 3 empty (`PNG` skips transform and quantization; `LERC` skips spatial transform). Still others couple quantization inside the prediction loop (`JPEG-LS NEAR` quantizes each prediction residual immediately after causal prediction so the encoder and decoder track exact reconstructed neighbors!). Yet mapping any codec onto @eq-ch05-pipeline immediately exposes *why* it succeeds on one dataset and fails on another, where rounding error enters, where memory buffers sit, and which knobs control speed versus fidelity.
+Some codecs fill all four boxes actively (`JPEG XL VarDCT`, `SZ3`, `SPERR`). Others leave Stage 2 or Stage 3 empty (`PNG` skips transform and quantization; `LERC` skips spatial transform). Still others couple quantization inside the prediction loop (`JPEG-LS NEAR` quantizes each prediction residual immediately after causal prediction so the encoder and decoder track exact reconstructed neighbors!). Yet mapping any codec onto @eq-ch05-pipeline immediately exposes *why* it succeeds on one dataset and fails on another, where rounding error enters, where memory buffers sit, and which knobs control speed versus fidelity (quick terminology lookups appear in [Appendix H](../appendices/app-h-glossary.qmd)).
 
 ::: {.callout-note title="Intuition Check"}
 Think of the four stages as packing a cluttered workshop into shipping containers:
@@ -23,7 +23,7 @@ Think of the four stages as packing a cluttered workshop into shipping container
 4. **Entropy Coder:** Pack the remaining symbols tightly into binary bits at rates approaching Shannon's $H(X)$.
 :::
 
-## 5.2 Worked Example: Mapping Six Iconic Codecs onto the Four-Stage Pipeline {#sec-ch05-worked}
+## Worked Example: Mapping Six Iconic Codecs onto the Four-Stage Pipeline {#sec-ch05-worked}
 
 Let us trace six diverse production codecs—spanning lossless web graphics, photography, geospatial rasters, and 3D HPC arrays—onto the exact same four stages (@tbl-ch05-six-codecs). Notice how comparing them row by row explains decades of engineering behavior at a glance.
 
@@ -64,7 +64,7 @@ Raw storage requires $16 \times 4 = 64\text{ bytes}$ (`32.0 bits/value`). Compar
 
 Notice how viewing both codecs on @eq-ch05-pipeline makes their behavior transparent: `LERC` wins when small controlled $\epsilon$ eliminates noisy mantissa planes altogether; `PREDICTOR=3 + ZSTD` wins when exact bit-for-bit floating-point identity is mandatory.
 
-## 5.3 Stage Breakdown: Preconditioner $\to$ Transform $\to$ Quantizer $\to$ Entropy Coder {#sec-ch05-stages}
+## Stage Breakdown: Preconditioner $\to$ Transform $\to$ Quantizer $\to$ Entropy Coder {#sec-ch05-stages}
 
 Let us inspect the exact mathematical contract and design choices inside each of the four stages.
 
@@ -104,7 +104,7 @@ Notice a practical debugging rule whenever a compression pipeline disappoints on
 * If a lossy satellite scene exhibits block seams or ringing around coastal `NoData` boundaries, Stage 4 is blameless—the fault lies inside Stage 1 (missing mask separation) or Stage 2 ($8 \times 8$ block boundaries / unmasked `CDF 9/7` wavelet support).
 * If a compressed archive passes visual inspection yet breaks downstream terrain slope or scientific invariants, Stage 3 (quantizer step size, color space weighting, or `4:2:0` subsampling in Stage 1) discarded critical physical signal.
 
-## 5.4 The 10-Axis Tradeoff Space {#sec-ch05-tradeoffs}
+## The 10-Axis Tradeoff Space {#sec-ch05-tradeoffs}
 
 Choosing a compression algorithm is *never* maximizing compression ratio in isolation. Across production geospatial, scientific, medical, and cloud architectures, every codec occupies a point inside a **10-axis tradeoff space**:
 
@@ -137,7 +137,7 @@ Notice a recurring strategic rule across @tbl-ch05-tradeoff-axes: **compressing 
 
 Consider two vivid historical clashes that prove why Axes 6–10 often beat raw compression ratio (Axis 1) in the real world. First, `JPEG 2000` outperformed baseline `JPEG-1` cleanly on rate-distortion curves in 2000, yet lost the consumer web because of high software complexity, slow single-threaded `EBCOT` Tier-1 decoding, and fear of Part 2 patent pools—until `HTJ2K` replaced arithmetic `EBCOT` with fast bit-parallel `FBCOT` for cloud/medical speed. Second, `QOI` compresses PNG-like screenshots slightly *worse* than `PNG` (`DEFLATE`) on ratio, yet rapidly captured game engines and embedded pipelines because its minimalist C implementation runs an order of magnitude faster with near-zero audit burden [@qoi_spec].
 
-## 5.5 Pareto Frontiers and Multi-Objective Optimization [*] {#sec-ch05-pareto}
+## Pareto Frontiers and Multi-Objective Optimization [*] {#sec-ch05-pareto}
 
 *Advanced mathematical formulation (`[*]`): Track A novices may skim to Benchmark Spotlight.*
 
@@ -179,15 +179,16 @@ In `JPEG 2000` Tier-2 rate control (**PCRD-opt**, Post-Compression Rate-Distorti
 
 ## Benchmark Spotlight {#sec-ch05-benchmark}
 
-Evaluating the 10-axis space empirically is the central purpose of `bench/`. Phase 3 `--full` runs (`bench_results.parquet`, `distortion_results.parquet`, `random_access.parquet`, `complexity_census.csv`) will plot true empirical Pareto frontiers across all 15 corpus domains—exposing where classic codecs fall off the frontier (e.g., `JPEG-1` vs. `JPEG XL` on UI text, or raw `DEFLATE` vs. `ZSTD+PREDICTOR=3` on `float32` grids).
+<!-- bench:query file="bench_results.parquet" filter="codec=='gtiff_zstd_9' and threads==1" metric="ratio" agg="median" expected="4.415" tol="0.01" -->
+Evaluating the 10-axis space empirically is the central purpose of `bench/`. Executed Phase 3 `--full` runs (`bench_results.parquet`, `distortion_results.parquet`, `random_access.parquet`, `complexity_census.csv`, Chapters 24–29) map the real empirical Pareto frontiers across all 15 corpus domains—exposing where classic codecs fall off the frontier (such as `gtiff_packbits` `0.992x` expansion or `gtiff_lzw` `1.623x` vs. `gtiff_zstd_9` `4.415x`).
 
-| Codec Family | Primary Frontier Axes Won (Hypothesis; Phase 3 Empirical Data `(verify)`) | Axes Sacrificed |
+| Codec Family | Primary Frontier Axes Won (`Measured` Phase 3, `1T`) | Axes Sacrificed |
 | :--- | :--- | :--- |
-| **`LZ4` / `Blosc2` + `SHUFFLE`** | Encode/decode throughput (`GB/s`), low RAM, low complexity | Moderate compression ratio vs. `ZSTD`/`Pcodec` `(verify)` |
-| **`ZSTD` + `PREDICTOR=2/3`** | Lossless ratio + fast decode + open ecosystem (`RFC 8878`) | No native 2D spatial transform; chunking needed for random access `(verify)` |
-| **`LERC_ZSTD`** | Strict $L_\infty \le \epsilon$, `NaN` mask support, fast encode/decode | Does not exploit smooth 2D frequency energy like `JP2K`/`ZFP` `(verify)` |
-| **`HTJ2K` (`OpenJPH`)** | Multi-resolution native subbands, progressive decode, high-throughput FBCOT | Higher complexity than `LERC`/`QOI`; non-$L_\infty$-bounded in 9/7 mode `(verify)` |
-| **`ZFP` (`fixed-rate`)** | $O(1)$ random-access block writes, high throughput, 3D/4D arrays | Lower ratio than `SZ3`/`SPERR` at tight error bounds `(verify)` |
+| **`LZ4` / `Blosc2` + `SHUFFLE`** | Throughput (`2,432 MB/s` dec overall; `2,414 MB/s` `f32`), low RAM | Moderate ratio (`2.321x` overall, `1.368x` `f32`) vs. `ZSTD`/`Pcodec` (`Chapter 25`) |
+| **`ZSTD` + `PREDICTOR=2/3`** | Lossless ratio (`4.415x` `gtiff_zstd_9`) + `494.5 MB/s` dec + open RFC 8878 | Requires `COG` tiles/overviews (`0.635x` `crop_256` `read_amp` vs. `12.58x` striped, `Ch 29`) |
+| **`LERC_ZSTD`** | Strict $L_\infty \le \epsilon$, `NaN` masks, `COG` random access (`0.510x` `read_amp`) | `5.558 bpp` `f32` vs. smooth 3D spline `SZ3` (`3.761 bpp` `f32`, `Ch 26`) |
+| **`HTJ2K` (`OpenJPH`)** | Multi-res subbands, progressive decode, `247.7 MB/s` lossless (`6.6x` > `OpenJPEG`) | `97` max `CCN` (`OpenJPEG` `244`); non-$L_\infty$-bounded in 9/7 lossy mode |
+| **`ZFP` (`fixed-rate` / `accuracy`)** | $O(1)$ block random access (`rate` `4.00 bpp`), `0` `NaN`-free violations (`linf=0.0027` `acc`) | Lower `accuracy` density (`9.36 bpp`) vs. `SZ3` (`3.735 bpp`) / `SPERR` (`4.850 bpp`) |
 
 ## Media, Hardware & Access {#sec-ch05-media-hardware}
 
@@ -247,5 +248,4 @@ Notice how all `6` configurations with `use_predictor=True` (`1.469` to `7.600 b
 
 ## References {#sec-ch05-references}
 
-::: {#refs}
-:::
+All primary works cited in this chapter are consolidated in the book's [References](../references.qmd) chapter (see also [Appendix J](../appendices/app-j-bibliography.qmd) for curated further reading).

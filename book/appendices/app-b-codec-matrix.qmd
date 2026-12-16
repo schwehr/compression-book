@@ -1,5 +1,5 @@
 ---
-title: "Appendix B: Complete Codec and Container Quick-Reference Matrix"
+title: "Complete Codec and Container Quick-Reference Matrix"
 subtitle: "Part XII — Engineering References and Appendices"
 ---
 
@@ -11,7 +11,7 @@ This appendix provides a unified specification reference across more than 60 ras
 
 ---
 
-## B.1 `libtiff`, GeoTIFF, and General-Purpose Lossless Codecs {#sec-app-b-tiff-lossless}
+## `libtiff`, GeoTIFF, and General-Purpose Lossless Codecs {#sec-app-b-tiff-lossless}
 
 | Codec / TIFF Tag (`259`) | Standard / Spec & License | Max Dims & Dtypes | Transform / Predictor + Entropy | Random Access & HTTP Range | Bit-Error Resilience | GDAL / Python Support |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -32,7 +32,7 @@ This appendix provides a unified specification reference across more than 60 ras
 
 ---
 
-## B.2 Web, Consumer, HDR, and Cinema Image Codecs {#sec-app-b-web-hdr}
+## Web, Consumer, HDR, and Cinema Image Codecs {#sec-app-b-web-hdr}
 
 | Codec / Variant | Standard / Spec & License | Max Dims & Dtypes | Transform / Predictor + Entropy | Random Access & Progressive | Bit-Error Resilience | GDAL / Python Support |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -57,7 +57,7 @@ This appendix provides a unified specification reference across more than 60 ras
 
 ---
 
-## B.3 Wavelet, Broadcast Mezzanine, and GPU/Video Hardware Codecs {#sec-app-b-wavelet-gpu}
+## Wavelet, Broadcast Mezzanine, and GPU/Video Hardware Codecs {#sec-app-b-wavelet-gpu}
 
 | Codec / Variant | Standard / Spec & License | Max Dims & Dtypes | Transform / Predictor + Entropy | Random Access & Streaming | Bit-Error Resilience | GDAL / Python Support |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -76,7 +76,7 @@ This appendix provides a unified specification reference across more than 60 ras
 
 ---
 
-## B.4 Remote Sensing, Geospatial Near-Lossless, Medical, and Astronomy {#sec-app-b-domain}
+## Remote Sensing, Geospatial Near-Lossless, Medical, and Astronomy {#sec-app-b-domain}
 
 | Codec / Profile | Standard / Spec & License | Max Dims & Dtypes | Transform / Predictor + Entropy | Random Access & Streaming | Bit-Error Resilience | GDAL / Python Support |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -94,7 +94,7 @@ This appendix provides a unified specification reference across more than 60 ras
 
 ---
 
-## B.5 Scientific Array Compressors and Preconditioners {#sec-app-b-scientific}
+## Scientific Array Compressors and Preconditioners {#sec-app-b-scientific}
 
 | Compressor / Filter | Primary Source & License | Dimensionality & Dtypes | Transform / Predictor + Entropy | Random Access & Guarantees | Bit-Error Resilience | Python / HDF5 / Zarr Support |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -117,7 +117,7 @@ This appendix provides a unified specification reference across more than 60 ras
 
 ---
 
-## B.6 Containers, Cloud-Native Stores, and Sparse/Non-Euclidean Grids {#sec-app-b-containers}
+## Containers, Cloud-Native Stores, and Sparse/Non-Euclidean Grids {#sec-app-b-containers}
 
 | Container / Grid | Primary Standard / Repo | Layout & Hierarchy | Chunking / Sharding / Overviews | HTTP Range & Cloud Model | Built-In Integrity Checks | GDAL / Python Stack |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -133,7 +133,7 @@ This appendix provides a unified specification reference across more than 60 ras
 
 ---
 
-## B.7 Verified Local Workstation Capabilities (`GDAL 3.13.2`, `imagecodecs`, `hdf5plugin`, `zarr`) {#sec-app-b-local-caps}
+## Verified Local Workstation Capabilities (`GDAL 3.13.2`, `imagecodecs`, `hdf5plugin`, `zarr`) {#sec-app-b-local-caps}
 
 To distinguish upstream format theory from what is directly executable in this book's reference environment (`GDAL 3.13.2 "Iowa City", released 2026/07/20`), the local environment exposes:
 
@@ -145,5 +145,4 @@ To distinguish upstream format theory from what is directly executable in this b
 
 ## References {#sec-app-b-references}
 
-::: {#refs}
-:::
+All primary works cited in this appendix are consolidated in the book's [References](../references.qmd) chapter (see also [Appendix J](app-j-bibliography.qmd) for curated further reading).

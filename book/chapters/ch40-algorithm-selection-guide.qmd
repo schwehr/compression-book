@@ -1,11 +1,11 @@
 ---
-title: "Chapter 40: Comprehensive Algorithm Selection Guide — When to Choose Every Codec"
+title: "Comprehensive Algorithm Selection Guide — When to Choose Every Codec"
 subtitle: "Part X — Practical Selection, Economics, and Operational Playbooks"
 ---
 
-**In this chapter.** "Which compression algorithm is best?" is the single most common—and worst-posed—question in raster and scientific data engineering. Across Parts I–IX, our theoretical derivations and Phase 3 benchmarks (`bench/results/`) proved that no single codec wins simultaneously across binary CAD masks (`367x` `CCITT4`), perceptual natural photos (`0.099 bpp` `AVIF`/`JPEG XL`), error-bounded floating-point climate cubes (`3.76 bpp` `SZ3`), sub-millisecond `HTTP Range` viewports (`0.510` `read_amp` `COG LERC`), and radiation-hardened spacecraft links (`CCSDS 123.0`). Grounded directly in our multi-axis decision engine (`code/ch40/codec_recommender.py`) and verified Phase 3 empirical tables (`bench_results.parquet`, `distortion_results.parquet`, `random_access.parquet`, `complexity_census.csv`, `corruption_matrix.parquet`), this chapter translates `39` chapters of theory and measurements into structured per-codec dossiers, cross-domain matrices, safety guardrails, and drop-in migration rules for production architectures.
+**In this chapter.** "Which compression algorithm is best?" is the single most common—and worst-posed—question in raster and scientific data engineering. Across Parts I–IX, our theoretical derivations and Phase 3 benchmarks (`bench/results/`) proved that no single codec wins simultaneously across binary CAD masks (`367x` `CCITT4`), perceptual natural photos (`0.099 bpp` `AVIF`/`JPEG XL`), error-bounded floating-point climate cubes (`3.76 bpp` `SZ3`), sub-millisecond `HTTP Range` viewports (`0.510` `read_amp` `COG LERC`), and radiation-hardened spacecraft links (`CCSDS 123.0`). Grounded directly in our multi-axis decision engine (`code/ch40/codec_recommender.py`) and verified Phase 3 empirical tables (`bench_results.parquet`, `distortion_results.parquet`, `random_access.parquet`, `complexity_census.csv`, `corruption_matrix.parquet`), this chapter translates `39` chapters of theory and measurements into structured per-codec dossiers, cross-domain matrices, safety guardrails, and drop-in migration rules for production architectures. Relevant to **Track A (Zero-to-Practitioner)**, **Track B (Geospatial & Remote Sensing)**, and **Track E (Full Reference)**.
 
-## 40.1 Core Intuition: Matching Data Physics and Access Patterns to the Right Codec {#sec-ch40-intuition}
+## Core Intuition: Matching Data Physics and Access Patterns to the Right Codec {#sec-ch40-intuition}
 
 Asking for "the best compressor" without stating your data type, access pattern, error contract, and hardware budget is like asking a structural engineer for "the best vehicle" without saying whether you are commuting across Manhattan, hauling `40` tons of ore up a gravel mountain, or launching a `10`-kilogram CubeSat into orbit. Compression performance collapses the moment an algorithm's internal structural assumptions clash with your data physics:
 
@@ -18,7 +18,7 @@ Asking for "the best compressor" without stating your data type, access pattern,
 Think of codec selection as a **constraint-elimination funnel**, never a leaderboard lookup. Specify your four hard constraints first—(1) *bit-exact vs. bounded-error vs. visual*, (2) *numeric dtype + NoData/categorical status*, (3) *query geometry* (whole-file vs. 2D HTTP tile vs. 3D orthogonal drill vs. $O(1)$ GPU cell), and (4) *hardware/archival envelope* (CPU, GPU, rad-hard FPGA, or 100-year custody)—and the candidate set typically narrows from `85` codecs down to `1` or `2` obvious winners before you run a single benchmark!
 :::
 
-## 40.2 Worked Example: Walking Through Five End-to-End Selection Scenarios {#sec-ch40-worked}
+## Worked Example: Walking Through Five End-to-End Selection Scenarios {#sec-ch40-worked}
 
 Let us trace how `recommend_codec(CodecSpecInput(...))` in [`code/ch40/codec_recommender.py`](../../code/ch40/codec_recommender.py) resolves five realistic production scenarios deterministically—emitting both ranked codec/container pairs and mandatory safety guardrails. Running `.venv/bin/python code/ch40/codec_recommender.py` verifies Scenarios `1` through `4` live on stdout, while Scenario `5` exercises the `fpga_space` branch implemented directly inside `recommend_codec()`:
 
@@ -60,7 +60,7 @@ Let us trace how `recommend_codec(CodecSpecInput(...))` in [`code/ch40/codec_rec
 Notice in `code/ch40/codec_recommender.py` that every `CodecRecommendation` returns *both* `primary` (the mathematical entropy/transform algorithm) and `container` (`COG`, `Zarr v3`, `HDF5`, `JP2`, `PDF/A`). Choosing `ZSTD` inside a non-tiled striped `TIFF` destroys HTTP cloud random access (`read_amp > 12x`–`40x`), whereas placing that identical `ZSTD` stream inside `512 x 512` `COG` tiles with overviews collapses cloud traffic to `2` HTTP `Range` calls (`Chapter 29` & `Chapter 31`).
 :::
 
-## 40.3 Structured Algorithm Selection Theory & Per-Codec Decision Dossiers [*] {#sec-ch40-dossiers}
+## Structured Algorithm Selection Theory & Per-Codec Decision Dossiers [*] {#sec-ch40-dossiers}
 
 ### Multi-Objective Constrained Codec Optimization (`[*]`)
 
@@ -111,7 +111,7 @@ Now examine the specialized wavelet, error-bounded scientific, spaceborne, and m
 
 1. **Bi-Level Rasters & Text (`bool`, `1`-bit scans):** Always separate *clean-room simplicity* (`PNG 1`-bit) from *maximum document density* (`TIFF CCITT4` `367.18x`, `ITU-T T.6` [@ch40_itu_t6]) and *modern archival compliance* (`Lossless JBIG2` refinement only [@ch40_itu_t88]). Because pattern-matching lossy `JBIG2` substitutes near-neighbor glyph templates (`'6'` for `'8'`, `'o'` for `'e'`), `PDF/A-2` and national scanning directives forbid pattern-matching substitution on any record with numbers, schematics, or legal text (`Chapter 39`).
 2. **UI Chrome, Maps, and Clean-Room RGB Buffers (`uint8`):** Web interfaces and cartographic renders combine large uniform blocks with `1`-pixel sharp contours—the exact inverse of natural camera scenes. **`WebP Lossless` (`VP8L` [@ch40_rfc9649])** exploits color caching, local transform pipelines (`4` reversible stages), and spatially adaptive entropy tables to compress `08_ui_screenshots` **`379.3x`**, whereas **`QOI`** [@ch40_qoi_repo] (`312` LOC) sacrifices peak ratio (`19.95x` overall vs `99.90x` `WebP` on its `9`-dataset `lossless: true` `uint8` RGB/RGBA subset) in exchange for `991 MB/s` symmetric encoding and instant clean-room auditability (`Chapter 27`). Use `PNG` (`RFC 2083` [@ch40_rfc2083]) wherever strict universal browser/tool decoding and fail-closed `CRC32` validation outweigh tiling or multi-hundred-`MB/s` ingest speeds.
-3. **Geospatial `GeoTIFF` and Cloud Optimized `COG` (`ZSTD` vs. `DEFLATE` vs. `LZW`):** Within the `GDAL` ecosystem [@ch40_ogc_cog; @ch40_gdal_gtiff], **`gtiff_zstd_9`** (`4.415x` overall ratio, `160 MB/s` encode, `494 MB/s` decode) strictly outperforms `DEFLATE` (`3.352x`, `73 MB/s` enc, `335 MB/s` dec) and legacy `LZW` (`1.623x`), while **`gtiff_zstd_1`** doubles write throughput (`329.86 MB/s`) for real-time ingest queues. Always reserve `gtiff_deflate` strictly for compatibility with pre-`2018` `libtiff` readers lacking tag `50000`, and pair `ZSTD`/`DEFLATE` unconditionally with `PREDICTOR=2` (signed/unsigned integers) or `PREDICTOR=3` (IEEE-754 floats).
+3. **Geospatial `GeoTIFF` and Cloud Optimized `COG` (`ZSTD` vs. `DEFLATE` vs. `LZW`):** Within the `GDAL` ecosystem [@ch40_ogc_cog; @ch40_gdal_gtiff], **`gtiff_zstd_9`** (`4.415x` overall ratio at default `PREDICTOR=1`, `160 MB/s` encode, `494 MB/s` decode) strictly outperforms `DEFLATE` (`3.352x`, `73 MB/s` enc, `335 MB/s` dec) and legacy `LZW` (`1.623x`), while **`gtiff_zstd_1`** doubles write throughput (`329.86 MB/s`) for real-time ingest queues. Always reserve `gtiff_deflate` strictly for compatibility with pre-`2018` `libtiff` readers lacking tag `50000`, and in production pair `ZSTD`/`DEFLATE` unconditionally with `PREDICTOR=2` (signed/unsigned integers) or `PREDICTOR=3` (IEEE-754 floats, needed because unpredicted `gtiff_zstd_9` falls back to `1.136x` on `float32`).
 4. **Perceptual Natural Imagery (`JPEG-1`, `WebP`, `AVIF`, `JPEG XL VarDCT`):** When human visual appeal governs (`SSIM`/`FLIP`), legacy baseline `JPEG-1` (`SOF0`) wastes bitrate above `0.3 bpp` and suffers catastrophic bottom-half dropouts on truncated connections (`RMSE = 68.15` at `50%` truncation, `Chapter 35`). Progressive **`JPEG SOF2`** drops truncation `RMSE` by `11x` (`6.16`) while retaining universal browser ubiquity; **`AVIF`** [@ch40_libavif_repo] dominates extreme ultra-low-rate photographs (`< 0.15 bpp`); and **`JPEG XL`** [@ch40_libjxl_repo] spans both transparent perceptual quality (`VarDCT XYB`), `~20%` lossless `JPEG-1` bitstream transcoding, and bit-exact lossless `Modular` archiving (`9.08x` overall, `2.60x` on `16`-bit medical images).
 5. **Wavelets & Multi-Resolution Subbands (`JP2K`, `HTJ2K`):** Classical `JPEG 2000 Part 1` (`OpenJPEG`, `ITU-T T.800` [@ch40_itu_t800]) provides rich lossless (`5/3`) and lossy (`9/7`) pyramid coding with `0%` explicit overview duplication, yet suffers slow stateful `EBCOT` context decoding (`37.74 MB/s` lossless). Upgrading to **`HTJ2K` (`ITU-T T.814` [@ch40_itu_t814] / `OpenJPH`)** replaces `EBCOT`'s bottleneck with vector-friendly `FBCOT` coding, delivering **`6.6x` faster lossless decode (`247.7 MB/s`)** and lower branch complexity (`cyclomatic_max = 97` vs. `244`)—provided ingest scripts enforce **`RLCP` or `RPCL`** progression + `PLT` markers instead of `LRCP` defaults (`10.14x`–`40.56x` wasted reads on overviews, `Chapter 29`).
 6. **Error-Bounded Scientific `float32`/`float64` (`LERC`, `ZFP`, `SZ3`, `MGARD`, `SPERR`, `BitRound`):** Match the spatial continuity and mask structure of your tensor cleanly: choose **`LERC_ZSTD`** [@ch40_esri_lerc] inside `COG` for 2D geospatial grids carrying irregular `NaN`/`NoData` coastline masks; choose **`SZ3`** [@ch40_liang2023sz3] (`3.761 bpp` `float32`, spline + Lorenzo prediction) or **`SPERR`** [@ch40_li2023sperr] (`4.850 bpp` wavelet) for clean `3D`/`4D` continuous cubes once coastal `NaN`s are harmonically inpainted (`Chapter 23`); choose **`MGARD`** [@ch40_ainsworth2019mgard] when linear downstream finite-element Quantities of Interest (`QoIs`) must satisfy certified error tolerances; choose **`ZFP` fixed-rate** [@ch40_lindstrom2014zfp] for GPU/RAM $O(1)$ random block indexing; and choose **`BitRound` (`DISCARD_LSB`)** [@ch40_klower2021bitround] before `ZSTD` whenever `N`-bit sensor noise floors waste IEEE-754 mantissa entropy without altering physical truth.
@@ -122,7 +122,7 @@ Now examine the specialized wavelet, error-bounded scientific, spaceborne, and m
 Unless constrained by strict legacy interoperability mandates, **retire four dominated options immediately**: (1) `gtiff_packbits` (`0.992x` ratio — actively expands arrays!), (2) `gtiff_lzw` (`1.62x`, beaten on ratio, encode, and decode simultaneously by `gtiff_zstd_1` / `zstd_9`), (3) `gtiff_zstd_22` outside cold write-once vaults (`72x` slower encode than level `9` for minor trimming), and (4) proprietary `ECW` / `MrSID` or lossy pattern-matching `JBIG2` in archival custody (`Chapter 39`).
 :::
 
-## 40.4 Benchmark Spotlight: Cross-Domain Decision Matrix From Phase 3 Results {#sec-ch40-benchmark}
+## Benchmark Spotlight: Cross-Domain Decision Matrix From Phase 3 Results {#sec-ch40-benchmark}
 
 Every recommendation in `code/ch40/codec_recommender.py` and @tbl-ch40-dossiers1 / @tbl-ch40-dossiers2 maps directly onto verified Phase 3 empirical anchors inside `bench/results/`:
 
@@ -156,7 +156,7 @@ Notice an important pattern uniting @tbl-ch40-cross-domain: **"One container (`C
 2. **Respect `ULP` Floors and Masked Boundaries on `float32` Bounds:** Requesting `MAX_Z_ERROR` near or below `float32` quantization-step / machine precision ($1\text{ ULP}(\max|x|)$) triggered tiny rounding exceedances on `17` (`13` above `1.0001x` tolerance) of `134` `gtiff_lerc_zstd` runs (`linf / max_z_error <= 1.56x`, worst on `example_grid_float32`: `0.015625 / 0.01`) and `8` of `24` `sperr` runs (`linf / max_z_error <= 1.22x` on `astro_optical_poisson_float32`), while unguarded `ZFP`/`SZ3` transforms either abort on `NaN` or bleed values across coastlines unless paired with `1`-bit masks and harmonic inpainting (`Chapter 23`).
 3. **Never Confuse Container Indexing With Codec Compression Speed:** Switching `JP2K` progression from `LRCP` to `RLCP`/`RPCL` leaves compression math untouched while slashing `overview_4x`/`8x` HTTP read amplification (`10.14x`–`40.56x` down to `~1x`); likewise, adding balanced `(16, 32, 32)` or `(16, 64, 64)` inner sub-chunks inside `Zarr v3` shards eliminates `863x` `drill_t` reads without touching raw `ZSTD` or `Pcodec` settings (`Chapter 29`).
 
-## 40.5 Media, Hardware, and Access Considerations {#sec-ch40-media-hardware}
+## Media, Hardware, and Access Considerations {#sec-ch40-media-hardware}
 
 Selection boundaries shift cleanly across storage and compute tiers (`Part VII` & `Part VIII`):
 * **Physical Storage Media Matching (`Ch 30` & `Ch 31`):** Align compression effort to the slowest link in your path. On `L1`/`L2`/`DDR5` DRAM (`>= 50 GB/s`), any single-threaded codec slower than `> 20 GB/s` becomes a bottleneck unless parallelized (`Blosc2 LZ4+Shuffle`, `ZFP`). On `NVMe` (`3–7 GB/s`), pair `ZSTD -1..-9` or `HTJ2K` across multi-core queues so multi-channel flash stays saturated without pinning cores on slow `ZSTD -22` writes. On spinning `HDD` (`~150 MB/s`, `4 KiB` RMW penalties on `512e`, sequential zones on `HM-SMR`) or `1 GbE`/cloud object links (`10–80 ms` TTFB), compression savings directly boost effective bandwidth—**provided** containers group reads into `512 x 512` `COG` tiles or `16–64 MiB` `Zarr v3` shards so seeks and HTTP requests stay at `1–2` round trips (`$0.0004/1,000 GETs`, eliminating `LIST` enumeration bottlenecks). On **`LTO-9` tape (`400 MB/s` native)**, batch small tiles into multi-GB `.tar` or shard archives (`>= 100 MiB–10 GiB`) and disable drive hardware compression on pre-compressed `ZSTD`/`LERC` archives to avoid catastrophic mechanical shoe-shining!
@@ -167,7 +167,7 @@ Selection boundaries shift cleanly across storage and compute tiers (`Part VII` 
 Remember the `1,000x` implementation span audited in `Chapter 27`: `QOI` fits in **`312` LOC**, `libaec` in `2,373` LOC, `ZFP` in `4,216` LOC, and `LERC` in `8,441` LOC, whereas `libjxl` spans **`89,728` LOC** and `AV1_AOM` hits **`334,667` LOC** (plus `19,765` LOC `libavif-muxer`)! Never embed a `100k+`-LOC media decoder inside a firmware bootloader, radiation-tolerant spacecraft flight computer, or unsandboxed web parser merely to shave `0.1 bpp`!
 :::
 
-## 40.6 Failure, Security, and Lineage Implications {#sec-ch40-failure-security}
+## Failure, Security, and Lineage Implications {#sec-ch40-failure-security}
 
 Every codec choice carries failure, security, and provenance obligations (`Part IX`):
 
@@ -178,7 +178,7 @@ Every codec choice carries failure, security, and provenance obligations (`Part 
 4. **Preservation Horizon & Patent Hygiene (`Ch 39` & `Appendix G`):** Select royalty-free, openly documented formats (`TIFF`, `PNG`, `DEFLATE`, `ZSTD`, `JPEG-LS`, `HTJ2K`, `AVIF`, `HDF5`, `Zarr v3`) so multi-decade archives stay readable under `OAIS` / `Library of Congress` governance without single-vendor SDK lock-in (`ECW`/`MrSID`).
 :::
 
-## 40.7 Try It Yourself {#sec-ch40-try-it}
+## Try It Yourself {#sec-ch40-try-it}
 
 Running `recommend_codec()` on four contrasting production profiles illustrates how the four-stage elimination funnel (@sec-ch40-intuition) converges immediately without heuristic guesswork:
 
@@ -196,14 +196,14 @@ Execute our multi-axis decision engine [`code/ch40/codec_recommender.py`](../../
 
 Pass custom `CodecSpecInput` profiles (for example, `hardware="fpga_space", ndim=3, dtype="uint16", noisy_rf_channel=True` or `access="random_block_o1", dtype="float64"`) to inspect how constraints prune invalid families and surface exact `NoData`, `4:2:0`, `PREDICTOR=3`, and `JBIG2` safety guardrails automatically before writing a single production ingest script.
 
-## 40.8 Key Takeaways {#sec-ch40-takeaways}
+## Key Takeaways {#sec-ch40-takeaways}
 
 * **Codec selection is constraint elimination, not single-axis ranking:** Specifying `dtype`, error contract (`lossless`, `L_inf`, or `HVS`), query geometry (`sequential`, `cloud_roi_2d`, `nd_slice`, `random_block_o1`), and `hardware`/preservation horizon determines `1`–`2` dominant stacks immediately while catching catastrophic misconfigurations (`JBIG2` hallucination, `4:2:0` scientific label bleeding, `PREDICTOR=3` on `int16`) before data ever lands on disk.
 * **Consolidate ecosystems around two cloud-native containers (`COG` + `Zarr v3`):** Standardizing on `COG` (`ZSTD + PREDICTOR=2/3`, `LERC_ZSTD`, or progressive `HTJ2K RPCL+PLT`) for `2D` geospatial imagery and sharded `Zarr v3` (`Pcodec`, `Blosc2`, `SZ3`, `ZFP`, inner `Crc32cCodec`) for `3D`/`4D` scientific cubes covers almost every modern cloud pipeline without maintaining `20+` incompatible reader SDKs.
 * **Retire dominated legacy formats proactively:** Replace `PackBits` (`0.992x`) and `LZW` (`1.62x`) with `ZSTD-9` (`4.42x`), convert unindexed striped TIFFs to tiled `COG`s, replace unindexed `NetCDF-3` cubes with sharded `Zarr v3`, and migrate `ECW`/`MrSID` vendor archives to open `HTJ2K` or `COG` before SDK rot strands petabytes.
 * **Enforce complexity, security, and scientific gates together:** Never choose a high-LOC C/C++ stack when `<10k`-LOC clean-room/Rust code meets requirements, enforce upfront pixel and decompressed-byte caps against bombs, and never validate scientific `L_inf` data with `PSNR`/`SSIM` alone.
 
-## 40.9 Exercises {#sec-ch40-exercises}
+## Exercises {#sec-ch40-exercises}
 
 ### Novice
 
@@ -221,7 +221,6 @@ Pass custom `CodecSpecInput` profiles (for example, `hardware="fpga_space", ndim
 
 7. **Formulating Constrained Utility for a Dual-Workload Climate Portal [*]:** Derive the optimal choice between (a) single-copy `Pcodec` in `Zarr v3 Sharded` (`ratio=1.737`, `dec=1,124 MB/s`), (b) error-bounded `SZ3` (`8.5x` reduction at `linf<=0.01`, requiring pre-compression harmonic coastal `NaN` inpainting + 1-bit validity mask), and (c) dual-stored `2D` `COG LERC_ZSTD` + `1D` `Zarr v3` (`drill_t`) over a `100 TB` ocean velocity archive serving `50%` map previews and `50%` time-series drills, evaluating both TCO (`Chapter 41`) and `read_amp`/`decode_amp` bounds under @eq-ch40-feasible and @eq-ch40-utility.
 
-## 40.10 References {#sec-ch40-references}
+## References {#sec-ch40-references}
 
-::: {#refs}
-:::
+All primary works cited in this chapter are consolidated in the book's [References](../references.qmd) chapter (see also [Appendix J](../appendices/app-j-bibliography.qmd) for curated further reading).

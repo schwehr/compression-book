@@ -343,6 +343,6 @@ Expanded section-by-section blueprint for Front Matter (`FM-1`–`FM-3`), all 44
 - **Appendix E: Printable Decision Trees & Domain Selection Playbooks (`app-e-decision-trees.qmd`)** — Printable ASCII decision flowcharts & 1-page sheets per domain.
 - **Appendix F: Security Vulnerability (CVE) Catalog & Safe-Decoding Checklist (`app-f-security-cve-catalog.qmd`)** — Verified CVE catalog + production hardening checklist.
 - **Appendix G: Standards, Specifications & Patent/IPR Directory (`app-g-standards-patents.qmd`)** — Linked standards index + patent families & expiration status.
-- **Appendix H: Glossary of Terms, Acronyms & Mathematical Notation (`app-h-glossary.qmd`)** — >350 entries cross-linked to chapters.
+- **Appendix H: Glossary of Terms, Acronyms & Mathematical Notation (`app-h-glossary.qmd`)** — 226 cross-domain glossary entries with stable `#sec-app-h-<letter>` anchors.
 - **Appendix I: Command-Line & Python Engineering Cookbook (`app-i-cookbook.qmd`)** — Tested recipes for `gdal_translate`, `gdaladdo`, `tiffinfo`/`tiffdump`, `h5dump`, `zarr`, `imagecodecs`, `numcodecs`, `pcodec`, `zfpy`, `openjph`.
 - **Appendix J: Annotated Bibliography & Curated Further Reading (`app-j-bibliography.qmd`)** — Grouped textbooks, papers, standards portals, and open-source codebases (100% linked).

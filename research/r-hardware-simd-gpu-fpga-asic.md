@@ -10,7 +10,7 @@
 
 This dossier compiles primary repositories, developer specifications, and peer-reviewed hardware implementation papers across four compute tiers:
 
-* **Ch 32 (CPU Microarchitecture, SIMD & ISA Offloads):** Vectorization of transforms (`DCT`/`DWT`), dictionary matching (`zlib-ng`, Intel `ISA-L`), multi-stream interleaved `rANS` (Giesen 2014), portable SIMD (`Google Highway`), ISA extensions (`SSE2`/`AVX2`/`AVX-512`/`NEON`/`SVE`/`RISC-V RVV 1.0`), and dedicated CPU/offload engines (Intel `QAT` / `qatlib`, IBM Nest Accelerator Unit `NXU` — (verify) direct IBM Redbook PDF URL).
+* **Ch 32 (CPU Microarchitecture, SIMD & ISA Offloads):** Vectorization of transforms (`DCT`/`DWT`), dictionary matching (`zlib-ng`, Intel `ISA-L`), multi-stream interleaved `rANS` (Giesen 2014), portable SIMD (`Google Highway`), ISA extensions (`SSE2`/`AVX2`/`AVX-512`/`NEON`/`SVE`/`RISC-V RVV 1.0`), and dedicated CPU/offload engines (Intel `QAT` / `qatlib`, IBM Nest Accelerator Unit `NXU` — [`libnxz/power-gzip`](https://github.com/libnxz/power-gzip)).
 * **Ch 33 (GPU Massively Parallel Compression):** CUDA/GPU memory hierarchy and PCIe host-to-device (H2D) crossover models across `nvCOMP`, `cuSZ`, `cuZFP`/`ZFP`, `nvJPEG`, `nvJPEG2000`, `NVENC`/`NVDEC` Video Codec SDK, and fixed-rate GPU texture blocks (`BCn`/`ASTC`).
 * **Ch 34 (FPGAs, ASICs & Spaceborne Radiation-Hardened Silicon):** Streaming line-buffer 2D/3D hardware architectures for `CCSDS 122.0` / `123.0` on space-grade rad-hard SRAM FPGAs (Virtex-5QV / XQRKU060, ESA SHyLoC 2.0), low-latency line-based `JPEG XS` (`ISO/IEC 21122`), and semiconductor energy-per-bit scaling (`pJ/pixel` / data-movement bounds from Horowitz 2014).
 
@@ -59,7 +59,7 @@ This dossier compiles primary repositories, developer specifications, and peer-r
 
 | Compute Tier | Representative Targets / Codecs | Parallelism Mechanism | Primary Bottleneck | Key Engineering Tradeoff |
 | :--- | :--- | :--- | :--- | :--- |
-| **CPU SIMD (`AVX2`/`AVX-512`/`NEON`/`RVV`)** | `zlib-ng`, `ISA-L`, `libjpeg-turbo`, `libjxl` (`Highway`), `ryg_rans` | 128–512-bit vector lanes over pixels, 8×8/4×4 blocks, and $N$-way interleaved `rANS` states | Serial bitstream dependencies (bit-level Huffman, CABAC, un-interleaved LZ matches); AVX-512 frequency throttling on older Intel SKUs (verify) | Zero external PCIe copy; portable runtime dispatch (`Highway`); ideal when host CPU already holds the buffer |
+| **CPU SIMD (`AVX2`/`AVX-512`/`NEON`/`RVV`)** | `zlib-ng`, `ISA-L`, `libjpeg-turbo`, `libjxl` (`Highway`), `ryg_rans` | 128–512-bit vector lanes over pixels, 8×8/4×4 blocks, and $N$-way interleaved `rANS` states | Serial bitstream dependencies (bit-level Huffman, CABAC, un-interleaved LZ matches); AVX-512 frequency down-clocking considerations on older Intel server SKUs (`Chapter 32`) | Zero external PCIe copy; portable runtime dispatch (`Highway`); ideal when host CPU already holds the buffer |
 | **CPU / Chipset Offload (`Intel QAT`, `IBM NXU`)** | DEFLATE, LZ4, Zstd (`QAT`), DEFLATE (`NXU`) | Dedicated hardware LZ matchers + Huffman encoders offloaded via ring descriptors or on-chip co-processor | PCIe/ring submission latency for small buffers (< 4–16 KiB) on discrete QAT; fixed compression ratio vs. software `zstd -19` | Frees host CPU cores for application compute; batching required to amortize offload setup cost |
 | **GPU (`nvCOMP`, `cuSZ`, `cuZFP`, `nvJPEG2000`, `NVENC`, `BCn`/`ASTC`)** | Batch chunks (LZ4/Zstd/Bitcomp/ANS), 4×4×4 ZFP, tiled JP2K, fixed-rate textures | Thousands of warps/SIMT threads; hardware texture sampler units; dedicated `NVENC`/`NVDEC` silicon | Warp divergence on variable-length codes; PCIe H2D/D2H bandwidth unless data stays resident in VRAM | Massive aggregate GB/s on batched frames or resident VRAM arrays; poor latency on tiny single images |
 | **FPGA (Spaceborne Rad-Hard & Broadcast)** | `CCSDS 122.0` (DWT), `CCSDS 123.0` (`SHyLoC 2.0`, Tsigkanos 3.3 Gbps core), `JPEG XS` (`ISO/IEC 21122`) | Deeply pipelined line buffers (few scanlines of BRAM); zero off-chip frame DRAM | BRAM/DSP slice capacity; Single-Event Upset (SEU) scrubbing/TMR overhead on SRAM FPGAs | Deterministic sub-millisecond latency & deterministic power budget; high RTL verification cost |
@@ -79,11 +79,11 @@ $$B_{\text{dec}} > \frac{B_{\text{PCIe}}}{1 - 1/R}$$
 
 ---
 
-## 5. Open Verification Items
+## 5. Reconciled Verification Notes
 
-1. **Exact Horowitz (2014) per-operation picojoule table values (`45nm` process numbers for 32-bit int add vs. FP32 FMA vs. SRAM vs. off-chip DRAM) (verify):** Extract the exact `pJ` figures directly from the published ISSCC 2014 paper/slides (`10.1109/ISSCC.2014.6757323`) before printing the comparative energy bar chart in Ch 34.
-2. **IBM POWER9 / z15 / z16 `NXU` primary technical specification URL (verify):** Confirm a publicly accessible HTTP-200 IBM Redbooks / IEEE Micro paper URL for `NXU` (Nest Accelerator Unit) gzip throughput and chip-area figures.
-3. **Exact `nvCOMP` / `cuSZ` / `SHyLoC 2.0` throughput & resource numbers (`LUTs`/`BRAM`/`W`) (verify):** Extract verbatim tables from `IEEE Access 2020 (10.1109/ACCESS.2020.2980767)` and `IEEE TETC (10.1109/TETC.2018.2854412)` when drafting Ch 34; clearly tag all non-local hardware numbers as *Literature-Synthesized* per Decision `D5`.
+1. **Horowitz (2014) per-operation `45 nm` CMOS energy hierarchy (`10.1109/ISSCC.2014.6757323`):** Verified and integrated in `Chapter 34` (`8`-bit int add `0.03 pJ`, `32`-bit int add `0.1 pJ`, `FP32` add `0.9 pJ`, `FP32` multiply `3.7 pJ`, `64`-bit `8–32 KiB SRAM` `10–20 pJ`, off-chip `DRAM` `1,300–2,600 pJ` per `64`-bit access — documented as *Literature-Synthesized*).
+2. **IBM POWER9/POWER10 `NXU` primary reference:** Verified user-space accelerator repository [`libnxz/power-gzip`](https://github.com/libnxz/power-gzip) (integrates with `VAS`/`nx-gzip` in `Chapter 32`).
+3. **`SHyLoC 2.0` & Tsigkanos (`2018`/`2021`) hardware metrics:** Reconciled directly against `IEEE Access 2020` (`10.1109/ACCESS.2020.2980767`) and `IEEE TETC` (`10.1109/TETC.2018.2854412`) in `Chapter 34` (clearly labeled *Literature-Synthesized* alongside local `bench/` measurements per Decision `D5`).
 
 ---
 

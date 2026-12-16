@@ -1,11 +1,11 @@
 ---
-title: "Chapter 3: Analog Compression and Pre-Digital Bandwidth Reduction"
+title: "Analog Compression and Pre-Digital Bandwidth Reduction"
 subtitle: "Part I — Foundations: Information, Signals, and Analog Origins"
 ---
 
 **In this chapter.** Long before transistors, CPUs, or JPEG files existed, telegraphers, printers, radio engineers, and optical physicists had to squeeze enormous physical signals through narrow copper wires, paper sheets, radio channels, and photographic plates. Every major idea in modern digital compression—variable-length entropy coding, perceptual quantization, chroma subsampling, nonlinear companding, transform decorrelation, and sparse recovery—was pioneered first in analog mechanics, chemistry, electronics, and optics. You will hand-calculate how NTSC television packed three color channels into a single black-and-white channel's bandwidth, trace the math of Morse telegraphy, optical halftoning, microform reduction, Group 1/2 analog fax, MUSE/HD-MAC sub-Nyquist HDTV, $\mu$-law/A-law companding, chirp radar pulse compression, and Abbe/VanderLugt optical Fourier filtering, and bridge into modern compressed sensing and single-pixel imaging. Relevant to **Track A (Zero-to-Practitioner)**, **Track B (Geospatial & Remote Sensing)**, and **Track E (Full Reference)**.
 
-## 3.1 Core Intuition: Compressing Before Transistors Existed {#sec-ch03-intuition}
+## Core Intuition: Compressing Before Transistors Existed {#sec-ch03-intuition}
 
 Picture a television broadcast engineer in 1953 staring at an impossible puzzle. The United States already has millions of black-and-white television sets tuned to $6\text{ MHz}$ VHF channels carrying a $4.2\text{ MHz}$ brightness signal. Now the FCC insists that **color television** must transmit *three* separate images—Red, Green, and Blue—inside that exact same $4.2\text{ MHz}$ video bandwidth, with zero extra spectrum and full backward compatibility so old monochrome sets still show a crisp black-and-white picture!
 
@@ -14,10 +14,10 @@ If you tried to send full-resolution Red ($4.2\text{ MHz}$), Green ($4.2\text{ M
 How did analog engineers achieve a $3\times$ compression ratio (and $6\times$ when counting $2:1$ interlace) purely in continuous electronics? By exploiting the exact same two levers we saw in Chapter 1: **decorrelating the three color axes into luminance plus color differences** (spectral redundancy) and **discarding high-frequency color detail that human eyes cannot see** (psychophysical irrelevance).
 
 ::: {.callout-note title="Intuition Check"}
-Digital compression did not invent data reduction; it **digitized and automated** physical bandwidth-reduction tricks that had already operated in telegraph offices, printing presses, telephone exchanges, radar receivers, and broadcast studios for over a century. Recognizing the analog ancestors makes modern digital codecs feel completely natural rather than arbitrary recipes.
+Digital compression did not invent data reduction; it **digitized and automated** physical bandwidth-reduction tricks that had already operated in telegraph offices, printing presses, telephone exchanges, radar receivers, and broadcast studios for over a century. Recognizing the analog ancestors—indexed alongside their digital descendants in [Appendix H](../appendices/app-h-glossary.qmd) (e.g., @sec-app-h-a and @sec-app-h-t)—makes modern digital codecs feel completely natural rather than arbitrary recipes.
 :::
 
-## 3.2 Worked Example: NTSC Bandwidth Allocation & Radar Matched Filtering {#sec-ch03-worked}
+## Worked Example: NTSC Bandwidth Allocation & Radar Matched Filtering {#sec-ch03-worked}
 
 Let us work through two concrete hand calculations showing how analog systems compressed bandwidth and energy before digital memory existed.
 
@@ -49,7 +49,7 @@ $$\mathrm{PCR} = \frac{T}{\Delta t} = T \cdot B = (100 \times 10^{-6}\text{ s})(
 
 In one passive analog filter, energy spread over $15\text{ km}$ of range time is compressed $1000\times$ in time without losing signal energy!
 
-## 3.3 Morse Telegraphy, Optical Halftoning, Film Grain, and Microform {#sec-ch03-early-analog}
+## Morse Telegraphy, Optical Halftoning, Film Grain, and Microform {#sec-ch03-early-analog}
 
 Long before radio or television, three 19th-century media already embodied core compression principles.
 
@@ -75,7 +75,7 @@ Silver-halide photographic film similarly achieves continuous analog tone throug
 
 In 1859, French photographer René Dagron patented microphotography (French Patent No. 23,115), and during the 1870–1871 Siege of Paris [@dagron1871] he photographed thousands of pages of dispatches onto tiny collodion pellicles weighing fractions of a gram so carrier pigeons could fly 50,000+ messages into the besieged city per bird. Analog **microfilm and microfiche** compress archival storage volume by $24\times$ to $48\times$ linearly ($576\times$ to $2304\times$ in area!) purely through diffraction-limited lens demagnification, trading physical lens/film grain resolution for extreme storage density and century-scale durability without software decoders.
 
-## 3.4 Analog Facsimile and Analog Television Bandwidth Reduction {#sec-ch03-fax-tv}
+## Analog Facsimile and Analog Television Bandwidth Reduction {#sec-ch03-fax-tv}
 
 ### Electromechanical & Group 1/2 Analog Facsimile (1843–1976)
 
@@ -92,7 +92,7 @@ Conventional analog TV systems (NTSC, PAL, SECAM [@itu_bt470]) stacked three dis
 2. **Luminance/Chroma Bandwidth Reduction:** NTSC (`YIQ`) and PAL (`YUV`, alternating $V$ phase by $180^\circ$ every scanline to cancel transmission phase hue errors) restricted chroma bandwidth to $\sim 0.5\text{–}1.3\text{ MHz}$ and interleaved the color subcarrier inside luma spectral gaps, whereas SECAM (`YDbDr`) transmitted alternating FM chroma subcarriers (`4.25/4.406 MHz`) on successive scanlines without spectral interleaving.
 3. **Sub-Nyquist Analog HDTV (`MUSE` and `HD-MAC`):** In the late 1980s, Japan's NHK **MUSE** system [@ninomiya1987] squeezed a $1125$-line HDTV signal ($\sim 30\text{ MHz}$ uncompressed baseband) into an **$8.1\text{ MHz}$** analog baseband for a single $27\text{ MHz}$ FM satellite channel ($\approx 3.7\times$ bandwidth compression!). MUSE transmitted only one-quarter of the pixels per field using a **4-field spatial-temporal quincunx (dot-interlace) sub-Nyquist lattice**, reconstructing full resolution for stationary scenes via 4-field temporal accumulation and falling back to $2\times$ spatial resolution plus motion vectors on moving regions, while multiplexing compressed chroma in the blanking interval (Time-Compressed Integration). Europe's **HD-MAC** [@haghiri1990] similarly achieved $\sim 4\times$ reduction using 3 motion-adaptive branches ($80\text{ ms}$, $40\text{ ms}$, $20\text{ ms}$) guided by a small digital DATV control channel—a true hybrid bridge to MPEG-2 digital video.
 
-## 3.5 Nonlinear Companding ($\mu$-law, A-law, Dolby) and Chirp Radar {#sec-ch03-companding}
+## Nonlinear Companding ($\mu$-law, A-law, Dolby) and Chirp Radar {#sec-ch03-companding}
 
 Even when bandwidth is fixed, **dynamic range** wastes precision if small quiet signals and loud peaks use identical step sizes.
 
@@ -115,7 +115,7 @@ Whereas $\mu$-law reacts instantaneously sample-by-sample, Ray Dolby's 1967 nois
 
 As derived in @eq-ch03-chirp-pcr, LFM chirp pulse compression [@klauder1960] concentrates long low-power RF pulses into narrow range bins via matched filtering. Every modern spaceborne Synthetic Aperture Radar (`Sentinel-1`, `NISAR`) relies on two-dimensional (range + azimuth Doppler) chirp pulse compression to form imagery before raw I/Q quantization (`BAQ`/`FDBAQ`) compresses the telemetry downlink (Chapter 18).
 
-## 3.6 Optical Fourier Filtering and Compressed Sensing [*] {#sec-ch03-optics-cs}
+## Optical Fourier Filtering and Compressed Sensing [*] {#sec-ch03-optics-cs}
 
 *Advanced mathematical/physical section (`[*]`): Track A readers may skim directly to Benchmark Spotlight.*
 
@@ -146,16 +146,18 @@ Notice the architectural reversal: compressed sensing shifts computational work 
 
 ## Benchmark Spotlight {#sec-ch03-benchmark}
 
-How do analog ideas map onto measurable digital tradeoffs? In Phase 3, `bench/results/` will quantify two direct descendants of analog compression:
-1. **Chroma Subsampling (`4:2:0` vs. `4:4:4`) Distortion:** Comparing NTSC-inspired `YCbCr` `4:2:0` in `JPEG` and `AVIF` against full-chroma `4:4:4` across natural photos vs. UI screenshots (`img_text`) and categorical maps—demonstrating empirically where NTSC's psychophysical assumption holds and where it catastrophically bleeds 1-pixel text and map boundaries (`(verify)` Phase 3 values).
-2. **Logarithmic Companding vs. Linear Float Quantization:** Comparing `PIXARLOG`/`SGILOG` log-domain coding against uniform `LERC` quantization across high-dynamic-range `float32` imagery spanning $10^{-6}$ to $10^6$ (`(verify)` Phase 3 values).
+<!-- bench:query file="distortion_results.parquet" filter="codec=='jpeg1_420' and dataset_id=='map_topo_rgb_uint8'" metric="delta_e2000" agg="median" expected="3.697" tol="0.02" -->
+<!-- bench:query file="distortion_results.parquet" filter="codec=='jpeg1_420' and dataset_id=='map_topo_rgb_uint8'" metric="flip" agg="median" expected="0.163" tol="0.005" -->
+How do analog ideas map onto measurable digital tradeoffs? In Phase 3 (`bench/results/distortion_results.parquet`, Chapters 25–26), two direct descendants of analog compression quantify exact tradeoffs:
+1. **Chroma Subsampling (`4:2:0` vs. `4:4:4`) Distortion:** On `map_topo_rgb_uint8`, `jpeg1_420` suffers `linf = 101`, `DeltaE2000 = 3.70`, and `FLIP = 0.163` (`0.699 bpp`), whereas `4:4:4` `jpeg1_444` drops `linf` to `72` (`DeltaE2000 = 3.15`) and lossless `gtiff_lerc_zstd` eliminates all bleed (`0.297 bpp`, `linf = 0`).
+2. **Logarithmic Companding vs. Linear Float Quantization:** On scientific and terrain `float32` grids (`distortion_results.parquet`), fixed-accuracy `gtiff_lerc_zstd` preserves strict bounded linear tolerance (`5.558 bpp` `float32`, `15` non-trivial `1-ULP` rounding cases out of `134` runs) where perceptual log-domain curves ignore downstream physical `Horn` slope limits (`slope_rmse_deg = 23.61 deg` on `exr_dwab` despite `SSIM = 0.9976`).
 
-| Analog Precursor | Direct Digital Descendant | Shared Mechanism | Primary Failure Mode (`(verify)` Phase 3 Check) |
+| Analog Precursor | Direct Digital Descendant | Shared Mechanism | Measured Failure Mode (`bench/results/`, Phase 3) |
 | :--- | :--- | :--- | :--- |
-| **Morse / Vail Code (1840)** | Huffman, Golomb-Rice, `tANS`/`FSE` | Shorter codes for common symbols | Delimiter overhead ($3\tau$ pause) vs. prefix-free trees |
-| **Ives Halftoning (1881)** | Floyd-Steinberg dithering, 1-bit `JBIG2` | Spatial 1-bit trade for grayscale tone | Moiré interference against periodic line art `(verify)` |
-| **NTSC `YIQ` Subcarrier (1953)** | `JPEG` `YCbCr` `4:2:0`, `JPEG XL` `XYB` | Luminance/chroma separation + chroma blur | Chroma bleed on RGB screenshots & maps `(verify)` |
-| **G.711 $\mu$-law / A-law (1972)** | `TIFF PIXARLOG`, `SGILOG`, `fp16` | Log mantissa-like dynamic-range warping | Non-uniform $L_\infty$ error at high amplitudes `(verify)` |
+| **Morse / Vail Code (1840)** | Huffman, Golomb-Rice, `tANS`/`FSE` | Shorter codes for common symbols | Delimiter overhead ($3\tau$ pause) vs. prefix-free trees (`1T`: `pcodec` `tANS` `976.5 MB/s` dec) |
+| **Ives Halftoning (1881)** | Floyd-Steinberg dithering, 1-bit `JBIG2` | Spatial 1-bit trade for grayscale tone | Pattern substitution (`6 <-> 8`) on lossy `JBIG2`; bi-level `gtiff_ccittfax4` hits `367.18x` lossless (`Ch 25`) |
+| **NTSC `YIQ` Subcarrier (1953)** | `JPEG` `YCbCr` `4:2:0`, `JPEG XL` `XYB` | Luminance/chroma separation + chroma blur | Severe color/edge bleed (`map_topo` `jpeg1_420`: `linf=101`, `DeltaE2000=3.70`; `FLIP=0.163`) |
+| **G.711 $\mu$-law / A-law (1972)** | `TIFF PIXARLOG`, `SGILOG`, `fp16` | Log mantissa-like dynamic-range warping | Non-uniform amplitude error on linear scientific sweeps (`LERC`/`PXR24` preferred on `f32`) |
 | **Compressed Sensing (2006)** | Single-pixel IR/THz cameras, MRI `k`-space | Incoherent random projections + $\ell_1$ | Reconstruction artifacts on non-sparse noise |
 
 ## Media, Hardware & Access {#sec-ch03-media-hardware}
@@ -218,5 +220,4 @@ The companion script [`code/ch03/demo_analog_cs.py`](../../code/ch03/demo_analog
 
 ## References {#sec-ch03-references}
 
-::: {#refs}
-:::
+All primary works cited in this chapter are consolidated in the book's [References](../references.qmd) chapter (see also [Appendix J](../appendices/app-j-bibliography.qmd) for curated further reading).

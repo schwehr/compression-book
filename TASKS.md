@@ -241,11 +241,11 @@ All empirical chapters bind directly to Phase 3 `bench/results/` outputs and are
 
 ### Phase 7: End-to-End Verification, Multi-Model Sign-Off & Quarto Publication Build
 
-- [ ] **7.1** `[V]` Run `tools/build_bibliography.py` and `tools/check_citations.py --require-primary-links --check-urls`: resolve every `(verify)` tag (`0` remaining), verify 100% BibTeX key parity, confirm **100% clickable primary reference URLs/DOIs**, and verify HTTP/DOI liveness.
-- [ ] **7.2** `[V]` Run `tools/check_bench_consistency.py`: confirm `0` discrepancies between `bench/results/` outputs and all manuscript tables/captions/prose.
-- [ ] **7.3** `[V]` Run `tools/check_book.py` and `tools/check_xrefs.py`: verify Quarto template compliance, word-count ranges, figure/code links, and `_quarto.yml` completeness.
-- [ ] **7.4** `[V]` Run full `pytest` suite (`tests/test_corpus.py`, `test_codecs_roundtrip.py`, `test_metrics.py`, `test_probes.py`, `test_bench_integration.py`, `test_companion_code.py`, `test_book_integrity.py`).
-- [ ] **7.5** `[M]` Conduct final cross-book multi-model LLM verification pass across ≥2–3 distinct model families (auditing mathematical accuracy, empirical alignment, primary links, and novice-to-expert coherence); archive in `reviews/` and record final reconciliation in `LEDGER.md`.
-- [ ] **7.6** `[V]` Conduct end-to-end novice-to-expert pedagogical read-through (Track A & Track E), verifying every term is defined on first use and cross-linked to `Appendix H`.
-- [ ] **7.7** `[V]` Audit `LICENSE`, `CITATION.cff`, `data/PROVENANCE.md`, and `figures/LICENSES.md` for complete IP/licensing compliance.
-- [ ] **7.8** `[V]` `[G]` Execute clean Quarto production builds (`quarto render` to HTML website and Print PDF), inspect rendered outputs, finalize `README.md`, create the v1.0 git commit & tag, and log the final entry in `LEDGER.md`.
+- [x] **7.1** `[V]` Run `tools/build_bibliography.py` and `tools/check_citations.py --require-primary-links --check-urls`: resolve every `(verify)` tag (`0` remaining), verify 100% BibTeX key parity, confirm **100% clickable primary reference URLs/DOIs**, and verify HTTP/DOI liveness.
+- [x] **7.2** `[V]` Run `tools/check_bench_consistency.py`: confirm `0` discrepancies between `bench/results/` outputs and all manuscript tables/captions/prose.
+- [x] **7.3** `[V]` Run `tools/check_book.py` and `tools/check_xrefs.py`: verify Quarto template compliance, word-count ranges, figure/code links, and `_quarto.yml` completeness.
+- [x] **7.4** `[V]` Run full `pytest` suite (`tests/test_corpus.py`, `test_codecs_roundtrip.py`, `test_metrics.py`, `test_probes.py`, `test_bench_integration.py`, plus `tests/test_tools.py` & `code/ch*/test_*.py` companion/book integrity suites).
+- [x] **7.5** `[M]` Conduct final cross-book multi-model LLM verification pass across ≥2–3 distinct model families (auditing mathematical accuracy, empirical alignment, primary links, and novice-to-expert coherence); archive in `reviews/` and record final reconciliation in `LEDGER.md`.
+- [x] **7.6** `[V]` Conduct end-to-end novice-to-expert pedagogical read-through (Track A & Track E), verifying every term is defined on first use and cross-linked to `Appendix H`.
+- [x] **7.7** `[V]` Audit `LICENSE`, `CITATION.cff`, `data/PROVENANCE.md`, and `figures/LICENSES.md` for complete IP/licensing compliance.
+- [x] **7.8** `[V]` `[G]` Execute clean Quarto production builds (`quarto render` to HTML website and Print PDF), inspect rendered outputs, finalize `README.md`, create the v1.0 git commit & tag, and log the final entry in `LEDGER.md`.

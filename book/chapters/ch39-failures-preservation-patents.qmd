@@ -1,11 +1,11 @@
 ---
-title: "Chapter 39: Real-World Disasters, Forensic Recovery, Digital Preservation, and Patent Wars"
+title: "Real-World Disasters, Forensic Recovery, Digital Preservation, and Patent Wars"
 subtitle: "Part IX -- Resilience, Security, Provenance, Information Hiding, and Failures"
 ---
 
 **In this chapter.** You will study how algorithmic trade-offs, header-less media failures, and patent thickets collide in production archives and historical deployments. Progressing from the core operational lesson that lossy shortcuts silently mutate institutional records decades later through a hands-on Python walkthrough in `code/ch39/forensic_recovery_demo.py`—carving corrupted `JPEG` markers, rebuilding clobbered `TIFF` IFDs from raw pixel strips, and reproducing `JBIG2` character-pattern substitution—we examine David Kriesel's 2013 Xerox `WorkCentre` disaster, medical Hounsfield unit truncation, `NoData` geospatial bleeding, `LTO-9` operational failures, and `OAIS` (`ISO 14721`), `Library of Congress` (`RFS`), and `NARA` archival preservation standards. Finally, we trace the verified patent timelines—`LZW`, arithmetic coding, Forgent `JPEG`, `MrSID`, `ECW`, `EBCOT`, and `HEVC` pool fragmentation—that birthed `PNG`, `DEFLATE`, `HTJ2K`, and `AV1`/`AVIF`. This chapter serves Track D (Systems & Resilience) and Track E (Full Reference), linking directly to Appendix A and Appendix G.
 
-## 39.1 Core Intuition: Technical Shortcuts Become Institutional Failures Decades Later {#sec-ch39-intuition}
+## Core Intuition: Technical Shortcuts Become Institutional Failures Decades Later {#sec-ch39-intuition}
 
 When an archive, hospital scanner, or satellite ground station selects a compression setting, the decision often feels tactical: save 40% on disk bills today or buy a turnkey SDK that already reads multi-resolution tiles. Five to thirty years later, however, those technical shortcuts resurface in three destructive ways:
 
@@ -21,7 +21,7 @@ Notice the shared structural theme connecting these three failures: every shortc
 
 ---
 
-## 39.2 Worked Example: Forensic Header Reconstruction, `JBIG2` Swap, and URAA Dates {#sec-ch39-worked}
+## Worked Example: Forensic Header Reconstruction, `JBIG2` Swap, and URAA Dates {#sec-ch39-worked}
 
 Let us walk through three concrete forensic and historical computations implemented in `code/ch39/forensic_recovery_demo.py`.
 
@@ -83,7 +83,7 @@ Under the Uruguay Round Agreements Act (`URAA`, effective June 8, 1995), US util
 
 ---
 
-## 39.3 Real-World Disasters: From Xerox `JBIG2` to Clinical and Tape Failures {#sec-ch39-disasters}
+## Real-World Disasters: From Xerox `JBIG2` to Clinical and Tape Failures {#sec-ch39-disasters}
 
 @tbl-ch39-incidents summarizes five high-impact failure modes spanning office scanners, GIS rasters, medical imaging, and magnetic archival tape.
 
@@ -97,20 +97,20 @@ Under the Uruguay Round Agreements Act (`URAA`, effective June 8, 1995), US util
 
 : Real-world compression disasters, physics pitfalls, and production mitigations. {#tbl-ch39-incidents}
 
-### 39.3.1 Deep Dive: Anatomy of the 2013 Xerox `JBIG2` Incident
+### Deep Dive: Anatomy of the 2013 Xerox `JBIG2` Incident
 
 In July--August 2013, computer scientist David Kriesel discovered that scanning an architectural room plan on a Xerox `WorkCentre` multifunction copier had silently changed room areas and dimension digits (`6` swapped to `8` and similar pairs) [@ch39_kriesel2013]. Xerox's default "Normal" scan profile enabled **lossy `JBIG2` (`ITU-T T.88` [@ch39_t88]) Pattern Matching and Substitution (`PM&S`)**: instead of coding pixel differences between a newly scanned connected component and a previously seen template (which `JBIG2` *lossless refinement* does via context-adaptive arithmetic coding), the scanner threw away the `2`-pixel residual entirely to trim kilobytes per page. When Kriesel inspected multiple scans of identical test sheets, he found that the substitutions were **non-deterministic** across scans because slight paper skew or threshold shifts moved different glyphs into the shared dictionary first.
 
 Crucially, regulatory response differed by jurisdiction and profile: `ISO 19005-2` (`PDF/A-2`) [@ch39_loc_pdfa2] continues to allow `JBIG2` streams, whereas German federal replacement-scanning specification `BSI TR-03138` (`RESISCAN`) prohibited lossy symbol matching so legal paper-destruction scans cannot swap digits. Xerox responded first with a firmware update defaulting "Normal" scanning away from lossy `PM&S`, and later patched legacy enterprise fleets. The engineering lesson is universal: **never deploy dictionary-substitution compression where single-character errors carry legal, clinical, or structural consequences**.
 
-### 39.3.2 Why `NoData` and Medical Over-Compression Fail Quietly
+### Why `NoData` and Medical Over-Compression Fail Quietly
 
 Two equally silent pitfalls plague operational raster workflows:
 
 1. **Sentinel `NoData` Mixing in Wavelets and Resampling**: When a `16`-bit or `float32` elevation model stores missing coastline water pixels as numeric `-9999` rather than an external alpha/mask band, a `CDF 9/7` wavelet transform (`JPEG 2000`, `SPERR`) or bicubic overview generator treats the jump from `-9999` (water) to `+5` m (coastal plain) as a massive `10,004`-unit step cliff. High-pass filter sidelobes ring across valid inland pixels by hundreds of meters, turning dry beach tiles into synthetic trenches or false flooding peaks unless `NoData` cells are cleanly masked out (`LERC` validity bitmask or harmonic inpainting, Chapter 23).
 2. **Clinical Diagnostic Sensitivity vs. File Size**: As documented by the `ACR--AAPM--SIIM Technical Standard for Electronic Practice of Medical Imaging` [@ch39_acr_standards], irreversible compression can only be deployed clinically where modality-specific reader studies validate zero loss of diagnostic accuracy; primary **digital mammography** prohibits irreversible compression entirely because `100`-micron microcalcifications resemble high-frequency noise to perceptual `DCT`/`DWT` codecs.
 
-### 39.3.3 Triage Decision Framework: Header Loss vs. Payload Bit Rot
+### Triage Decision Framework: Header Loss vs. Payload Bit Rot
 
 When an archive operator encounters an unreadable `TIFF`, `JPEG`, `PNG`, or `HDF5` object, choosing between forensic header carving and discarding the record follows a strict diagnostic triage sequence:
 
@@ -120,9 +120,9 @@ When an archive operator encounters an unreadable `TIFF`, `JPEG`, `PNG`, or `HDF
 
 ---
 
-## 39.4 Preservation Standards (`OAIS`, `LoC`, `NARA`) and Patent Wars [*] {#sec-ch39-patents}
+## Preservation Standards (`OAIS`, `LoC`, `NARA`) and Patent Wars [*] {#sec-ch39-patents}
 
-### 39.4.1 Designing Archives for 50--100+ Year Survival
+### Designing Archives for 50--100+ Year Survival
 
 Institutional archives rely on three complementary governance frameworks to prevent format obsolescence:
 
@@ -151,7 +151,7 @@ Institutional archives rely on three complementary governance frameworks to prev
 
 Across all four domains, preservation policy intentionally trades modest storage savings for specification longevity. A museum digitizing glass-plate negatives at `600 dpi` might save `25%` more bytes with a complex arithmetic or neural compressor than with `TIFF DEFLATE` or `PNG`, yet those `25%` savings evaporate instantly if an entire collection requires custom binary migration thirty years later because only a single unmaintained C++ decoder compiles on future architectures. Consequently, `OAIS` stewards weigh **ecosystem redundancy** (at least three independent, permissively licensed decoders in active use) alongside raw compression ratio: when disk costs drop faster than curatorial labor, slightly larger simple open containers (`DEFLATE`, `CCSDS 121.0-B-3` / `libaec`, `COG`) consistently win total lifecycle cost analyses.
 
-### 39.4.2 How Compression Patent Wars Reshaped Modern Codecs
+### How Compression Patent Wars Reshaped Modern Codecs
 
 @tbl-ch39-patents lists ten primary US patent families that directly forced clean-room rewrites, delayed standards by decades, or catalyzed royalty-free consortia.
 
@@ -170,7 +170,7 @@ Across all four domains, preservation policy intentionally trades modest storage
 
 : Verified US compression patent records, exact titles, inventors/assignees, and URAA expirations. {#tbl-ch39-patents}
 
-### 39.4.3 Four Turning Points in Compression IPR History
+### Four Turning Points in Compression IPR History
 
 Examining @tbl-ch39-patents chronologically exposes four decisive moments where patent disputes redirected entire industries:
 
@@ -179,7 +179,7 @@ Examining @tbl-ch39-patents chronologically exposes four decisive moments where 
 3. **The Forgent `JPEG` Assertion (`2004`--`2006`) and `EBCOT` Hesitation (`2000`--`2019`)**: In 2004, Forgent Networks asserted `US4698672A` (`1986-10-27` $\to$ `2006-10-27` [@ch39_us4698672a]) against `31` companies over baseline `JPEG`, only to watch `PUBPAT` prior-art re-examination invalidations and the patent's October 2006 expiration defang the threat. Simultaneously, even though `JPEG 2000` Part 1 contributors offered royalty-free baseline terms, overlapping Part 2 extensions and Hewlett-Packard / Dolby's `EBCOT` patent (`US6778709B1`, expiring March 2019 [@ch39_us6778709b1]) kept `JPEG 2000` out of web browsers---clearing the runway only in 2019 when `HTJ2K` (`ISO/IEC 15444-15`) arrived alongside `US6778709B1`'s expiry.
 4. **Proprietary Geospatial Wavelets (`MrSID`, `ECW`) vs. `COG` and `HEVC` vs. `AOMedia`**: LizardTech's `US5710835A` (`MrSID` [@ch39_us5710835a]) and Earth Resource Mapping's `US6201897B1`/`US6442298B1`/`US6633688B1` (`ECW` and `ECWP` streaming [@ch39_us6201897b1; @ch39_us6442298b1; @ch39_us6633688b1]) confined high-speed wavelet GIS pyramids inside closed binary SDKs until cloud object storage catalyzed open `Cloud Optimized GeoTIFF` (`COG`) after 2016. Similarly, **`HEVC` (`H.265`) patent-pool fragmentation** across competing licensing administrators---including MPEG LA (now Via Licensing Alliance [@ch39_viala]), Access Advance [@ch39_accessadvance], and Velos Media, plus holdout patent owners outside every pool---created unbounded royalty uncertainty for browser vendors. In direct response, major hardware, browser, and cloud vendors formed the **Alliance for Open Media (`AOMedia`, September 2015)** under a binding royalty-free **AOMedia Patent License 1.0** [@ch39_aom_lic], delivering `AV1` and `AVIF` directly to browsers without pool royalties.
 
-### 39.4.4 Institutional Preservation Migration Checklist
+### Institutional Preservation Migration Checklist
 
 Organizations maintaining legacy digital raster archives over multi-decade lifespans should audit collections every `5`--`7` years against five engineering gates:
 
@@ -264,5 +264,4 @@ Inspect how `reconstruct_raw_tiff_from_tail()` builds an `8`-tag Classic `TIFF` 
 
 ## References {#sec-ch39-references}
 
-::: {#refs}
-:::
+All primary works cited in this chapter are consolidated in the book's [References](../references.qmd) chapter (see also [Appendix J](../appendices/app-j-bibliography.qmd) for curated further reading).

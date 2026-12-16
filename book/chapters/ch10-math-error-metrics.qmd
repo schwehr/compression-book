@@ -1,11 +1,11 @@
 ---
-title: "Chapter 10: Mathematical, Statistical, and Numerical Error Metrics"
+title: "Mathematical, Statistical, and Numerical Error Metrics"
 subtitle: "Part III — Measuring Distortion: Comparing Original and Lossy Results"
 ---
 
 **In this chapter.** The moment a compression algorithm discards even a single bit of information, we face a deceptively difficult question: *how close is the reconstructed array $\hat{x}$ to the original $x$?* Most engineers reach reflexively for Mean Squared Error (MSE) or Peak Signal-to-Noise Ratio (PSNR), treating a single scalar decibel figure as a universal verdict on quality. Yet two compressed rasters can yield identical $\mathrm{MSE} = 100$ ($\mathrm{PSNR} = 28.13\text{ dB}$ for 8-bit data) while one suffers a harmless uniform offset and the other hides a catastrophic localized spike or high-frequency blur. Starting from geometric intuition and moving through hand-worked numerical examples, this chapter builds a rigorous toolkit across pointwise vector norms ($L_\infty$, MAE/$L_1$, MSE/RMSE/$L_2$, NRMSE), bit-depth-aware PSNR traps, IEEE-754 Units in the Last Place (ULP) error, bias and quantile collapse, Power Spectral Density (PSD) roll-off, and cascaded generation loss. Relevant to **Track A (Zero-to-Practitioner)**, **Track C (Scientific Computing)**, and **Track E (Full Reference)**.
 
-## 10.1 Core Intuition: Distance Between Two Arrays Is Not One Number {#sec-ch10-intuition}
+## Core Intuition: Distance Between Two Arrays Is Not One Number {#sec-ch10-intuition}
 
 Suppose two surveyors measure the elevation of a coastal levee across a $1{,}000$-point grid. When compared against a laser reference survey, **Surveyor A** is uniformly `1 cm` too high at every single point on the grid, whereas **Surveyor B** matches the reference to `0.00 cm` at $999$ points and is $\sqrt{1000} \approx 31.62\text{ cm}$ too low at a single point along the crest—a gap large enough to overtop during a storm surge. If you compute the average squared error across all $1{,}000$ points, both surveys produce the same Mean Squared Error ($\mathrm{MSE} \approx 1\text{ cm}^2$) and Root Mean Squared Error ($\mathrm{RMSE} \approx 1\text{ cm}$). Yet their operational meaning could scarcely be more different: Surveyor A introduced a systematic calibration bias that preserves relative slopes, while Surveyor B introduced a localized catastrophic failure.
 
@@ -23,7 +23,7 @@ Think of error metrics as specialized flashlights aimed at the residual image $e
 
 Every distortion metric in this chapter operates on a valid mask $\Omega \subseteq \{1, \dots, N\}$ containing $N_{\text{valid}} = |\Omega|$ finite samples. As emphasized in Part I, **masked `NoData` sentinels** (such as `-9999`, `1e20`, or IEEE-754 `NaN`) must always be excluded from $\Omega$ before computing any error norm; otherwise a single `NaN` poisons the entire sum to `NaN`, or a `1-unit` drift on a `-9999` land pixel dominates ocean variance.
 
-## 10.2 Worked Example: Three Identical-MSE Illusions and `float32` ULP Error {#sec-ch10-worked}
+## Worked Example: Three Identical-MSE Illusions and `float32` ULP Error {#sec-ch10-worked}
 
 Let us prove numerically how dramatically different distortions can hide behind identical `MSE` and `PSNR`, and then trace IEEE-754 floating-point error bit-by-bit.
 
@@ -61,7 +61,7 @@ Now suppose a scientific array stores `float32` values around $x = 1.0$, and a l
 
 Because $839 \approx 2^{9.71}$, losing roughly `10` least-significant mantissa bits near `1.0` moves a value by `~839` ULPs. Meanwhile, between `1000.0` and `1000.1` (the same $10^{-4}$ *relative* perturbation!), both numbers lie in the `[512, 1024)` binary binade where `float32` spacing at exponent $2^9 = 512$ is $2^{9-23} = 2^{-14} \approx 6.1035 \times 10^{-5}$, so the ULP gap is `1,638` ULPs—nearly twice as large because relative ULP spacing varies by up to $2\times$ within a single binade: $1000 \approx 1.95 \times 2^9$ sits near the top of `[512, 1024)`, while $1.0$ sits at the bottom of `[1, 2)`. And notice `-0.0` (`0x80000000`) versus `+0.0` (`0x00000000`): numerically equal, so signed-magnitude mapping yields `ULP(-0.0, +0.0) = 0`, whereas naive raw `uint32` subtraction would falsely report `2,147,483,648` ULPs!
 
-## 10.3 Pointwise Norms ($L_\infty$, MAE, MSE, RMSE, NRMSE) and PSNR Pitfalls {#sec-ch10-norms-psnr}
+## Pointwise Norms ($L_\infty$, MAE, MSE, RMSE, NRMSE) and PSNR Pitfalls {#sec-ch10-norms-psnr}
 
 Following the unified notation of `FM-2` and Wang & Bovik [@ch10_wang2009], let $x, \hat{x} \in \mathbb{R}^N$ denote the reference and reconstructed vectors over $N$ valid samples, with residual vector $e = \hat{x} - x$.
 
@@ -105,7 +105,7 @@ $$\mathrm{PSNR}(x, \hat{x}) = 10 \log_{10}\!\left(\frac{L^2}{\mathrm{MSE}}\right
 4. **Dynamic-range masking:** Adding a constant offset $+10{,}000$ to a `float32` elevation grid leaves $\sigma_x$ unchanged while boosting uncentered $\mathrm{SNR}$, whereas stretching a single bright star boosts $L = x_{\max} - x_{\min}$ and hides massive background distortion in PSNR.
 :::
 
-## 10.4 IEEE-754 ULP Error, Relative Error, Bias, and Quantile Preservation {#sec-ch10-ulp-stats}
+## IEEE-754 ULP Error, Relative Error, Bias, and Quantile Preservation {#sec-ch10-ulp-stats}
 
 For scientific matrices in `float16`, `bfloat16`, `float32`, and `float64`, absolute error $|e_i|$ alone fails across wide dynamic ranges. Consider a climate moisture or radiation field spanning $10^{-6}$ in the upper stratosphere to $10^{1}$ near the surface: an absolute error of $10^{-4}$ is negligible ($0.001\%$) at the surface yet destroys the upper-atmosphere signal by $10{,}000\%$.
 
@@ -146,7 +146,7 @@ Computing exact norms on real scientific arrays requires strict discipline aroun
 2. **Signed-Magnitude Ordering vs. NaN Payloads:** In @eq-ch10-ulp, IEEE-754 `NaN` bit patterns (`0x7F800001`..`0x7FFFFFFF` and `0xFF800001`..`0xFFFFFFFF`, where quiet NaNs set the fraction MSB to `1`, i.e., `0x7FC00000`..`0x7FFFFFFF`, while signaling NaNs occupy `0x7F800001`..`0x7FBFFFFF` and their `0xFF8...` mirrors) sit outside finite ordering. Any finite-to-`NaN`, `NaN`-to-finite, or finite-to-`Inf` transition is an infinite numerical error and must short-circuit into a separate special-value corruption counter rather than a finite ULP integer.
 3. **Subnormal Underflow Near Zero:** Between `0.0f32` and `float32` normal minimum $2^{-126} \approx 1.175 \times 10^{-38}$ lie $2^{23} - 1 = 8{,}388{,}607$ **subnormal** values spaced uniformly by $2^{-149} \approx 1.401 \times 10^{-45}$. A compressor that flushes subnormals to zero (`FTZ`) introduces microscopic absolute error ($< 10^{-38}$) while creating up to $8.39 \times 10^6$ ULPs of error and $100\%$ relative error! Whether flushing subnormals is acceptable depends entirely on whether the domain uses them (e.g., radiative transfer extinction or probability densities).
 
-## 10.5 Power Spectral Density (PSD) Roll-Off and Cascaded Generation Loss [*] {#sec-ch10-psd-cascade}
+## Power Spectral Density (PSD) Roll-Off and Cascaded Generation Loss [*] {#sec-ch10-psd-cascade}
 
 Two lossy algorithms with equal `RMSE` and zero `Bias` can still act in opposite directions in the frequency domain: a smoothing wavelet or low-bitrate DCT acts as a **low-pass filter**, erasing fine spatial structure, whereas aggressive quantization of block boundaries injects **spurious high-frequency harmonics** (blocking and ringing).
 
@@ -169,17 +169,18 @@ In real production pipelines, images and geospatial rasters are rarely compresse
 
 ## Benchmark Spotlight {#sec-ch10-benchmark}
 
+<!-- bench:query file="distortion_results.parquet" filter="codec=='exr_pxr24'" metric="psnr" agg="median" expected="119.48" tol="0.5" -->
 In our companion benchmark suite (`bench/metrics/math_metrics.py` and `bench/results/distortion_results.parquet`), every lossy sweep across the 15 domain categories and extended `example_grid` records the full mathematical distortion vector simultaneously—$L_\infty$, `MAE`, `RMSE`, `NRMSE`, `PSNR`, `Bias`, `max_ulp`, `mean_ulp`, and `psd_err`—instead of relying on `PSNR` alone.
 
-| Codec Family & Mode | Expected $L_\infty$ Contract | Expected `PSD` Signature | Typical `ULP` / Bias Profile (Phase 3 `(verify)`) |
+| Codec Family & Mode | Expected $L_\infty$ Contract | Expected `PSD` Signature | Measured `ULP` / Error Profile (`distortion_results.parquet`, Phase 3) |
 | :--- | :--- | :--- | :--- |
-| **`LERC` / `LERC_ZSTD`** (`MAX_Z_ERROR` $\epsilon$) | Strictly $\le \epsilon$ pointwise | Flat quantization floor; slight step comb | Bounded ULP; zero systematic bias if centered `(verify)` |
-| **`SZ3` (`ABS` $\epsilon$)** | Strictly $\le \epsilon$ via outlier bypass | Preserves sharp edges; spline residual roll-off | Bounded ULP; outlier points exact `(verify)` |
-| **`ZFP` (`fixed-accuracy` / `fixed-rate`)** | Transform block error; non-strict in `accuracy` | $4\times 4$ block harmonic floor at low bitrates | Smooth exponent/mantissa truncation `(verify)` |
-| **`JPEG-1` / `WebP` (Lossy)** | Unbounded ($L_\infty \gg \mathrm{RMSE}$ on sharp edges) | Strong high-freq roll-off + $8\times 8$ block peaks | `uint8` domain only; clamping bias near `0`/`255` `(verify)` |
-| **`JPEG 2000` `9/7` / `HTJ2K`** | Unbounded pointwise; Gibbs ringing near cliffs | Smooth subband attenuation; zero block grid | Global ringing spikes near `NoData` boundaries `(verify)` |
+| **`LERC` / `LERC_ZSTD`** (`MAX_Z_ERROR` $\epsilon$) | Strictly $\le \epsilon$ pointwise | Flat quantization floor; slight step comb | `2.452 bpp` overall / `5.558 bpp` `f32`; `15` non-trivial `~1-ULP` rounding exceedances (`<=1.56x` of `134` runs) |
+| **`SZ3` (`ABS` $\epsilon$)** | Strictly $\le \epsilon$ via outlier bypass | Preserves sharp edges; spline residual roll-off | `3.735 bpp` all / `3.761 bpp` `f32`, median `linf = 0.01`, `psnr = 77.68 dB` (`Chapter 26`) |
+| **`ZFP` (`fixed-accuracy` / `fixed-rate`)** | Transform block error; bounded in `accuracy` | $4\times 4$ block harmonic floor at low bitrates | `accuracy`: `9.359 bpp`, `linf = 0.0027`, **`0` violations** (`NaN`-free); `rate`: `4.000 bpp`, `linf = 2.555` |
+| **`JPEG-1` / `WebP` (Lossy)** | Unbounded ($L_\infty \gg \mathrm{RMSE}$ on sharp edges) | Strong high-freq roll-off + $8\times 8$ block peaks | `uint8` only (`jpeg1_420`: `0.298 bpp`, `linf = 58`; `webp_lossy`: `0.038 bpp`, `linf = 60`) |
+| **`JPEG 2000` `9/7` / `HTJ2K`** | Unbounded pointwise; Gibbs ringing near cliffs | Smooth subband attenuation; zero block grid | `jp2k_97_rlcp`: `0.265 bpp`, `linf = 4`, `psnr = 60.77`; `htj2k`: `linf = 255` across edge sweeps (`Ch 26`) |
 
-: Expected mathematical distortion signatures across codec families (Phase 3 `distortion_results.parquet` empirical entries marked `(verify)`). {#tbl-ch10-codec-signatures}
+: Measured mathematical distortion signatures across codec families (`bench/results/distortion_results.parquet`, Phase 3). {#tbl-ch10-codec-signatures}
 
 ## Media, Hardware & Access {#sec-ch10-media-hardware}
 
@@ -238,5 +239,4 @@ Extend the script by computing the 2D `np.fft.fft2` magnitude spectrum of each p
 
 ## References {#sec-ch10-references}
 
-::: {#refs}
-:::
+All primary works cited in this chapter are consolidated in the book's [References](../references.qmd) chapter (see also [Appendix J](../appendices/app-j-bibliography.qmd) for curated further reading).

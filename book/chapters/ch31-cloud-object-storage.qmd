@@ -1,11 +1,11 @@
 ---
-title: "Chapter 31: Object Storage and Cloud-Optimized Architectures"
+title: "Object Storage and Cloud-Optimized Architectures"
 subtitle: "Part VII — Random Access, Storage Media, and Cloud-Native Reading"
 ---
 
-**In this chapter.** Moving petabytes of satellite imagery and climate model arrays onto AWS S3, Google Cloud Storage (`GCS`), and Azure Blob Storage replaces microsecond POSIX `lseek()` calls with stateless HTTP `Range` (`206 Partial Content`) round trips carrying `10--80 ms` Time-to-First-Byte (`TTFB`) latency and per-request API billing. Using `244` live localhost `/vsicurl/` HTTP measurements inside `bench/results/random_access.parquet` alongside normative byte layouts from OGC COG 1.0 (`21-026`), `PMTiles v3`, `Zarr v3` (`ZEP 2` sharding), `HTJ2K`, and `Kerchunk`/`VirtualiZarr`, this chapter explains how front-loaded header placement, range coalescing, HTTP/2 connection pooling, `EMPTY_DIR` sidecar suppression, and binary shard suffix indexes collapse `226`-request file scans down to `1--2` HTTP calls—eliminating `9+`-second TTFB stalls, preventing `LIST` enumeration storms, balancing `BIP`/`BSQ` spectral interleaving, and cutting object-store request overhead without downloading entire gigabyte objects first.
+**In this chapter.** Moving petabytes of satellite imagery and climate model arrays onto AWS S3, Google Cloud Storage (`GCS`), and Azure Blob Storage replaces microsecond POSIX `lseek()` calls with stateless HTTP `Range` (`206 Partial Content`) round trips carrying `10--80 ms` Time-to-First-Byte (`TTFB`) latency and per-request API billing. Using `244` live localhost `/vsicurl/` HTTP measurements inside `bench/results/random_access.parquet` alongside normative byte layouts from OGC COG 1.0 (`21-026`), `PMTiles v3`, `Zarr v3` (`ZEP 2` sharding), `HTJ2K`, and `Kerchunk`/`VirtualiZarr`, this chapter explains how front-loaded header placement, range coalescing, HTTP/2 connection pooling, `EMPTY_DIR` sidecar suppression, and binary shard suffix indexes collapse `226`-request file scans down to `1--2` HTTP calls—eliminating `9+`-second TTFB stalls, preventing `LIST` enumeration storms, balancing `BIP`/`BSQ` spectral interleaving, and cutting object-store request overhead without downloading entire gigabyte objects first. Relevant to **Track B (Geospatial & Remote Sensing)**, **Track C (Scientific Computing)**, and **Track E (Full Reference)**.
 
-## 31.1 Core Intuition: High TTFB Latency Turns Small Random Reads Into Performance Collapse {#sec-ch31-intuition}
+## Core Intuition: High TTFB Latency Turns Small Random Reads Into Performance Collapse {#sec-ch31-intuition}
 
 Consider why a compression layout that screams on local NVMe storage can grind to a halt the instant you upload it to S3 or GCS:
 
@@ -18,7 +18,7 @@ If a legacy un-pyramided GeoTIFF spreads Image File Directories (`IFDs`) at the 
 On object storage, **request count beats compression ratio** whenever chunks drop below a few hundred kilobytes. Paying `40 ms` TTFB to fetch a `4 KiB` chunk yields an effective link throughput of `0.1 MB/s` even on a `100 Gbps` cloud VPC! Cloud-native formats pack headers upfront (`COG`, `PMTiles`) or bundle thousands of small chunks inside single large shard objects (`Zarr v3`).
 :::
 
-## 31.2 Worked Example: HTTP `Range` Request Counts Across Striped TIFF, COG, Zarr v2/v3, and HTJ2K {#sec-ch31-worked}
+## Worked Example: HTTP `Range` Request Counts Across Striped TIFF, COG, Zarr v2/v3, and HTJ2K {#sec-ch31-worked}
 
 Let us trace concrete HTTP round-trip measurements from our local `RangeCountingHTTPServer` (`bench/probes/random_access.py`, producing the `244` `/vsicurl/` rows inside `bench/results/random_access.parquet`) together with our companion analytical TTFB demo (`code/ch31/cloud_range_demo.py`):
 
@@ -42,7 +42,7 @@ Let us trace concrete HTTP round-trip measurements from our local `RangeCounting
 Consider a `(64, 64)` Zarr v3 shard with `(32, 32)` inner chunks (`2 x 2 = 4` chunks per shard) using little-endian `uint64` + `crc32c` (`ZEP 2` normative example [@ch31_zarr_sharding]): the index occupies exactly $4 \times 16 + 4 = 68\text{ bytes}$ (`(offset, nbytes)` pairs plus a `4`-byte checksum), placed by default at `index_location="end"`. Reading an inner tile requires just one suffix range request (`Range: bytes=-68`) followed by an exact `Range: bytes=offset-(offset+nbytes-1)` fetch—while `0xFFFFFFFFFFFFFFFF` sentinel pairs indicate an all-`fill_value` (`NoData`) inner chunk requiring **zero payload download**!
 :::
 
-## 31.3 Deep Technical Foundations: Cloud Object Physics, Request Packing & Virtualization [*] {#sec-ch31-theory}
+## Deep Technical Foundations: Cloud Object Physics, Request Packing & Virtualization [*] {#sec-ch31-theory}
 
 Cloud object stores (AWS S3 [@ch31_aws_s3_perf], Google Cloud Storage [@ch31_gcs_downloads], Azure Blob Storage [@ch31_azure_get_blob]) share an HTTP/1.1 & HTTP/2 REST semantic model:
 
@@ -69,7 +69,7 @@ Three physical laws dictate performance (`Durbin, Quinn & Shum 2020` [@ch31_durb
    * **`HTJ2K` Byte-Range Streaming (`T.814`) [@ch31_itu_t814]:** When ordered `RPCL`/`RLCP`, resolution packets and code-block precincts sit sequentially inside a single file, enabling dynamic HTTP `Range` subband streaming without storing duplicate overview pixels (`Chapter 16` & `Chapter 29`).
 4. **Virtualizing Legacy Petabytes (`Kerchunk` & `VirtualiZarr`):** Petabyte `HDF5` / `NetCDF-4` / `GRIB2` meteorological archives suffer terrible S3 latency because `HDF5` scatters dataset headers and v1/v2 B-trees across dozens of dependent pointer hops. Instead of transcoding every file on disk, **`Kerchunk`** [@ch31_kerchunk_repo] and **`VirtualiZarr`** [@ch31_virtualizarr_repo] parse each archival file *once*, extract exact `(url, offset, length)` byte-range coordinates for every compressed chunk alongside its codec filter metadata (`zlib`/`blosc`/`shuffle`), and serialize a virtual Zarr reference catalog (`.json` or `.parquet`). Cloud readers then fetch raw chunk bytes directly via single HTTP `206` `Range` requests—bypassing `libhdf5` pointer chasing completely!
 
-## 31.4 Benchmark Spotlight: Localhost HTTP `/vsicurl/` & Cloud Read Patterns {#sec-ch31-benchmark}
+## Benchmark Spotlight: Localhost HTTP `/vsicurl/` & Cloud Read Patterns {#sec-ch31-benchmark}
 
 @tbl-ch31-http contrasts actual measured `/vsicurl/` HTTP `Range` request counts (`http_range_requests`), wall-clock time, and read amplification across `244` HTTP rows inside `bench/results/random_access.parquet`:
 
@@ -194,13 +194,13 @@ Look closely at the software driver layer sitting between your cloud object buck
 2. **Memory Budgeting Under Concurrency:** Beware an unnoticed OOM multiplier in serverless tile renderers: `64` async concurrent `16 MiB` S3 range fetches buffer **`1.0 GiB` of raw compressed payload in flight *before* decompression** even allocates output NumPy arrays! Always bound max in-flight concurrency (`max_concurrency=16`) alongside chunk size so container memory stays safely below cgroup kill limits (`Chapter 36`).
 3. **Validating Cloud-Native Compliance in CI:** Run `rio cogeo validate` / `validate_cloud_optimized_geotiff.py` on every exported `.tif` and verify `zarr.json` + shard tail indexes (`index_location="end"` vs. `"start"`) on every `.zarr` publish job before registering assets into STAC catalogs. Automated CI gatekeepers that verify IFD byte ordering, internal overview completeness (`2x..16x`), non-`LIST` read behavior (`GDAL_DISABLE_READDIR_ON_OPEN=EMPTY_DIR`), and shard index integrity catch silent performance regressions immediately at ingest time—before petabytes of mis-indexed data hit production analytics buckets.
 
-## 31.5 Media, Hardware & Access {#sec-ch31-media-hardware}
+## Media, Hardware & Access {#sec-ch31-media-hardware}
 
 * **Egress vs. Request Billing Economics (`Chapter 41`):** Public cloud object stores (`AWS S3` Standard) charge roughly `$0.0004` per `1,000` `GET` requests plus up to `$0.09/GB` internet egress (`0` inside same-region compute). Issuing `226` uncoalesced `GET`s per `crop_256` request at `100` million tile views costs **`$9,040` in `GET` API fees alone**, whereas `COG` (`2` GETs) or `Zarr v3` sharding slashes API fees by **`99%`**!
 * **Range Coalescing Gap Thresholds (`VSI_CACHE` & `fsspec`):** Coalescing nearby ranges within a configurable gap (e.g., merging two tile reads separated by `<= 32 KiB` of unwanted bytes into one `Range` fetch) deliberately trades trivial extra bytes (`<= 32 KiB` extra wire transfer takes `< 0.33 ms` at `100 MB/s`) to eliminate an entire `40 ms` `TTFB` round trip. Always tune coalescing thresholds against link bandwidth and `TTFB` rather than assuming `0%` wasted bytes is optimal.
 * **Connection Pooling & `HTTP/2` Multiplexing:** Under `libcurl` (`GDAL`) or `aiohttp`/`obstore` (`Zarr`/`VirtualiZarr`), keep persistent HTTP keep-alive connection pools (`4--16` concurrent TCP/HTTP2 streams per worker) so TLS handshakes (`~80--150 ms`) occur once per worker rather than on every tile! Notice `RangeCountingHTTPServer` inside `bench/probes/random_access.py` forces `Connection: close` cleanly for deterministic per-probe socket accounting; production cloud workers must enable keep-alive (`GDAL_HTTP_MAX_RETRY`, `CPL_VSIL_CURL_CACHE_SIZE`). In distributed Kubernetes or serverless autoscaling pools, pre-warming connection pools across a small pool of persistent tile workers keeps p99 cold-start latency stable even during abrupt burst traffic spikes across regional cloud object buckets.
 
-## 31.6 Failure, Security & Lineage {#sec-ch31-failure-security}
+## Failure, Security & Lineage {#sec-ch31-failure-security}
 
 ::: {.callout-important title="Cloud Storage Failure, Security & Consistency Risks"}
 1. **Bucket Listing & IAM Credential Leakage (`GDAL_DISABLE_READDIR_ON_OPEN`):** Without `GDAL_DISABLE_READDIR_ON_OPEN=EMPTY_DIR`, `/vsicurl/` and `/vsis3/` attempt directory `LIST` requests (`s3:ListBucket`) to discover `.ovr` / `.aux.xml` sidecars—both leaking sensitive bucket-enumeration failures in `403 AccessDenied` logs and multiplying request counts. Lock IAM read policies to strict object `GetObject` prefixes and configure GDAL read-dir suppression explicitly.
@@ -208,7 +208,7 @@ Look closely at the software driver layer sitting between your cloud object buck
 3. **Kerchunk Reference Drift:** Virtual `Kerchunk`/`VirtualiZarr` catalogs break immediately if anyone modifies, re-packs, or deletes source `NetCDF`/`HDF5` objects on S3 without regenerating the reference store; treat virtualized source prefixes as immutable (`WORM` / Object Lock) and embed `SHA-256` or `ETag` digests inside STAC `file:checksum` metadata (`Chapter 37`).
 :::
 
-## 31.7 Try It Yourself {#sec-ch31-try-it}
+## Try It Yourself {#sec-ch31-try-it}
 
 Run [`code/ch31/cloud_range_demo.py`](../../code/ch31/cloud_range_demo.py) and its unit tests [`code/ch31/test_ch31.py`](../../code/ch31/test_ch31.py) to observe live HTTP/1.1 `Range` request counts and transferred bytes on a real localhost server (`RangeCountingHTTPServer`) comparing `Striped TIFF` vs. `COG` (`256x256` + overviews) and `Zarr v2` vs. `Zarr v3 Sharded`:
 
@@ -219,14 +219,14 @@ Run [`code/ch31/cloud_range_demo.py`](../../code/ch31/cloud_range_demo.py) and i
 
 Look closely at `ReadOnlyHTTPZarrStore` in `code/ch31/cloud_range_demo.py`: it translates `Zarr v3` `RangeByteRequest`, `OffsetByteRequest`, and `SuffixByteRequest` (`bytes=-N` for shard indexes!) directly into standard HTTP `Range` headers and measures exact simulated `40 ms` TTFB cloud latency. Next, contrast the HTTP request logs between the `16`-row striped TIFF (full-strip downloads and scattered reads) and the `256 x 256` Cloud Optimized GeoTIFF (`2` compact GET calls per crop or `8x` overview). Repeating these measurements across `100` tiles demonstrates concretely why header-first packing (`COG`, `PMTiles`), suffix-indexed sharding (`Zarr v3`), and virtualized range catalogs (`Kerchunk`, `VirtualiZarr`) dominate object-store economics—cutting both cloud tail latency and API request billing by one to two orders of magnitude while preserving seamless interactive random access across remote research teams, edge map renderers, and multi-worker serverless batch analytics running over shared object buckets worldwide.
 
-## 31.8 Key Takeaways {#sec-ch31-takeaways}
+## Key Takeaways {#sec-ch31-takeaways}
 
 * **High `TTFB` (`10--80 ms`) turns HTTP request count into the primary bottleneck on object storage:** Coalesce nearby ranges and aim for `8--16 MB` parallel fetches when streaming bulk data (`AWS S3`), or `<= 2` coalesced `Range` calls per viewport crop (`COG` / `PMTiles v3`).
 * **Uncompressed band-interleaved `GTiff` triggers `226` HTTP `GET`s on a `224`-band cube (`473 ms` local, `9+ s` on cloud):** Pre-packing COG IFDs upfront (`21-026`) and choosing `INTERLEAVE=PIXEL` or `ZSTD` reduces crop/overview queries cleanly to `2` `GET`s (`read_amp = 0.51--0.84`).
 * **`Zarr v3` `sharding_indexed` (`ZEP 2`) solves `Zarr v2`'s millions-of-objects explosion:** A single `68`-byte-scale suffix index read (`Range: bytes=-N`) maps thousands of small inner chunks inside one large shard object with optional `crc32c` integrity and `0`-byte skipped `fill_value` sentinels.
 * **`Kerchunk` & `VirtualiZarr` unlock cloud-native reads on immutable legacy `HDF5`/`GRIB2` archives:** By indexing byte ranges externally, readers avoid rewriting petabytes while bypassing high-latency B-tree pointer chasing. Always pair virtualized stores with immutable object keys, regional worker colocation, and explicit CI checks (`validate_cloud_optimized_geotiff.py` / `zarr.json` validation) so cloud egress, TTFB tail latency, and API billing remain strictly predictable in production.
 
-## 31.9 Exercises {#sec-ch31-exercises}
+## Exercises {#sec-ch31-exercises}
 
 ### Novice
 
@@ -243,9 +243,8 @@ Look closely at `ReadOnlyHTTPZarrStore` in `code/ch31/cloud_range_demo.py`: it t
 5. **Kerchunk Virtual Catalog Prototype:** Generate a `10`-timestep `NetCDF-4` / `HDF5` chunked `(10, 256, 256)` file, inspect exact physical `(offset, length)` byte extents via `h5py.id.get_chunk_info()`, export a minimal JSON byte-range map, and read slice `[4, 64:128, 64:128]` strictly via HTTP `206` `Range` requests on `RangeCountingHTTPServer` + `zlib.decompress`—confirming **zero `libhdf5` reads over HTTP** and bit-exact equality.
 6. **PMTiles Hilbert Clustering Analysis:** Implement a `64 x 64` 2D Hilbert curve index `(x, y) -> d` alongside row-major ordering `(y * 64 + x)`. Pack `4,096` compressed `4 KiB` map tiles into an in-memory object, run `100` random `4 x 4` viewport queries coalescing gaps `<= 16 KiB`, and measure average `HTTP GET` requests per viewport under row-major vs. Hilbert layout.
 
-## 31.10 References {#sec-ch31-references}
+## References {#sec-ch31-references}
 
 Primary cloud-storage specifications (`OGC COG 1.0`, `PMTiles v3`, `Zarr v3 Core`, `ZEP 2` sharding), HTTP byte-range guidelines (`AWS S3`, `Google Cloud Storage`, `Azure Blob Storage`, `GDAL /vsicurl/`), virtualization toolkits (`Kerchunk`, `VirtualiZarr`), wavelet byte-range streaming standards (`HTJ2K`), and peer-reviewed NASA/cloud-native format evaluation studies cited across Chapter 31's latency, amplification, and cost models are listed below. In production cloud deployments, pair these primary protocol references directly with live `CPL_CURL_VERBOSE` and `obstore` request-count telemetry so chunk boundaries, shard sizes, and HTTP coalescing thresholds match real object-store physics continuously:
 
-::: {#refs}
-:::
+All primary works cited in this chapter are consolidated in the book's [References](../references.qmd) chapter (see also [Appendix J](../appendices/app-j-bibliography.qmd) for curated further reading).

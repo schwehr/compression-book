@@ -1,11 +1,11 @@
 ---
-title: "Chapter 27: Code Complexity, Implementation Burden, and Ecosystem Footprint"
+title: "Code Complexity, Implementation Burden, and Ecosystem Footprint"
 subtitle: "Part VI — Empirical Benchmark Design, Evaluation, and Language Impacts"
 ---
 
-**In this chapter.** Compression benchmarks obsess over `0.2 bpp` differences in rate-distortion curves while ignoring an equally decisive operational reality: a codec that demands **334,667 lines of C** to implement costs orders of magnitude more to audit, port to radiation-hardened FPGAs, sandbox against memory-corruption CVEs, or re-implement inside a constrained spacecraft or browser runtime than a **312-line** format. Beyond raw source lines, deeply tangled parser branches (`cyclomatic_max`) and dozens of transitive shared-library `.so` linkages govern vulnerability blast radius and container cold-start bloat. Using our empirical upstream source census across all `20` core libraries (`bench/results/complexity_census.csv`, measured directly from cloned upstream C/C++/Rust repositories alongside `lizard` cyclomatic complexity, compiled Python `.so` shared-library `ldd` trees, and normative IETF RFC page lengths), this chapter builds a quantitative complexity budget separating auditable clean-room workhorses from massive multimedia stacks.
+**In this chapter.** Compression benchmarks obsess over `0.2 bpp` differences in rate-distortion curves while ignoring an equally decisive operational reality: a codec that demands **334,667 lines of C** to implement costs orders of magnitude more to audit, port to radiation-hardened FPGAs, sandbox against memory-corruption CVEs, or re-implement inside a constrained spacecraft or browser runtime than a **312-line** format. Beyond raw source lines, deeply tangled parser branches (`cyclomatic_max`) and dozens of transitive shared-library `.so` linkages govern vulnerability blast radius and container cold-start bloat. Using our empirical upstream source census across all `20` core libraries (`bench/results/complexity_census.csv`, measured directly from cloned upstream C/C++/Rust repositories alongside `lizard` cyclomatic complexity, compiled Python `.so` shared-library `ldd` trees, and normative IETF RFC page lengths), this chapter builds a quantitative complexity budget separating auditable clean-room workhorses from massive multimedia stacks. Relevant to **Track D (Security, Forensics, Resilience & Preservation)** and **Track E (Full Reference)**.
 
-## 27.1 Core Intuition: Why a 100k-LOC Codec Has Hidden Operational Costs {#sec-ch27-intuition}
+## Core Intuition: Why a 100k-LOC Codec Has Hidden Operational Costs {#sec-ch27-intuition}
 
 Suppose two engineering teams propose formats for a mission-critical satellite downlink or security-sensitive document ingestion service:
 
@@ -21,7 +21,7 @@ When we clone the actual upstream repositories evaluated inside `bench/metrics/c
 Code size is not vanity metrics—it is a proxy for **clean-room buildability**, **CVE vulnerability surface**, **compile-time toolchain friction**, and **long-term digital preservation**. A 300-LOC format with a 2-page specification can be reconstructed cleanly 50 years from now even if every C compiler changes; a 335,000-LOC video standard relies on enduring industrial stewardships and continuous fuzzing infrastructure (`Chapter 36` & `Chapter 39`).
 :::
 
-## 27.2 Worked Example: Comparing Clean-Room `QOI` Against `OpenJPEG` and `libaom` {#sec-ch27-worked}
+## Worked Example: Comparing Clean-Room `QOI` Against `OpenJPEG` and `libaom` {#sec-ch27-worked}
 
 Let us trace how source code size (`c_cpp_rust_loc`), branch density (McCabe cyclomatic complexity `CCN` [@ch27_mccabe1976]), shared-library dependencies (`ldd`), and specification length combine into our **`clean_room_score` (1--5)** rubric (`bench/metrics/complexity.py`), verified hands-on via `code/ch27/complexity_census_demo.py`:
 
@@ -42,7 +42,7 @@ Let us trace how source code size (`c_cpp_rust_loc`), branch density (McCabe cyc
 4. **Frontier Multimedia Beast (`libjxl` `89,728` LOC & `AV1_AOM` `334,667` LOC, Score `1`):**
    * Implementing `JPEG XL` [@ch27_libjxl_repo] cleanly from scratch means handling modular prediction trees, `XYB` perceptual scaling, `VarDCT` variable block sizes (`2x2` to `256x256`), `ANS` entropy tables, adaptive splines, and noise synthesis (**`89,728` LOC**, `12` `.so` deps). Implementing full `AV1` (`aom/av1` [@ch27_aom_repo]) multiplies that by nearly `4x` again (**`334,667` LOC** across recursive superblock partitions, CDEF, loop restoration, film grain synthesis, and multi-symbol CDF arithmetic coding)—why **only three independent production encoders (`aom`, `SVT-AV1`, `rav1e`)** exist worldwide despite open specifications!
 
-## 27.3 Deep Technical Foundations: Measuring Complexity, Cyclomatic Density & Dependency Risk [*] {#sec-ch27-theory}
+## Deep Technical Foundations: Measuring Complexity, Cyclomatic Density & Dependency Risk [*] {#sec-ch27-theory}
 
 Software engineering quantifies maintenance and audit cost along four orthogonal dimensions implemented cleanly inside `bench/metrics/complexity.py`:
 
@@ -55,7 +55,7 @@ Software engineering quantifies maintenance and audit cost along four orthogonal
 Every single library scoring `3--5` in our census (`QOI` `312`, `libaec` `2,373`, `zfp` `4,216`, `sperr` `4,669`, `charls` `5,981`, `sz3` `6,993`, `lerc` `8,441`, `libdeflate` `8,911`, `lz4` `8,980`, plus Rust `pcodec` `11,313`) sits right around or under `~10,000` lines of source code! Below `10k` LOC, a two-person team can audit every line, write a `Rust` or `Wuffs` safe port, or compile straight to freestanding `wasm32` / FPGA HLS (`Chapter 28` & `Chapter 34`). Above `30k` LOC (`openjpeg`, `zstd`, `libtiff`, `libwebp`, `libjxl`, `aom`), teams almost universally reuse battle-tested upstream C/C++/Rust libraries rather than writing independent decoders.
 :::
 
-## 27.4 Benchmark Spotlight: Complete 20-Library Complexity Census {#sec-ch27-benchmark}
+## Benchmark Spotlight: Complete 20-Library Complexity Census {#sec-ch27-benchmark}
 
 @fig-ch27-complexity plots non-comment source lines (`c_cpp_rust_loc`) for the `15` largest libraries in our Phase 3 empirical census (`bench/results/complexity_census.csv`); all `20` libraries—including the `5` sub-`6,000`-LOC libraries (`QOI`, `libaec`, `zfp`, `sperr`, `charls`)—alongside `cyclomatic_max` and `ldd` shared-library counts appear in @tbl-ch27-census.
 
@@ -207,7 +207,7 @@ Consider an institutional architecture review comparing two lossless archive cho
 
 Across all `20` libraries in our census, four clean quantitative thresholds separate operational tiers: (1) **`< 1,000` LOC** (`QOI`: `312` LOC) permits single-day manual audits and clean-room ports; (2) **`2,000--12,000` LOC** (`libaec`, `zfp`, `sperr`, `charls`, `sz3`, `lerc`, `libdeflate`, `lz4`, `pcodec`) yields modular scientific/entropy engines auditable within weeks; (3) **`25,000--60,000` LOC** (`libpng`, `c-blosc2`, `openjpeg`, `openjph`, `zstd`, `libtiff`, `libwebp`) marks mature industrial libraries requiring `OSS-Fuzz` and strict sandboxing; and (4) **`> 80,000` LOC** (`libjxl`: `89,728`, `aom/av1`: `334,667`) demands dedicated upstream codec maintenance teams. When communicating these trade-offs across cross-functional engineering, product, and compliance teams, pair every proposed compression migration (`Chapter 41`) with three explicit rows from `complexity_census.csv`: core `c_cpp_rust_loc`, worst-case branch density `cyclomatic_max`, and linked shared-library count `shared_lib_deps`. Documenting complexity debt upfront alongside `bpp` and `MB/s` turns invisible long-term security and portability risks into explicit, reviewable architectural decisions.
 
-## 27.5 Media, Hardware & Access (With Required Measurement Caveats) {#sec-ch27-media-hardware}
+## Media, Hardware & Access (With Required Measurement Caveats) {#sec-ch27-media-hardware}
 
 ::: {.callout-warning title="Complexity Census Scope & Attribution Caveats"}
 1. **AVIF Container vs. AV1 Codec Split (`libavif-muxer` + `aom`):** `complexity_census.csv` intentionally separates **`AVIF` (`libavif-muxer`, `19,765` LOC)**—the ISOBMFF container muxer/demuxer—from **`AV1_AOM` (`aom/av1`, `334,667` LOC)**—the actual AV1 intra/inter video codec core. Combined, full AVIF image decoding inside `libavif` + `aom` relies on **`>354,000` LOC** unless paired with a lighter AV1 decoder such as `dav1d`.
@@ -219,7 +219,7 @@ Notice how cleanly complexity drives hardware target feasibility (`Part VIII`):
 * **FPGAs & Space ASICs (`Chapter 34`):** Spaceborne missions adopt `CCSDS 121.0` (`libaec` `2,373` LOC) or `123.0` precisely because a tiny finite-state predictor + Rice coder maps cleanly into hundreds of FPGA slices, whereas implementing `libjxl` (`89,728` LOC) or `AV1` (`334,667` LOC) in RTL requires massive multi-million-dollar video-SoC verification budgets.
 * **Pure-Language Web/Browser Sandbox Portability:** Notice `Pcodec` (`11,313` lines of safe Rust, `cyclomatic_max = 12`) vs. `libtiff` (`52,998` C LOC, `cyclomatic_max = 319`, `14` `.so` libs): clean modular control flow directly simplifies compiling safe WebAssembly (`wasm32`) workers and avoiding `unsafe` memory corners (`Chapter 28` & `Chapter 36`).
 
-## 27.6 Failure, Security & Lineage {#sec-ch27-failure-security}
+## Failure, Security & Lineage {#sec-ch27-failure-security}
 
 ::: {.callout-important title="Attack Surface Multipliers Exposed by Cyclomatic Spikes"}
 1. **Why `cyclomatic_max > 150` Predicts Parser CVEs:** Inspect the top `cyclomatic_max` peaks in @tbl-ch27-census: `libtiff` (`319`), `openjpeg` (`244`), `libpng` (`187`), `aom` (`168`), `libavif` (`156`), `libjxl` (`139`). Historical critical memory corruption advisories (`Chapter 36` and `Appendix F`—including `CVE-2023-4863` in `libwebp` Huffman parsing, heap overflows in `OpenJPEG`, and IFD strip/tile size mismatches in `libtiff`) repeatedly arise in complex header-parsing and table-building functions where `100+` tangled conditional branches defeat manual human code review.
@@ -227,7 +227,7 @@ Notice how cleanly complexity drives hardware target feasibility (`Part VIII`):
 3. **Long-Term Archival Decodability Risk (`Chapter 39`):** For 50-year climate, cultural-heritage, or legal archives, storing scientific rasters in `10k`-LOC-class or compact RFC-backed formats (`DEFLATE` 18 pages, `ZSTD` 43 pages, `LERC` `8.4k` LOC, `ZFP` `4.2k` LOC) sharply reduces the risk of losing decoder reproducibility compared to opaque proprietary 300k-LOC bitstreams.
 :::
 
-## 27.7 Try It Yourself {#sec-ch27-try-it}
+## Try It Yourself {#sec-ch27-try-it}
 
 Run the companion complexity analyzer [`code/ch27/complexity_census_demo.py`](../../code/ch27/complexity_census_demo.py) and its unit tests [`code/ch27/test_ch27.py`](../../code/ch27/test_ch27.py):
 
@@ -238,14 +238,14 @@ Run the companion complexity analyzer [`code/ch27/complexity_census_demo.py`](..
 
 The script compiles and verifies our clean-room `38`-line C `QOI` decoder (`qoi_decode_rgb24`, `NLOC = 38`, `ccn_max = 12`), runs live `lizard` static analysis across local Python modules in `bench/`, and inspects `ldd` shared-library dependency trees on installed `imagecodecs._*` extensions directly on your host machine. Inspect how `qoi_decode_rgb24()` maps opcode tags directly to pixel shifts, then compare `lizard`'s function-level report across compact C modules versus multi-thousand-line wavelet bindings. Practicing source-complexity triage alongside shared-library `ldd` inspection turns abstract software-architecture hygiene into a concrete engineering skill you can run inside any repository in under five seconds before adopting a new file format or dependency tree, revealing immediately when a small convenience dependency quietly pulls megabytes of legacy C++ parser state or dozens of transitive shared-object bindings into mission-critical containers.
 
-## 27.8 Key Takeaways {#sec-ch27-takeaways}
+## Key Takeaways {#sec-ch27-takeaways}
 
 * **Codec implementation size spans `>1,000x` (`312` to `334,667` LOC):** Clean-room workhorses (`QOI` `312`, `libaec` `2,373`, `zfp` `4,216`, `sperr` `4,669`, `charls` `5,981`, `sz3` `6,993`, `lerc` `8,441`, `libdeflate` `8,911`, `lz4` `8,980`) live below `10k` LOC; perceptual multimedia codecs (`libjxl` `89,728`, `aom/av1` `334,667`) require massive C/C++ verification infrastructure.
 * **Branch tangling (`cyclomatic_max`) flags security hotspots:** High complexity peaks in `libtiff` (`319`), `openjpeg` (`244`), and `libpng` (`187`) correlate directly with parser maintenance burden, whereas Rust `pcodec` achieves `cyclomatic_max = 12` at `11,313` LOC.
 * **Container libraries inherit transitive `.so` bloat:** `imagecodecs._tiff` pulls `14` shared libraries and `imagecodecs._jpegxl` pulls `12`, vs. `3` runtime libraries for `QOI` and `4` for `libdeflate`/`zstd`/`lz4`.
 * **Never extrapolate compression complexity from muxer wrappers alone:** Account for both container muxers (`libavif-muxer` `19,765` LOC) and the underlying video core (`aom/av1` `334,667` LOC) before budgeting clean-room reimplementation or sandbox audits.
 
-## 27.9 Exercises {#sec-ch27-exercises}
+## Exercises {#sec-ch27-exercises}
 
 ### Novice
 
@@ -262,9 +262,8 @@ The script compiles and verifies our clean-room `38`-line C `QOI` decoder (`qoi_
 5. **Clean-Room Rust Port Effort Estimation:** Write a 60-line safe Rust implementation (`no_std` compatible, zero `unsafe` blocks) matching `qoi_decode_rgb24()` bit for bit on `chelsea_cat.png`. Compare compiled stripped WASM (`wasm32-unknown-unknown`) binary size against C `-Os` (`wasm` or native `.o`) and verify overflow-safe arithmetic using `wrapping_add`.
 6. **Dependency Tree Pruning for Hardened `libtiff` Containers:** Inspect `ldd` outputs on a system `libtiff` (`gdalinfo` / `imagecodecs._tiff`) and design a stripped CMake/Meson configuration enabling *only* `UNCOMPRESSED`, `ZSTD`, and `LERC` while disabling `JPEG`, `WebP`, `JBIG`, and `LZMA`. Quantify the reduction in `.so` TCB edges and transitive CVE surface.
 
-## 27.10 References {#sec-ch27-references}
+## References {#sec-ch27-references}
 
 Primary upstream repositories, IETF specification documents, shared-library dependency references, and software complexity measurement literature cited in Chapter 27—covering minimal clean-room coders (`QOI`, `libaec`, `ZFP`, `SPERR`, `CharLS`, `LERC`, `SZ3`, `LZ4`, `libdeflate`, `Pcodec`), mature industrial compression and wavelet libraries (`libpng`, `zstd`, `c-blosc2`, `OpenJPEG`, `OpenJPH`, `libwebp`, `libtiff`), large multimedia frameworks (`libjxl`, `libavif`, `aom`), and McCabe cyclomatic complexity theory—are listed below:
 
-::: {#refs}
-:::
+All primary works cited in this chapter are consolidated in the book's [References](../references.qmd) chapter (see also [Appendix J](../appendices/app-j-bibliography.qmd) for curated further reading).

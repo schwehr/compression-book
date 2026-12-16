@@ -1,11 +1,11 @@
 ---
-title: "Chapter 13: Bi-Level, Document, Line-Art, and Palette Codecs"
+title: "Bi-Level, Document, Line-Art, and Palette Codecs"
 subtitle: "Part IV — Major Raster Image Compression Algorithms in Use"
 ---
 
 **In this chapter.** Photographs vary smoothly across shades of light, but a huge share of the world's most critical rasters—architectural CAD blueprints, scanned engineering plans, nautical charts, categorical land-cover maps, desktop screenshots, and user-interface icons—are fundamentally *discrete*: flat runs of pure color, razor-sharp 1-pixel edges, repeated typographic glyphs, and sparse indexed palettes. Compressing these images with smooth wavelets or `8×8` DCTs smears crisp strokes into ringing halos while failing to match the ratios of simple run-length or dictionary schemes. Starting from physical intuition and tracing a complete byte-for-byte `QOI` encoding by hand, this chapter dissects `PackBits`, `CCITT Group 3` (`T.4` MH/MR) and `Group 4` (`T.6` MMR), `JBIG` (`T.82`), `JBIG2` (`T.88`) symbol matching, `GIF89a` (`LZW`), `PNG` Third Edition (scanline filters `0..4`, `Adam7`, `cICP`/`mDCV`/`APNG`), `WebP` lossless (`VP8L`), and `QOI`. Relevant to **Track A (Zero-to-Practitioner)**, **Track D (Security & Preservation)**, and **Track E (Full Reference)**.
 
-## 13.1 Core Intuition: Exploiting Sparsity, Runs, and Repeated Glyphs {#sec-ch13-intuition}
+## Core Intuition: Exploiting Sparsity, Runs, and Repeated Glyphs {#sec-ch13-intuition}
 
 Imagine faxing an architectural floor plan across a telephone line in 1980, or streaming a 4K software dashboard over a remote desktop session today. Nearly 95% of the architectural blueprint is blank white paper (`0`), punctuated by thin 1-pixel black ink walls and repeating dimension labels (`"12'-0"`, `"DOOR"`, `"WALL"`). Similarly, 90% of a code editor screenshot consists of solid flat background rectangles, sharp 1-pixel window borders, and repeating anti-aliased glyphs (`e`, `t`, `a`, `o`) rendered from the exact same subpixel font rasterizer.
 
@@ -20,7 +20,7 @@ Why do classic photographic transforms struggle here? A `1`-pixel step edge betw
 Think of **line-art and UI compression** as giving directions along a city street grid rather than painting a watercolor: you do not specify the brightness of every paving stone along Fifth Avenue—you say *"walk straight 400 meters, turn left at the 1-pixel black curb, and paste the letter `A` from pocket slot 12."* Whenever an image has exact flat fills, crisp edges, or repeating symbols, discrete structural coding beats continuous transform approximation on both file size and exact fidelity.
 :::
 
-## 13.2 Worked Example: Hand-Tracing `QOI` Byte Opcodes on a `4×2` RGBA Patch {#sec-ch13-worked}
+## Worked Example: Hand-Tracing `QOI` Byte Opcodes on a `4×2` RGBA Patch {#sec-ch13-worked}
 
 The **Quite OK Image Format (`QOI`)** [@ch13_szablewski_qoi] fits its entire specification on a single page and its clean-room encoder/decoder in roughly 300 lines of C. Let us encode a concrete $4 \times 2$ `uint8` RGBA UI patch (`32` raw bytes) entirely by hand and verify every single output byte against [`code/ch13/qoi_trace.py`](../../code/ch13/qoi_trace.py).
 
@@ -49,7 +49,7 @@ Let us verify the arithmetic of three key steps in @tbl-ch13-qoi-trace:
 
 Summing the payload bytes yields `fe 64 78 8c 76 c1 ab 75 0d c0 ff c8 32 0a 80` (`15` bytes—matching [`code/ch13/qoi_trace.py`](../../code/ch13/qoi_trace.py) bit for bit!), plus the 14-byte header and 8-byte `0x00..01` end marker (`37` bytes total on a tiny 8-pixel patch where headers dominate, shrinking dramatically on full-screen `1920×1080` UI screenshots).
 
-## 13.3 Bi-Level and Document Codecs: `PackBits`, `CCITT T.4/T.6`, `JBIG`, and `JBIG2` [*] {#sec-ch13-bilevel}
+## Bi-Level and Document Codecs: `PackBits`, `CCITT T.4/T.6`, `JBIG`, and `JBIG2` [*] {#sec-ch13-bilevel}
 
 Before continuous-tone grayscale displays became cheap, document scanning, engineering CAD plots, and facsimile machines needed compact lossless compression for 1-bit (`black/white`) bitmaps at `200–600 DPI`.
 
@@ -91,7 +91,7 @@ When should a practitioner pick each bi-level codec?
 **Never Enable Lossy `JBIG2` Pattern Matching on Engineering Drawings, Legal Documents, or Medical Forms:** Even a `0.1%` symbol-substitution rate can silently turn dimension `6.85 mm` into `8.85 mm` on a CAD blueprint while preserving crisp, razor-sharp typography that fools human proofreaders completely. If using `JBIG2`, enforce strictly **lossless generic/refinement coding** (`lossless=True`) or verify pixel-by-pixel zero difference (`L_inf == 0`).
 :::
 
-## 13.4 Palette and Scanline-Filter Codecs: `GIF` (`LZW`) and `PNG` {#sec-ch13-gif-png}
+## Palette and Scanline-Filter Codecs: `GIF` (`LZW`) and `PNG` {#sec-ch13-gif-png}
 
 When rasters step beyond `1`-bit monochrome to indexed palettes (`2..256` colors), UI graphics, or `8/16`-bit RGB/RGBA, two web pioneers—`GIF` and `PNG`—dominate legacy and modern workflows.
 
@@ -133,7 +133,7 @@ Three additional `PNG` mechanisms matter for systems engineers:
 * **PNG Third Edition (`w3.org/TR/png-3/`):** Formally standardizes **Animated PNG (`APNG`: `acTL`/`fcTL`/`fdAT`)**, embedded `eXIf` metadata, and High Dynamic Range / Wide Color Gamut signaling via **`cICP`** (4-byte Coding Independent Code Points for `Rec. 2100 PQ`/`HLG`), **`mDCV`**, and **`cLLI`** chunks.
 * **Sub-Byte Packing Trap:** On `1`, `2`, and `4`-bit grayscale or indexed `PNG`s, multiple pixels pack MSB-first into each byte before filtering (`Filter` always operates byte-by-byte, never across sub-byte nibbles!). Consequently, spatial prediction (`Sub`/`Up`/`Paeth`) on `4`-bit images compares adjacent *byte pairs* rather than individual nibbles—another reason `Filter 0` frequently outperforms `Paeth` on sub-byte maps.
 
-## 13.5 Modern Lossless Screen and Graphics Codecs: `WebP` Lossless (`VP8L`) and `QOI` {#sec-ch13-webp-qoi}
+## Modern Lossless Screen and Graphics Codecs: `WebP` Lossless (`VP8L`) and `QOI` {#sec-ch13-webp-qoi}
 
 While `PNG` remains universally supported, its byte-oriented scanline filters and 1990s `DEFLATE` backend leave two major gaps: mediocre compression on complex RGBA graphics and slow single-threaded `zlib` encode/decode speeds. Two modern lossless formats attack opposite corners of that Pareto frontier:
 
@@ -173,15 +173,17 @@ When decoding speed and clean-room auditability matter more than squeezing the f
 
 ## Benchmark Spotlight {#sec-ch13-benchmark}
 
+<!-- bench:query file="bench_results.parquet" filter="codec=='jxl_modular' and domain=='12_maps_charts_weather' and threads==1" metric="ratio" agg="median" expected="264.66" tol="0.5" -->
+<!-- bench:query file="bench_results.parquet" filter="codec=='gtiff_zstd_9' and domain=='12_maps_charts_weather' and threads==1" metric="ratio" agg="median" expected="118.19" tol="0.5" -->
 Phase 3 (`bench/results/bench_results.parquet`) evaluates `PackBits`, `CCITT3`/`CCITT4`, `JBIG2`, `GIF`, `PNG` (filters `0..4` & adaptive), `WebP` lossless, `QOI`, and `JPEG XL Modular` across CAD blueprints, UI screenshots, maps/charts, and rasterized vectors.
 
-| Corpus Category | Expected Size Winner (`bpp`, Phase 3 `(verify)`) | Expected Throughput Winner (`MB/s`, `(verify)`) | Key Failure / Trap to Watch |
+| Corpus Category | Measured Size Leader (`ratio` / `bpp`, `1T`) | Measured Throughput Leader (`MB/s`, `1T`) | Key Failure / Trap Observed |
 | :--- | :--- | :--- | :--- |
-| **1-Bit CAD / Blueprints** | `JBIG2` (lossless) $\prec$ `CCITT4` $\prec$ `PNG (1-bit)` `(verify)` | `CCITT4` / `PackBits` `(verify)` | Lossy `JBIG2` symbol substitution on numerals |
-| **Screenshots & UI** | `WebP` lossless / `JXL Modular` $\prec$ `PNG (Paeth)` `(verify)` | `QOI` (`>10×` faster than `PNG`) `(verify)` | `JPEG 4:2:0` chroma bleed; `WebP` `EXACT=0` zeroing hidden RGB |
-| **Indexed Maps (`NLCD`)** | `WebP` (`ColorIndexing`) / `PNG (Filter 0)` `(verify)` | `QOI` / `PNG (Filter 0)` `(verify)` | `PNG Paeth` expanding palette indices; `GIF LZW` penalty |
+| **1-Bit CAD / Blueprints** (`11_cad_blueprints`) | `gtiff_zstd_22` `729.52x` (`0.01 bpp`); `gtiff_zstd_9` `542.49x`; `gtiff_ccittfax4` **`367.18x`** (`0.02 bpp`) | `blosc2_zstd_noshuffle` `5,905.7 MB/s` dec; `gtiff_zstd_9` `1,641.0`; **`gtiff_ccittfax4`** **`1,456.7 MB/s`** | Lossy `JBIG2` symbol substitution on numerals (`Chapter 39`) |
+| **Screenshots & UI** (`08_ui_screenshots`) | **`webp_lossless`** **`379.33x`** (`0.17 bpp`); `tiff_jxl` `194.29x`; `jxl_modular` `170.50x` | `QOI` **`991.2 MB/s` enc / `1,333 MB/s` dec** overall (vs. `PNG` `156 MB/s` enc) | `JPEG 4:2:0` chroma bleed; `WebP` `EXACT=0` zeroing hidden RGB |
+| **Maps & Charts** (`12_maps_charts_weather`) | **`webp_lossless`** **`879.52x`** (`mean, n=2`; range `99.90x–1,659.14x`, `0.04 bpp`); `jxl_modular` `264.66x` (`0.03 bpp`); `gtiff_zstd_9` `118.19x` | `webp_lossless` **`1,050.2 MB/s` dec** (`mean, n=2`); `gtiff_zstd_9` `332.3 MB/s` | `PNG Paeth` expanding palette indices; `GIF LZW` penalty |
 
-: Expected lossless ratio and speed hierarchy across bi-level, palette, and UI domains (Phase 3 values marked `(verify)`). {#tbl-ch13-benchmark-spotlight}
+: Measured lossless ratio and speed hierarchy across bi-level, palette, and UI domains (`bench/results/bench_results.parquet`, Phase 3 `1T`). {#tbl-ch13-benchmark-spotlight}
 
 ## Media, Hardware & Access {#sec-ch13-media-hardware}
 
@@ -239,5 +241,4 @@ Try generating a `512×512` synthetic UI screenshot (solid background + colored 
 
 ## References {#sec-ch13-references}
 
-::: {#refs}
-:::
+All primary works cited in this chapter are consolidated in the book's [References](../references.qmd) chapter (see also [Appendix J](../appendices/app-j-bibliography.qmd) for curated further reading).

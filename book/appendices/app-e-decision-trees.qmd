@@ -1,11 +1,11 @@
 ---
-title: "Appendix E: Printable Decision Trees and Domain Selection Playbooks"
+title: "Printable Decision Trees and Domain Selection Playbooks"
 subtitle: "One-page operational checklists across lossless, bounded-lossy, perceptual, cloud, spaceborne, and archival workflows"
 ---
 
 This appendix translates the theoretical, algorithmic, and systems principles of Parts I–XI into six printable decision trees and quick-selection playbooks. Every recommendation guards against silent domain traps such as chroma bleed, `NoData` ringing, floating-point mantissa bottlenecks, and unverified archival hazards.
 
-## E.1 Lossless Raster and Scientific Array Selection {#sec-app-e-lossless}
+## Lossless Raster and Scientific Array Selection {#sec-app-e-lossless}
 
 ```text
 START: Must reconstruction be bit-exact (or NaN-payload exact)?
@@ -34,7 +34,7 @@ START: Must reconstruction be bit-exact (or NaN-payload exact)?
 
 : Lossless raster and multidimensional array selection summary. {#tbl-app-e-lossless}
 
-## E.2 Error-Bounded Lossy Scientific Compression {#sec-app-e-lossy-science}
+## Error-Bounded Lossy Scientific Compression {#sec-app-e-lossy-science}
 
 ```text
 START: Can the workflow tolerate bounded precision reduction?
@@ -59,7 +59,7 @@ START: Can the workflow tolerate bounded precision reduction?
 
 : Error-bounded lossy scientific compression playbook. {#tbl-app-e-lossy-science}
 
-## E.3 Perceptual Web, Photography, and HDR Imagery {#sec-app-e-perceptual}
+## Perceptual Web, Photography, and HDR Imagery {#sec-app-e-perceptual}
 
 ```text
 START: Human viewing target (web, editorial photography, HDR display)
@@ -79,7 +79,7 @@ START: Human viewing target (web, editorial photography, HDR display)
 
 - **Rule of thumb:** Switch chroma subsampling from `4:2:0` to `4:4:4` (or `XYB` / `Modular` [@app_e_jpegxl]) immediately whenever images contain crisp colored UI text, thin map labels, or vector overlays.
 
-## E.4 Cloud-Native Random Access and Overview Pyramids {#sec-app-e-cloud}
+## Cloud-Native Random Access and Overview Pyramids {#sec-app-e-cloud}
 
 ```text
 START: Dataset lives on S3 / GCS / Azure Blob; clients slice subsets or zoom
@@ -104,7 +104,7 @@ START: Dataset lives on S3 / GCS / Azure Blob; clients slice subsets or zoom
 
 : Cloud-native container and chunk-sizing matrix. {#tbl-app-e-cloud}
 
-## E.5 Spaceborne, Low-Bandwidth, and High-Corruption Links {#sec-app-e-space}
+## Spaceborne, Low-Bandwidth, and High-Corruption Links {#sec-app-e-space}
 
 ```text
 START: Power-constrained onboard instrument or noisy RF/optical link (BER > 0)
@@ -122,7 +122,7 @@ START: Power-constrained onboard instrument or noisy RF/optical link (BER > 0)
 
 - **Hard constraint:** Never span a single stateful arithmetic or `LZ77` dictionary stream across an unframed noisy channel; isolate independent reset frames and pair coarse base layers with stronger `FEC` protection.
 
-## E.6 Security, Compliance, and Long-Term Archival Horizons {#sec-app-e-archival}
+## Security, Compliance, and Long-Term Archival Horizons {#sec-app-e-archival}
 
 ```text
 START: Untrusted external inputs OR 50+ year preservation mandate (OAIS / LoC / NARA)
@@ -149,5 +149,4 @@ START: Untrusted external inputs OR 50+ year preservation mandate (OAIS / LoC / 
 
 ## References {#sec-app-e-references}
 
-::: {#refs}
-:::
+All primary works cited in this appendix are consolidated in the book's [References](../references.qmd) chapter (see also [Appendix J](app-j-bibliography.qmd) for curated further reading).

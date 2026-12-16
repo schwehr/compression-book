@@ -1,9 +1,9 @@
 ---
 title: "Economics, Energy, and Production Migration Playbooks"
-subtitle: "Cloud TCO equations, LTO-9 shoe-shining economics, NVMe/CPU energy payback, and zero-downtime migration gates"
+subtitle: "Part X — Cloud TCO equations, LTO-9 shoe-shining economics, NVMe/CPU energy payback, and zero-downtime migration gates"
 ---
 
-**In this chapter.** Choosing a raster or array compression format is an economic and systems-engineering problem as much as an information-theoretic one: gigabytes saved on disk mean little if extreme encoding presets burn more cloud CPU dollars or watt-hours than storage ever costs, or if thousands of tiny unsharded chunks trigger crippling object-store request bills. We begin by decomposing Total Cost of Ownership (TCO) across storage residency, HTTP `GET` request volume, internet egress, and compute/energy amortization. Next, we analyze exact break-even read-count and migration payback thresholds, contrast `LTO-9` magnetic tape shoe-shining economics against pre-compressed archives, and examine NVMe flash wear and memory-wall bandwidth trade-offs. Finally, we provide concrete zero-downtime migration playbooks—covering striped TIFF to `COG`, `HDF5` to `Zarr v3` sharded arrays, and legacy `DICOM` to `HTJ2K`—complete with dual-read validation and automated CI quality gates.
+**In this chapter.** Choosing a raster or array compression format is an economic and systems-engineering problem as much as an information-theoretic one: gigabytes saved on disk mean little if extreme encoding presets burn more cloud CPU dollars or watt-hours than storage ever costs, or if thousands of tiny unsharded chunks trigger crippling object-store request bills. We begin by decomposing Total Cost of Ownership (TCO) across storage residency, HTTP `GET` request volume, internet egress, and compute/energy amortization. Next, we analyze exact break-even read-count and migration payback thresholds, contrast `LTO-9` magnetic tape shoe-shining economics against pre-compressed archives, and examine NVMe flash wear and memory-wall bandwidth trade-offs. Finally, we provide concrete zero-downtime migration playbooks—covering striped TIFF to `COG`, `HDF5` to `Zarr v3` sharded arrays, and legacy `DICOM` to `HTJ2K`—complete with dual-read validation and automated CI quality gates. Relevant to **Track B (Geospatial & Remote Sensing)** and **Track E (Full Reference)**.
 
 ## Core Intuition {#sec-ch41-intuition}
 
@@ -15,7 +15,7 @@ In production cloud and on-premises archives, **raw disk bytes are often the sma
 2. **Compute vs. compression ratio is sharply non-linear (`Zstd -22` vs. `-3`):** Pushing an ultra-heavy entropy compressor like `LZMA` or `Zstd` level `22` to squeeze an extra $4\%$ disk reduction at $8\times$ lower encode throughput can easily cost more in cloud CPU core-hours than the $4\%$ storage discount ever recovers over five years, especially on hot ephemeral datasets!
 3. **Physical media invert naive assumptions:** On an `LTO-9` magnetic tape drive, sending uncompressible pre-compressed archives can *protect* mechanical health at moderate NAS speeds, whereas sending raw compressible streams that saturate drive LZ compression drops physical tape demand below the drive's minimum streaming floor and triggers damaging shoe-shining [@ch41_lto9]. Similarly, on NVMe flash and DRAM, fast parallel decompression *expands* effective I/O bandwidth and reduces NAND write amplification (`WAF`) [@ch41_alted2010; @ch41_bjorling2021].
 
-## 41.1 Total Cost of Ownership (TCO) and Energy Payback Equations {#sec-ch41-tco}
+## Total Cost of Ownership (TCO) and Energy Payback Equations {#sec-ch41-tco}
 
 Let an archive contain $S_{\text{raw}}$ gibibytes (`GiB`) of uncompressed raster or tensor data. Selecting a codec and container yields net compression ratio $c \ge 1$ (compressed size $S_c = S_{\text{raw}} / c$), monthly fractional egress $f_{\text{eg}} \ge 0$, monthly API/HTTP `GET` request count $N_{\text{GET}}$, encoder throughput $T_{\text{enc}}$ ($\text{MiB/s}$ per CPU core), and decoder throughput $T_{\text{dec}}$.
 
@@ -69,7 +69,7 @@ Wait before defaulting to maximum compression flags in batch pipelines: ultra-hi
 
 : Economic and energy operating regimes across lossless and error-bounded compression tiers. {#tbl-ch41-economic-regimes}
 
-## 41.2 Physical Media Economics: `LTO-9` Tape and NVMe/DRAM Bandwidth {#sec-ch41-media-econ}
+## Physical Media Economics: `LTO-9` Tape and NVMe/DRAM Bandwidth {#sec-ch41-media-econ}
 
 Physical storage economics differ sharply between sequential magnetic tape libraries and solid-state memory/NVMe hierarchies.
 
@@ -98,7 +98,7 @@ Inside solid-state NVMe servers and compute nodes, compression yields two direct
 When evaluating any cloud or NVMe codec upgrade, always compute @eq-ch41-effective-bw using *measured decoder throughput* on target worker concurrency. Paying a slightly lower compression ratio ($2.5\times$ instead of $3.2\times$) to jump from $1.5\text{ GB/s}$ serial decoding to $24\text{ GB/s}$ parallel SIMD decoding turns CPU-starved analytics back into I/O-saturated pipelines.
 :::
 
-## 41.3 Migration Playbooks and Automated CI Quality Gates {#sec-ch41-playbooks}
+## Migration Playbooks and Automated CI Quality Gates {#sec-ch41-playbooks}
 
 Migrating a live multi-terabyte or petabyte scientific archive cannot happen by overwriting files in place with `gdal_translate` and crossing fingers. Three concrete playbooks cover the vast majority of real-world format transitions.
 
@@ -243,5 +243,4 @@ Explore sensitivity inside `code/ch41/tco_migration_model.py`:
 
 ## References {#sec-ch41-references}
 
-::: {#refs}
-:::
+All primary works cited in this chapter are consolidated in the book's [References](../references.qmd) chapter (see also [Appendix J](../appendices/app-j-bibliography.qmd) for curated further reading).

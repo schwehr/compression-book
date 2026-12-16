@@ -1,11 +1,11 @@
 ---
-title: "Chapter 16: Wavelet Image Codecs — JPEG 2000, HTJ2K, ECW, and MrSID"
+title: "Wavelet Image Codecs — JPEG 2000, HTJ2K, ECW, and MrSID"
 subtitle: "Part IV — Major Raster Image Compression Algorithms in Use"
 ---
 
 **In this chapter.** Wavelet codecs replace fixed $8\times 8$ block transforms with multi-resolution subband decompositions that deliver both lossless integer reconstruction and graceful quality or resolution scalability inside a single bitstream. We begin with an intuitive picture of how multi-scale wavelets eliminate blocking artifacts and enable instant low-resolution previews without storing separate thumbnail pyramids. Next, we trace an 8-pixel integer CDF 5/3 lifting step by hand and inspect how progression orders (`LRCP` versus `RPCL`) rearrange packets on disk. In the advanced starred sections, we unpack the full `JPEG 2000` Part 1 architecture (`ISO/IEC 15444-1` / `ITU-T T.800`): tiles, precincts, code-blocks, `EBCOT` Tier-1 MQ arithmetic coding, `PCRD-opt` rate-distortion truncation, and Part 2 multi-component transforms. We then examine High-Throughput JPEG 2000 (`HTJ2K`, Part 15 / `OpenJPH`), which replaces serial MQ coding with `FBCOT` for an order-of-magnitude speedup while preserving bit-exact transcoding to Part 1, alongside `OpenJPEG`, `Grok`, `Kakadu`, proprietary `ECW`/`MrSID` architectures, and `NITF 2.1` (`MIL-STD-2500C`) defense containers. Suitable for Track A (skipping `[*]`), Track B, Track D, and Track E.
 
-## 16.1 Core Intuition: Multi-Resolution Subbands Without Block Boundaries {#sec-ch16-intuition}
+## Core Intuition: Multi-Resolution Subbands Without Block Boundaries {#sec-ch16-intuition}
 
 When you zoom heavily into a low-bitrate `JPEG-1` photograph, the image fractures into an $8\times 8$ grid of square tiles. Every $8\times 8$ Discrete Cosine Transform (DCT) block is transformed and quantized in isolation, so smooth brightness ramps across block edges snap into visible stair-steps. Worse, if you want a $4\times$ zoomed-out overview of a $65{,}536 \times 65{,}536$ satellite mosaic stored in classic JPEG, the decoder must either read and inverse-transform the entire image or rely on an external container (such as a Cloud Optimized GeoTIFF pyramid) that duplicates extra downsampled overview images inside the file.
 
@@ -26,11 +26,11 @@ This structural elegance explains why JPEG 2000 became the archival and operatio
 
 ---
 
-## 16.2 Worked Example: Integer 5/3 Lifting, RCT, and `LRCP` vs. `RPCL` Byte Layouts {#sec-ch16-worked}
+## Worked Example: Integer 5/3 Lifting, RCT, and `LRCP` vs. `RPCL` Byte Layouts {#sec-ch16-worked}
 
 Before diving into bit-plane state machines, let us trace two concrete hand calculations that govern every lossless and cloud-streamed JPEG 2000 file: exact integer **CDF 5/3 lifting** and **packet progression ordering**.
 
-### 16.2.1 Hand-Tracing Reversible 1D CDF 5/3 Lifting
+### Hand-Tracing Reversible 1D CDF 5/3 Lifting
 
 Suppose we have an 8-pixel scanline row of unsigned integers:
 
@@ -73,7 +73,7 @@ $$s_0[k] = s[k] - \left\lfloor \frac{d[k-1] + d[k] + 2}{4} \right\rfloor, \qquad
 
 Checking $k = 2$: $s_0[2] = 21 - \lfloor (2 + 2 + 2)/4 \rfloor = 21 - 1 = 20$, and then $d_0[2] = 2 + \lfloor (20 + 13)/2 \rfloor = 2 + 16 = 18$. Every single integer bit is recovered identically—even with division rounding—because the encoder and decoder compute the *exact same floor term* from the unchanged phase!
 
-### 16.2.2 Ordering Packets on Disk: `LRCP` vs. `RPCL`
+### Ordering Packets on Disk: `LRCP` vs. `RPCL`
 
 A JPEG 2000 codestream is sliced along four axes: **Quality Layer ($L$)**, **Resolution Level ($R$)**, **Component/Band ($C$)**, and **Spatial Position / Precinct ($P$)**. Every `(L, R, C, P)` tuple forms one **packet** on disk. The 4-letter **progression order** selects the nesting of the four `for` loops when writing packets sequentially:
 
@@ -105,11 +105,11 @@ When paired with `PLT` (Packet Length, Tile-part header `0xFF58`) or `TLM` (Tile
 
 ---
 
-## 16.3 Deep Technical Foundations: JPEG 2000 Part 1 & Part 2 [*] {#sec-ch16-jp2k}
+## Deep Technical Foundations: JPEG 2000 Part 1 & Part 2 [*] {#sec-ch16-jp2k}
 
 JPEG 2000 (`ISO/IEC 15444-1` / `ITU-T T.800`) is formally a two-tier coding system built around **EBCOT** (**Embedded Block Coding with Optimal Truncation**), introduced by David Taubman [@ch16_taubman2000ebcot]. Rather than compressing an entire subband as one monolithic entropy stream, JPEG 2000 partitions the image hierarchically so every spatial neighborhood can be independently decoded and rate-truncated.
 
-### 16.3.1 Partition Hierarchy: Tiles, Subbands, Precincts, and Code-Blocks
+### Partition Hierarchy: Tiles, Subbands, Precincts, and Code-Blocks
 
 1. **Tiles:** The reference grid is optionally split into non-overlapping rectangular tiles (e.g., $1024 \times 1024$ in `JP2OpenJPEG`). Each tile is transformed and coded completely independently, bounding RAM during streaming and isolating bit errors—at the cost of slight tile-boundary artifacts at very low bitrates.
 2. **Components & Color Transforms:** Before the spatial DWT, 3-band RGB/multispectral inputs undergo a point-wise inter-component transform [@ch16_itu_t800]:
@@ -126,7 +126,7 @@ JPEG 2000 (`ISO/IEC 15444-1` / `ITU-T T.800`) is formally a two-tier coding syst
      Notice the dead-zone width around zero is $2\Delta_b$ (twice as wide as non-zero bins of width $\Delta_b$), aggressively zeroing near-zero noise coefficients while reconstructing non-zero bins at midpoint $(q + 0.5 \cdot \operatorname{sign}(q))\Delta_b$ (or bias-adjusted $r\Delta_b$).
 4. **Precincts & Code-Blocks:** Each resolution level is partitioned into **precincts** (spatial groupings spanning the `LH`, `HL`, `HH` subbands of that resolution), and each subband within a precinct is partitioned into independent **code-blocks** (typically $64 \times 64$ or $32 \times 32$ coefficients, bounded by $2^{xc} \times 2^{yc} \le 4096$).
 
-### 16.3.2 EBCOT Tier-1 (MQ Bit-Plane Coding) and Tier-2 (`PCRD-opt`)
+### EBCOT Tier-1 (MQ Bit-Plane Coding) and Tier-2 (`PCRD-opt`)
 
 Every $64 \times 64$ code-block is coded independently from Most Significant Bit-plane (MSB) down to Least Significant Bit-plane (LSB) into an embedded bitstream:
 
@@ -154,13 +154,13 @@ Verified directly from `uclouvain/openjpeg` [`j2k.h`](https://github.com/uclouva
 
 ---
 
-## 16.4 High-Throughput JPEG 2000 (HTJ2K — ISO/IEC 15444-15) {#sec-ch16-htj2k}
+## High-Throughput JPEG 2000 (HTJ2K — ISO/IEC 15444-15) {#sec-ch16-htj2k}
 
 For twenty years, JPEG 2000 Part 1 carried an infamous operational reputation: *superb compression and scalability, painful CPU throughput*. The bottleneck was never the DWT—5/3 and 9/7 lifting vectorize cleanly on SSE2/AVX2/NEON CPUs. The bottleneck was **EBCOT Tier-1's serial MQ arithmetic coder**: updating `A`, `C`, and context probabilities bit by bit across three passes per bit-plane creates tight loop-carried data dependencies that defeat superscalar CPU execution and SIMD lanes.
 
 In 2019, ITU-T and ISO/IEC standardized **Part 15: High-Throughput JPEG 2000 (`HTJ2K`, `ITU-T T.814`)** [@ch16_itu_t814; @ch16_taubman2019htj2k], authored by Taubman, Naman, and Mathew. **HTJ2K preserves the outer Part 1 architecture**—same tiles, color transforms (`RCT`/`ICT`), `5/3` and `9/7` DWT, dead-zone quantization, precincts, code-blocks, `PCRD-opt` layers, progression orders (`RPCL`/`LRCP`), and `JP2`/`JPX` container boxes—and replaces **only the Tier-1 block coder** with **FBCOT** (**Fast Block Coder with Optimized Truncation**), except that HT code-blocks are only partially embedded (`1` HT Cleanup pass plus at most `2` fast refinement passes `SPP`/`MRP`), sacrificing fine-grained multi-layer SNR scalability unless transcoded back to Part 1 when incremental quality layers are needed.
 
-### 16.4.1 Inside FBCOT: One Cleanup Pass Split Into Parallel Byte Streams
+### Inside FBCOT: One Cleanup Pass Split Into Parallel Byte Streams
 
 Instead of three serial MQ-coded passes per bit-plane, an HT code-block encodes its highest-precision representation in a **single non-iterative cleanup pass** (plus optional fast `HT SigProp` and `HT MagRef` refinement passes using raw bit packing rather than arithmetic coding), grouping coefficients into $2\times 2$ quads and splitting the cleanup segment into three decoupled byte streams laid out as `MagSgn || [MEL -> ... <- VLC]`:
 
@@ -170,7 +170,7 @@ Instead of three serial MQ-coded passes per bit-plane, an HT code-block encodes 
 
 Why pack `MagSgn || [MEL -> ... <- VLC]` with `MEL` and `VLC` growing toward each other inside the trailing `Scup` suffix? Because the encoder encodes only a single 12-bit `Scup` suffix length in the final 2 bytes of the segment—eliminating multi-stream offset arrays from packet headers—while a decoder locates `Lcup - Scup` immediately, decodes `VLC` and `MEL` concurrently to compute exact bit counts, and unpacks `MagSgn` in wide 32-bit/64-bit register batches!
 
-### 16.4.2 Bit-Exact Part 1 $\leftrightarrow$ HTJ2K Lossless Transcoding
+### Bit-Exact Part 1 $\leftrightarrow$ HTJ2K Lossless Transcoding
 
 Because Part 1 and HTJ2K share identical DWT subbands, quantization step sizes, precincts, and packet structures, **an HTJ2K codestream can be transcoded to or from legacy JPEG 2000 Part 1 with zero pixel loss and without running the inverse DWT**: the transcoder simply decodes each $64\times 64$ code-block from MQ (`Part 1`) to quantized subband coefficients and re-encodes it with FBCOT (`HTJ2K`), or vice versa [@ch16_itu_t814; @ch16_taubman2019htj2k]. The typical coding-efficiency tradeoff of dropping adaptive arithmetic modeling is modest—roughly $5\%\text{–}7\%$ larger bitstreams at matched quality (and somewhat wider on synthetic noise-free gradients), in exchange for an order-of-magnitude speedup in software encode/decode throughput (`OpenJPH`).
 
@@ -180,9 +180,9 @@ Although HTJ2K uses `.jp2` and `.j2k` extensions and shares Part 1 markers, it s
 
 ---
 
-## 16.5 Implementations, Proprietary Wavelets (`ECW`, `MrSID`), and `NITF` Containers {#sec-ch16-ecosystem}
+## Implementations, Proprietary Wavelets (`ECW`, `MrSID`), and `NITF` Containers {#sec-ch16-ecosystem}
 
-### 16.5.1 Open-Source vs. Commercial JPEG 2000 Toolkits
+### Open-Source vs. Commercial JPEG 2000 Toolkits
 
 | Toolkit | Language & License | Part 1 / Part 15 Support | Key Architectural Characteristics |
 | :--- | :--- | :--- | :--- |
@@ -193,14 +193,14 @@ Although HTJ2K uses `.jp2` and `.j2k` extensions and shares Part 1 markers, it s
 
 : Comparison of major JPEG 2000 and HTJ2K software implementations. {#tbl-ch16-toolkits}
 
-### 16.5.2 Proprietary Geospatial Wavelets: `ECW` and `MrSID`
+### Proprietary Geospatial Wavelets: `ECW` and `MrSID`
 
 Before JPEG 2000 and Cloud Optimized GeoTIFFs matured, geospatial agencies relied heavily on two proprietary wavelet formats built specifically to display multi-gigabyte aerial orthophotos on 1990s desktop workstations with tiny RAM:
 
 * **ECW (Enhanced Compressed Wavelet, ERDAS / Hexagon)** [@ch16_gdal_ecw; @ch16_loc_ecw]: Originally created by Earth Resource Mapping (1998/1999), ECW executes a streaming unidirectional 2D DWT designed to stay inside L1/L2 CPU caches without writing intermediate DWT bands to disk—enabling giant mosaics to compress in a single pass. **ECW v2** is restricted to 8-bit bands, whereas **ECW v3** (2013) added 16-bit (`uint16`) radiometry, multispectral support, and alpha channels. While Hexagon supplies free read-only desktop SDKs, encoding and server-side redistribution require commercial licenses, preventing open-source distributions (such as default Linux OSGeo/Debian GDAL packages) from bundling ECW natively.
-* **MrSID (Multi-resolution Seamless Image Database, LizardTech / Extensis)** [@ch16_gdal_mrsid; @ch16_loc_mrsid]: Born from Los Alamos National Laboratory wavelet research (`1990s`), MrSID embeds a multi-resolution wavelet pyramid with spatial block indexing so GIS viewers pan and zoom rapidly. **MG2** (1998) carried a 2 GB file limit and 8-bit gray/24-bit RGB limits; **MG3** lifted the 2 GB ceiling and improved AOI cropping; **MG4** added multispectral/hyperspectral bands, alpha masks, and 3D LiDAR point-cloud compression. Like ECW, MrSID requires proprietary binary SDKs (`GDAL MrSID`), creating long-term migration pressure toward open `COG` and `HTJ2K` archives.
+* **MrSID (Multi-resolution Seamless Image Database, LizardTech / Extensis)** [@ch16_gdal_mrsid; @ch16_loc_mrsid]: Born from Los Alamos National Laboratory wavelet research (`1990s`), MrSID embeds a multi-resolution wavelet pyramid with spatial block indexing so GIS viewers pan and zoom rapidly. **MG2** (1998) carried a 2 GB file limit and 8-bit gray/24-bit RGB limits; **MG3** lifted the 2 GB ceiling and improved AOI cropping; **MG4** added multispectral/hyperspectral bands, alpha masks, and 3D lidar point-cloud compression. Like ECW, MrSID requires proprietary binary SDKs (`GDAL MrSID`), creating long-term migration pressure toward open `COG` and `HTJ2K` archives.
 
-### 16.5.3 Defense & Intelligence Imagery: `NITF 2.1` (`MIL-STD-2500C`)
+### Defense & Intelligence Imagery: `NITF 2.1` (`MIL-STD-2500C`)
 
 In defense and reconnaissance workflows, raw sensors rarely ship bare `.jp2` files. Instead, they wrap imagery inside **NITF 2.1** (**National Imagery Transmission Format**, `MIL-STD-2500C`) [@ch16_gdal_nitf] alongside Tagged Record Extensions (`TRE`s) for RPC sensor models, security markings, and vector overlays. Inside an NITF Image Subheader, the `IC` (Image Compression) field specifies the pixel payload codec: `NC` (uncompressed), `C3`/`M3` (JPEG), `C4` (Vector Quantization for legacy CADRG charts), and **`C8`** (JPEG 2000, governed by `NPJE` — *NSIF Preferred JPEG 2000 Encoding*, BIIF profile `BPJ2K01.x`, alongside sibling profile `EPJE` *Exploitation Preferred JPEG 2000 Encoding* — with `J2KLRA` layer-rate TREs).
 
@@ -212,6 +212,8 @@ Both `ECW` and `MrSID` demonstrate how proprietary compression algorithms can lo
 
 ## Benchmark Spotlight {#sec-ch16-benchmark}
 
+<!-- bench:query file="bench_results.parquet" filter="codec=='htj2k' and dtype=='int16' and threads==1 and mode_cfg.str.contains('true')" metric="ratio" agg="median" expected="7.973" tol="0.05" -->
+<!-- bench:query file="bench_results.parquet" filter="codec=='jp2k_53_rpcl' and threads==1" metric="ratio" agg="median" expected="5.948" tol="0.05" -->
 To isolate the structural tradeoff between Part 1 `EBCOT` (`OpenJPEG`) and Part 15 `HTJ2K` (`OpenJPH`), we first run our deterministic `code/ch16/wavelet_lifting_and_htj2k.py` companion check on a $256 \times 256$ `uint8` wrapping (`mod-256`) diagonal ramp with periodic `255 -> 0` wrap edges (`65,536 B` raw, lossless `5/3` reversible mode via `imagecodecs`, single-threaded local workstation run):
 
 * **OpenJPEG (`J2K` Part 1 lossless):** Deterministic size `3,451 B` ($19.0\times$, $0.42\text{ bpp}$), representative single-run timings `~7.4–14.2 ms` encode and `~1.4–2.3 ms` decode (bit-exact `True`).
@@ -219,7 +221,7 @@ To isolate the structural tradeoff between Part 1 `EBCOT` (`OpenJPEG`) and Part 
 
 Notice why this synthetic periodic ramp shows a larger relative byte gap (`0.42` vs `0.77 bpp`) than natural imagery ($5\%\text{–}7\%$): on clean predictable sawtooth ramps, adaptive MQ context modeling exploits near-deterministic bit patterns more aggressively than fixed `VLC` tables, whereas on real noisy EO/medical rasters the `FBCOT` overhead shrinks to a few percent while its decode speedup widens further on large tiles.
 
-Comprehensive Phase 3 corpus-wide evaluations across all 15 input domains, multi-megapixel tiles, and HTTP range-read amplification (`bench/results/bench_results.parquet`, `distortion_results.parquet`, and `random_access.parquet`) will populate the full Pareto comparison of `OpenJPEG`, `OpenJPH`, `JPEG XL`, and `COG` overviews `(verify)`.
+Comprehensive Phase 3 corpus-wide evaluations (`bench/results/bench_results.parquet`, `distortion_results.parquet`, and `random_access.parquet`, detailed in Chapters 25, 26, and 29) confirm that `HTJ2K` (`OpenJPH`, `247.7 MB/s` lossless decode at `2.702x`) outperforms classical `OpenJPEG` (`37.7 MB/s`) by **`6.6x`** while holding `openjpeg`-vs-`openjph` branch complexity lower (`max CCN = 97` vs. `244`, Chapter 27), and switching `LRCP` to `RLCP`/`RPCL` eliminates `10.14x`–`40.56x` `overview_4x`/`8x` read amplification.
 
 ---
 
@@ -301,5 +303,4 @@ Run the unit tests locally with:
 
 ## References {#sec-ch16-references}
 
-::: {#refs}
-:::
+All primary works cited in this chapter are consolidated in the book's [References](../references.qmd) chapter (see also [Appendix J](../appendices/app-j-bibliography.qmd) for curated further reading).

@@ -1,5 +1,5 @@
 ---
-title: "Appendix A: Master Chronological Timeline (1838--2026+)"
+title: "Master Chronological Timeline (1838--2026+)"
 subtitle: "Discoveries, publications, patent filings and expirations, open-source releases, and adoption lifespans"
 ---
 
@@ -7,7 +7,7 @@ subtitle: "Discoveries, publications, patent filings and expirations, open-sourc
 
 ---
 
-## A.1 Master Chronological Timeline (1838--2026+) {#sec-app-a-master}
+## Master Chronological Timeline (1838--2026+) {#sec-app-a-master}
 
 All US utility patent expirations below follow the Uruguay Round Agreements Act (URAA) rule verified in Chapter 39 and Appendix G: pre-1995-06-08 filings expire $\max(\text{grant} + 17\text{ yr},\text{ earliest non-provisional filing} + 20\text{ yr})$, whereas filings on or after 1995-06-08 expire 20 years from earliest effective filing subject to statutory adjustments.
 
@@ -69,27 +69,27 @@ All US utility patent expirations below follow the Uruguay Round Agreements Act 
 
 ---
 
-## A.2 Era Synthesis: From Telegraphy to Learned Storage {#sec-app-a-eras}
+## Era Synthesis: From Telegraphy to Learned Storage {#sec-app-a-eras}
 
-### A.2.1 Pre-Digital Analog & Early Signaling (1838--1947) {#sec-app-a-era1}
+### Pre-Digital Analog & Early Signaling (1838--1947) {#sec-app-a-era1}
 
 Every core principle of digital compression existed in physical form before Shannon's 1948 paper. Morse and Vail assigned shorter signals to common English letters (`E`, `T`) [@app_a_us1647a]; Bain rasterized 2D pages into synchronized electrical scan lines [@app_a_us5957a]; and Ives translated continuous photographic tone into high-frequency binary ink dot area modulation [@app_a_us237664a; @app_a_us245501a]. Nyquist [@app_a_nyquist1928] and Hartley [@app_a_hartley1928] quantified discrete signaling capacity and logarithmic symbol information twenty years before Shannon unified them.
 
-### A.2.2 Information Theory & Classical Algorithms (1948--1975) {#sec-app-a-era2}
+### Information Theory & Classical Algorithms (1948--1975) {#sec-app-a-era2}
 
 Between 1948 and 1974, almost all foundational mathematical tools were published openly without restrictive software patents: Shannon's entropy and rate--distortion bounds [@app_a_shannon1948; @app_a_shannon1959], Kraft--McMillan and Huffman prefix coding [@app_a_kraft1949; @app_a_mcmillan1956; @app_a_huffman1952], Lloyd--Max non-uniform quantization [@app_a_max1960; @app_a_lloyd1982], Golomb and Rice adaptive integer codes [@app_a_golomb1966; @app_a_rice1971; @app_a_rice1979], NTSC/G.711/Dolby perceptual bandwidth and dynamic-range warping [@app_a_bt470; @app_a_g711; @app_a_dolby1967], and the `DCT` [@app_a_ahmed1974].
 
-### A.2.3 Patent Thickets & International Standardization (1976--2008) {#sec-app-a-era3}
+### Patent Thickets & International Standardization (1976--2008) {#sec-app-a-era3}
 
 From the late 1970s through 2008, intellectual-property boundaries frequently dictated which mathematics reached open-source software. Arithmetic coding (`US4122440A`, `US4905297A`) [@app_a_us4122440a; @app_a_us4905297a] and dictionary compression (`US4464650A`, `US4558302A`, `US4814746A`, `US4701745A`, `US5016009A`) [@app_a_us4464650a; @app_a_us4558302a; @app_a_us4814746a; @app_a_us4701745a; @app_a_us5016009a] steered open communities toward `LZ77` + Huffman (`DEFLATE` / `PNG`) [@app_a_rfc1951; @app_a_rfc2083], away from `GIF` and baseline arithmetic `JPEG-1`. Proprietary wavelet patents (`US5710835A`, `US6201897B1`, `US6633688B1`, `US6778709B1`) [@app_a_us5710835a; @app_a_us6201897b1; @app_a_us6633688b1; @app_a_us6778709b1] similarly kept web browsers on baseline DCT `JPEG` while geospatial and medical pipelines adopted `GeoTIFF`, `HDF5`, `GDAL`, and `OpenJPEG` [@app_a_geotiff; @app_a_hdf5; @app_a_gdal; @app_a_openjpeg].
 
-### A.2.4 Royalty-Free Entropy, Cloud-Native & Physical Frontiers (2009--2026+) {#sec-app-a-era4}
+### Royalty-Free Entropy, Cloud-Native & Physical Frontiers (2009--2026+) {#sec-app-a-era4}
 
 After `US4905297A` expired in late 2008, Duda's `ANS` [@app_a_duda2009; @app_a_duda2013] bypassed arithmetic patent fears (`Zstd`, `JPEG XL`, `Pcodec`) [@app_a_zstd; @app_a_libjxl; @app_a_pcodec], though corporate `rANS` filings still prompted EFF scrutiny [@app_a_eff2018] and `US11234023B2` [@app_a_us11234023b2]. `HEVC` patent-pool fragmentation [@app_a_accessadvance] catalyzed `AOMedia` (`AV1`/`AVIF`) [@app_a_aom_lic], while the 2019 expiry of `US6778709B1` coincided with `HTJ2K` [@app_a_openjph]. In scientific and archival domains, cloud object-store physics elevated `OGC COG 1.0` [@app_a_cog], `Zarr v3` [@app_a_zarr], and `LERC`/`ZFP`/`SZ`/`MGARD`/`SPERR` [@app_a_lerc; @app_a_zfp2014; @app_a_sz2016; @app_a_mgard2019; @app_a_sperr2023], culminating in standardized `JPEG AI` [@app_a_jpegai_t840] and 10,000-year borosilicate optical glass storage [@app_a_silica2026].
 
 ---
 
-## A.3 Idea-to-Adoption Lag and Lifecycle Patterns {#sec-app-a-lifecycles}
+## Idea-to-Adoption Lag and Lifecycle Patterns {#sec-app-a-lifecycles}
 
 Four recurring lifecycle lags emerge across the 1838--2026+ record:
 
@@ -102,5 +102,4 @@ Four recurring lifecycle lags emerge across the 1838--2026+ record:
 
 ## References {#sec-app-a-references}
 
-::: {#refs}
-:::
+All primary works cited in this appendix are consolidated in the book's [References](../references.qmd) chapter (see also [Appendix J](app-j-bibliography.qmd) for curated further reading).

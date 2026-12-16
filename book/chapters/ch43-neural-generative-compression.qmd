@@ -1,9 +1,9 @@
 ---
 title: "Learned, Neural, and Generative Compression — Promise and Scientific Peril"
-subtitle: "Hyperprior variational autoencoders, implicit neural representations, JPEG AI, and the hallucination hazard"
+subtitle: "Part XI — Hyperprior variational autoencoders, implicit neural representations, JPEG AI, and the hallucination hazard"
 ---
 
-**In this chapter.** Learned neural codecs replace hand-engineered linear transforms and context tables with end-to-end differentiable encoders, entropy models, and generative decoders trained over millions of examples or overfitted per tile. We begin with the core architectural shift from fixed block DCTs and wavelets to nonlinear variational analysis transforms conditioned on scale hyperpriors, tracing how uniform-noise training relaxations optimize rate and distortion jointly. Next, we synthesize how learned hyperpriors, coordinate-based implicit neural representations (SIREN, COIN, COOL-CHIC), and the standardized ISO/IEC 6048 (JPEG AI) framework trade decoder complexity, encoder optimization time, and multi-task latent reuse. Finally, we examine GAN- and diffusion-based generative compression alongside Blau and Michaeli's Perception–Distortion trade-off, demonstrating why synthesizing realistic texture makes images look crisp to human eyes while injecting hallucinated elevation peaks, broken error bounds, and cross-platform arithmetic-coding hazards into scientific, geospatial, and medical pipelines.
+**In this chapter.** Learned neural codecs replace hand-engineered linear transforms and context tables with end-to-end differentiable encoders, entropy models, and generative decoders trained over millions of examples or overfitted per tile. We begin with the core architectural shift from fixed block DCTs and wavelets to nonlinear variational analysis transforms conditioned on scale hyperpriors, tracing how uniform-noise training relaxations optimize rate and distortion jointly. Next, we synthesize how learned hyperpriors, coordinate-based implicit neural representations (SIREN, COIN, COOL-CHIC), and the standardized ISO/IEC 6048 (JPEG AI) framework trade decoder complexity, encoder optimization time, and multi-task latent reuse. Finally, we examine GAN- and diffusion-based generative compression alongside Blau and Michaeli's Perception–Distortion trade-off, demonstrating why synthesizing realistic texture makes images look crisp to human eyes while injecting hallucinated elevation peaks, broken error bounds, and cross-platform arithmetic-coding hazards into scientific, geospatial, and medical pipelines. Relevant to **Track C (Scientific Computing)** and **Track E (Full Reference)**.
 
 ## Core Intuition {#sec-ch43-intuition}
 
@@ -26,7 +26,7 @@ where larger $\lambda$ trades higher bitrate for lower distortion $d(x, \hat{x})
 
 This architectural leap explains both the **promise** and the **scientific peril** of modern AI compression. When $d$ targets human perceptual realism and the dataset matches the training distribution (natural RGB photographs), learned hyperpriors and generative decoders routinely beat traditional linear transforms at sub-$0.25\text{ bpp}$ bitrates [@ch43_mentzer2020; @ch43_yang2023]. Yet the moment a neural codec leaves natural 8-bit photography—encountering `float32` ocean bathymetry, `NoData` masks, medical Hounsfield units, or radar phase fringes—an uncalibrated nonlinear generator cannot guarantee strict $L_{\infty}$ error bounds and may actively **hallucinate plausible but false measurements** [@ch43_blau2018].
 
-## 43.1 Replacing Hand-Crafted Transforms with Trained Neural Networks {#sec-ch43-hyperprior}
+## Replacing Hand-Crafted Transforms with Trained Neural Networks {#sec-ch43-hyperprior}
 
 Why does adding a small side-information **hyperprior** $\hat{z}$ dramatically improve compression ratio compared to a fixed factorized entropy model? Consider the spatial structure of transform coefficients in *any* image or geophysical grid. Even after decorrelating smooth gradients, high-amplitude features cluster spatially: edges, ocean fronts, mountains, and text strokes produce large latent variance in localized neighborhoods, while calm regions sit near zero. If a codec uses a single global probability model $p(\hat{y}_i)$ across the entire tensor, it must allocate a wide variance tail to absorb active edge regions, wasting bits on calm areas.
 
@@ -46,7 +46,7 @@ Subsequent architectures refined @eq-ch43-gaussian-convolved along two axes:
 During PyTorch training, adding uniform noise $\tilde{y} = y + \mathcal{U}(-0.5, 0.5)$ makes @eq-ch43-rd-lagrangian differentiable everywhere, because the marginal probability density of $\tilde{y}$ at integer points equals the exact discretized probability mass of hard rounding $\lfloor y \rceil$! At deployment time, however, the encoder MUST round deterministically to integers $\hat{y} = \lfloor y \rceil$ and drive a real discrete range/ANS coder using quantized integer CDF tables derived from @eq-ch43-gaussian-convolved [@ch43_balle2018; @ch43_begaint2020].
 :::
 
-## 43.2 Implicit Neural Representations and ISO/IEC 6048 (`JPEG AI`) {#sec-ch43-inr-jpegai}
+## Implicit Neural Representations and ISO/IEC 6048 (`JPEG AI`) {#sec-ch43-inr-jpegai}
 
 Standard VAE codecs pack tens of millions of learned convolutional parameters inside the global decoder software, forcing every edge device or browser to carry heavyweight tensor execution pipelines and suffer severe **out-of-distribution penalty** if asked to compress medical CT slices or synthetic elevation models never seen in training. Two contrasting neural directions address complexity and generalization differently: **overfitted Implicit Neural Representations (INRs)** and **standardized dual-purpose latent codecs (`JPEG AI`)**.
 
@@ -80,7 +80,7 @@ This mirrors the task-oriented rate-distortion principle: when 90% of camera str
 Notice the extreme asymmetry across rows in @tbl-ch43-paradigms. Standard VAEs (`bmshj2018`) run fast encoding and heavy convolutional decoding, whereas `COOL-CHIC` flips that asymmetry completely—spending seconds or minutes per tile optimizing tiny per-image weights during archival encoding so that millions of downstream edge CPUs can decode at $\sim 10^2\text{–}10^3\text{ MACs/pixel}$ without neural accelerators [@ch43_ladune2023].
 :::
 
-## 43.3 Diffusion Codecs, Compute Barriers, and the Hallucination Crisis {#sec-ch43-hallucination}
+## Diffusion Codecs, Compute Barriers, and the Hallucination Crisis {#sec-ch43-hallucination}
 
 Why stop at deterministic MSE or MS-SSIM synthesis decoders when generative models can synthesize photorealistic grass, bricks, waves, and hair from ultra-sparse codes? Both **GAN-based generative compression** (exemplified by `HiFiC` [@ch43_mentzer2020]) and **conditional diffusion codecs** (such as Yang and Mandt's Conditional Diffusion Compression `CDC` [@ch43_yang2023]) push perceptual image quality dramatically lower in bitrate—often delivering crisp visual appeal at $0.05\text{–}0.15\text{ bpp}$ where classical codecs turn into blocky mud.
 
@@ -201,5 +201,4 @@ Experiment directly inside `code/ch43/neural_vs_classical_demo.py`:
 
 ## References {#sec-ch43-references}
 
-::: {#refs}
-:::
+All primary works cited in this chapter are consolidated in the book's [References](../references.qmd) chapter (see also [Appendix J](../appendices/app-j-bibliography.qmd) for curated further reading).

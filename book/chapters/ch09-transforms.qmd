@@ -1,11 +1,11 @@
 ---
-title: "Chapter 9: Spatial, Spectral, and Multidimensional Transforms"
+title: "Spatial, Spectral, and Multidimensional Transforms"
 subtitle: "Part II — Core Building Blocks: Entropy Coding, Dictionaries, Predictors, and Transforms"
 ---
 
 **In this chapter.** You will learn how **decorrelating transforms** move compression beyond local pixel-by-pixel prediction by rotating correlated blocks, images, or $N$-dimensional tensors into sparse frequency, scale, or principal-component coordinates where most coefficients collapse near zero. Progressing from musical-chord intuition and a hand-worked integer **CDF 5/3 wavelet lifting** walkthrough through formal transform theory (`[*]`), we cover the **1D/2D DFT and FFT**, **DCT-II / DCT-IV and integer approximations** (`JPEG`, `WebP`, `HEVC`, `AV1`), **Haar and biorthogonal wavelets (`CDF 5/3` reversible and `CDF 9/7` lossy)** via the lifting scheme, **Karhunen-Loève Transform (`KLT`/PCA)** for multispectral/hyperspectral cubes, **`ZFP`'s `4×4×4` block transform**, **MGARD's multilevel finite-element basis**, and **Tucker/HOSVD tensor decomposition (`TTHRESH`)**. Serving Track A (Linear Core, skipping `[*]` proofs on first pass), Track B (Geospatial), Track C (Scientific Arrays), and Track E (Full Reference), this chapter completes Part II before Part III examines distortion measurement.
 
-## 9.1 Core Intuition: Rotating Correlated Pixels into Sparse Frequencies {#sec-ch09-intuition}
+## Core Intuition: Rotating Correlated Pixels into Sparse Frequencies {#sec-ch09-intuition}
 
 Imagine recording two correlated numbers for every person in a crowd: their height in inches ($h$) and their height in centimeters ($c = 2.54 h$). If you plot $(h, c)$ on a 2D graph, all points lie tightly along a single $45^\circ$-like diagonal line! Storing raw $(h, c)$ treats both numbers as carrying wide, independent dynamic ranges. Yet if you simply **rotate your coordinate axes** to align with that diagonal line (`axis 1` = average magnitude along the line, `axis 2` = perpendicular deviation from the line), `axis 2` collapses to **zero** everywhere! You just turned a 2D storage problem into a 1D problem *without losing a single bit of information*.
 
@@ -19,7 +19,7 @@ That coordinate rotation is the essence of **Stage 2 (Transform)** in the unifie
 
 ---
 
-## 9.2 Worked Example: Step-by-Step Integer `CDF 5/3` Lifting on 8 Pixels {#sec-ch09-worked}
+## Worked Example: Step-by-Step Integer `CDF 5/3` Lifting on 8 Pixels {#sec-ch09-worked}
 
 Let us trace by hand how **JPEG 2000 lossless** (`ITU-T T.800`) [@ch09_itut_t800] transforms an 8-pixel integer scanline crossing a sharp step edge (`[10, 12, 14, 16]` on the left, jumping to `[100, 102, 104, 106]` on the right) using **exact integer-to-integer `CDF 5/3` wavelet lifting** [@ch09_calderbank1998int], verified against `code/ch09/transforms_demo.py`.
 
@@ -66,9 +66,9 @@ Look closely at those two contrasts:
 
 ---
 
-## 9.3 Fourier and Discrete Cosine Transforms: DFT/FFT, DCT-II, and Integer DCT [*] {#sec-ch09-theory}
+## Fourier and Discrete Cosine Transforms: DFT/FFT, DCT-II, and Integer DCT [*] {#sec-ch09-theory}
 
-### 9.3.1 From DFT/FFT to Why JPEG Chose DCT-II
+### From DFT/FFT to Why JPEG Chose DCT-II
 
 The **Discrete Fourier Transform (`DFT`)**—computed in $O(N \log N)$ via Cooley-Tukey's **Fast Fourier Transform (`FFT`)** [@ch09_cooley1965fft]—decomposes a finite sequence onto complex sinusoids $e^{-i 2\pi k n / N}$. Yet the DFT has a fatal flaw for finite image blocks: it implicitly assumes the block wraps around **periodically** from right edge $x_{N-1}$ back to left edge $x_0$. Whenever $x_0 \ne x_{N-1}$ (for example, any simple linear ramp!), periodic wraparound creates an artificial jump discontinuity at the block boundary, polluting high-frequency DFT coefficients ($O(1/k)$ slow decay — **Gibbs leakage**).
 
@@ -90,13 +90,13 @@ How does 2D `DCT-II` extend @eq-ch09-dct2 to an $8 \times 8$ block? By **separab
 2. Apply 1D `DCT-II` to each of the 8 resulting columns.
 Equivalently, each output coefficient $X_{u,v}$ measures the inner product of the $8\times 8$ pixel patch against the 2D outer-product pattern $\cos\!\left[\frac{\pi(2r+1)u}{16}\right]\cos\!\left[\frac{\pi(2c+1)v}{16}\right]$: $(0, 0)$ is the flat **DC** block average, $(0, 1)$ and $(1, 0)$ measure gentle horizontal/vertical tilts, and $(7, 7)$ measures fine $1$-pixel checkerboard energy. Because `JPEG-1` divides $(u, v)$ by perceptual quantization matrices (`Q[u,v]` growing from `~16` at DC up to `~99` at high $(u, v)$, Chapter 15), high-frequency modes vanish to `0` and read out in **zig-zag order** into long trailing `EOB` zero-runs. When quantization becomes too coarse, adjacent $8 \times 8$ blocks lose smooth continuity across block seams—producing classic **blocking artifacts**. Two-dimensional `DCT-II` (extended with variable `4×4` up to `64×64` rectangular blocks in `HEVC`/`AV1`/`JPEG XL`, Chapter 15) remains the workhorse of human-visual image and video coding.
 
-### 9.3.2 Fast Butterfly Factorizations (`LLM` / `AAN`) and Integer DCTs
+### Fast Butterfly Factorizations (`LLM` / `AAN`) and Integer DCTs
 
 Computing @eq-ch09-dct2 directly via an $8 \times 8$ matrix multiply costs `64` multiplications and `56` additions per 1D vector (`1,024` multiplications per $8\times 8$ block!). Exploiting cosine symmetry and odd/even butterfly decomposition, Loeffler, Ligtenberg, and Moschytz (`LLM`) [@ch09_loeffler1989llm] factored an exact 8-point scaled `DCT-II` down to just **11 multiplications and 29 additions**, while Arai, Agui, and Nakajima (`AAN`, 1988) dropped it further to **5 multiplications and 29 additions** by deferring 8 post-scaling multipliers and folding them directly into JPEG's quantization matrix division (`Q[u,v] * scale[u] * scale[v]`)!
 
 Irrational cosines ($\cos(\pi / 16)$) in @eq-ch09-dct2 also introduce platform-dependent floating-point rounding drift across CPUs. Modern video and image codecs (`H.264`, `HEVC`, `AV1`, `WebP`) replace transcendental floating-point DCTs with **dyadic integer butterfly matrices** (such as `HEVC`'s 4-point integer `DCT` matrix row `[64, 83, 36]` or 4-point `DST-VII` `[29, 55, 74, 84]`, scaled by integer shifts, using only integer multiplications and right-shifts `>>`) so encoder and decoder inverse transforms match bit-for-bit across x86, ARM, and ASIC silicon! Additionally, `HEVC` and `AV1` pair `DCT-II` with the **Discrete Sine Transform (`DST-VII` / `ADST`)** on intra-predicted directional residuals, because residuals anchored at a predicted left/top edge are zero at $n = -1$ and grow across the block—matching sine boundary conditions better than symmetric cosine reflection.
 
-### 9.3.3 Worked 4-Point `DCT-II` Energy Compaction Check
+### Worked 4-Point `DCT-II` Energy Compaction Check
 
 Let us verify energy compaction directly on a tiny 4-point smooth ramp `[10, 12, 14, 16]` vs. a sharp step `[10, 10, 100, 100]` using the 4-point orthonormal `DCT-II` matrix (@eq-ch09-dct2):
 1. **Smooth Ramp `[10, 12, 14, 16]`**:
@@ -111,11 +111,11 @@ Let us verify energy compaction directly on a tiny 4-point smooth ramp `[10, 12,
 
 ---
 
-## 9.4 Wavelets and the Lifting Scheme (`Haar`, `CDF 5/3`, `CDF 9/7`) [*] {#sec-ch09-wavelets-lifting}
+## Wavelets and the Lifting Scheme (`Haar`, `CDF 5/3`, `CDF 9/7`) [*] {#sec-ch09-wavelets-lifting}
 
 Block transforms (`8 × 8` DCT) suffer from **blocking artifacts** at low bitrates because adjacent blocks transform independently without sharing context across seams. **Discrete Wavelet Transforms (`DWT`)** solve blocking by applying overlapping multi-scale filters across the entire image (or large tiles), simultaneously producing a built-in multi-resolution pyramid (`LL` subbands at $1/2, 1/4, 1/8, \dots$ scale).
 
-### 9.4.1 Second-Generation Lifting Scheme (Daubechies & Sweldens 1998)
+### Second-Generation Lifting Scheme (Daubechies & Sweldens 1998)
 
 Historically, wavelet transforms required convolving an entire signal with two separate floating-point FIR filter banks (`lowpass` $h$, `highpass` $g$) and downsampling by 2—doubling intermediate memory and breaking integer reversibility. Daubechies and Sweldens [@ch09_daubechies1998factoring] proved via the Euclidean algorithm on Laurent polynomials that *any* finite-length biorthogonal wavelet filter bank factors cleanly into a short sequence of in-place **Split $\to$ Predict ($P$) $\to$ Update ($U$) $\to$ Scale ($K$)** lifting steps (Sweldens 1998 [@ch09_sweldens1998lifting]):
 
@@ -132,7 +132,7 @@ Historically, wavelet transforms required convolving an entire signal with two s
    \end{aligned}$$
    with standard constants $\alpha \approx -1.586134$, $\beta \approx -0.052980$, $\gamma \approx 0.882911$, $\delta \approx 0.443507$, and $K \approx 1.230174$. Because CDF 9/7 has near-orthogonal energy compaction and smooth quadratic/cubic reconstruction, it avoids blocking completely while trading exact integer reversibility for superior lossy PSNR/visual fidelity (Chapters 16 and 22).
 
-### 9.4.2 2D Separable Mallat Pyramid and Built-In Overviews
+### 2D Separable Mallat Pyramid and Built-In Overviews
 
 How does a 1D wavelet lifting step build a 2D multi-resolution pyramid (without blocking seams)? Following Stéphane Mallat's **2D separable decomposition**:
 1. Run 1D lifting across every row of an $H \times W$ tile, producing an $H \times (W/2)$ low-pass left half `L` and an $H \times (W/2)$ high-pass right half `H`.
@@ -145,7 +145,7 @@ How does a 1D wavelet lifting step build a 2D multi-resolution pyramid (without 
 
 Notice why geospatial and medical archives love this hierarchy (Chapters 16 and 29): **$LL_L$ through $LL_1$ already contain an embedded multi-resolution overview pyramid inside one single bitstream**, costing zero duplicate storage overhead unlike explicit GeoTIFF `COG` overview pyramids (`+33%` overhead for `1/4 + 1/16 + ...`!).
 
-### 9.4.3 Whole-Sample Symmetric Boundary Extension
+### Whole-Sample Symmetric Boundary Extension
 
 When a 5-tap or 9-tap wavelet filter reaches pixel `0` or pixel `W-1` of an image tile, zero-padding (`x[-1] = 0`) creates a catastrophic artificial cliff whenever the tile's edge intensity is non-zero (`200` or `1500` m elevation!). Instead, `JPEG 2000` (`T.800`) [@ch09_itut_t800] uses **whole-sample symmetric (`WSS`) extension**: mirroring the signal right around the edge sample (`x[-1] = x[1]`, `x[-2] = x[2]`), which preserves signal continuity ($C^0$ at the border) *and* preserves total sample count (critical synthesis: `N` input pixels produce exactly `N` wavelet coefficients without expanding odd-width tiles!). Compare that to `DCT-II`'s half-sample reflection (`x[-1] = x[0]`): odd-length symmetric wavelet filters align naturally to whole-sample symmetry while block DCTs align to half-sample symmetry.
 
@@ -159,11 +159,11 @@ When a 5-tap or 9-tap wavelet filter reaches pixel `0` or pixel `W-1` of an imag
 
 ---
 
-## 9.5 Spectral, Block, Multigrid, and Tensor Transforms (`KLT`, `ZFP`, `MGARD`, `HOSVD`) [*] {#sec-ch09-spectral-tensor}
+## Spectral, Block, Multigrid, and Tensor Transforms (`KLT`, `ZFP`, `MGARD`, `HOSVD`) [*] {#sec-ch09-spectral-tensor}
 
 Natural 2D RGB images have only 3 channels (well-served by fixed `YCbCr`, `RCT`, or `XYB` transforms, Chapter 4). Multidimensional scientific arrays—224-band hyperspectral cubes, 4D atmospheric reanalyses, and turbulent CFD tensors—demand transforms tailored to non-stationary channels, hardware parallelism, or irregular meshes:
 
-### 9.5.1 `KLT` / `PCA` vs. `DCT` on Hyperspectral Cubes
+### `KLT` / `PCA` vs. `DCT` on Hyperspectral Cubes
 
 Harold Hotelling's **Principal Component Analysis (`PCA`) / Karhunen-Loève Transform (`KLT`)** [@ch09_hotelling1933pca] computes the data-dependent orthogonal eigenvectors $V$ of the $B \times B$ inter-band covariance matrix $\Sigma = \frac{1}{N} X^\top X$ (via SVD or eigendecomposition). Unlike `DCT-II`'s fixed cosine waves (which assume bands vary smoothly like a spatial sinusoid!), `KLT` discovers arbitrary non-monotonic cross-band correlations—such as vegetation red-edge jumps or atmospheric $O_2$/$H_2O$ absorption dips (`band 4` inverted relative to `bands 1–3`!).
 
@@ -171,14 +171,14 @@ In `code/ch09/transforms_demo.py`, testing an 8-band correlated spectral cube co
 
 To see `KLT` optimality mathematically in two lines, suppose two satellite bands $(b_1, b_2)$ have unit variance and correlation $\rho = 0.98$, giving covariance matrix $\Sigma = \begin{pmatrix} 1 & 0.98 \\ 0.98 & 1 \end{pmatrix}$. Its eigenvalues are $\lambda_1 = 1 + \rho = 1.98$ (along $\frac{1}{\sqrt{2}}(1, 1)^\top$) and $\lambda_2 = 1 - \rho = 0.02$ (along $\frac{1}{\sqrt{2}}(1, -1)^\top$). Rotating into those eigenvectors concentrates $1.98 / 2.00 = \mathbf{99.0\%}$ of total variance into the first principal band while collapsing the second band's variance by $50\times$!
 
-### 9.5.2 Multigrid (`MGARD`) and Tensor (`HOSVD` / `TTHRESH`) Transforms
+### Multigrid (`MGARD`) and Tensor (`HOSVD` / `TTHRESH`) Transforms
 
 Beyond fixed block cosines (`DCT`), global wavelets (`DWT`), and 1D spectral rotations (`KLT`), scientific $N$D compressors (`ZFP`, `MGARD`, `TTHRESH`, covered in Chapter 22) tailor basis geometry directly to PDE meshes and multi-way tensors:
 * **`ZFP` $4^d$ Lifted Integer Transform** [@ch09_lindstrom2014zfp]: Separably applies a 4-tap symmetric/antisymmetric lifting transform along each axis of every $4^d$ block using only shifts and integer adds—achieving fast, multiplier-free decorrelation of cubic polynomials with $O(1)$ block random access.
 * **`MGARD` Hierarchical Finite-Element Basis** [@ch09_ainsworth2019mgard]: Instead of assuming uniform pixels, `MGARD` represents data on nested meshes $\mathcal{N}_0 \subset \dots \subset \mathcal{N}_L$ as piecewise-multilinear "hat" functions, subtracting nodal interpolants and solving an $L^2$-orthogonal mass-matrix projection onto coarse levels—giving strict $L^2$ stability even on stretched atmospheric or ocean coordinates.
 * **`HOSVD` / Tucker Tensor Decomposition (`TTHRESH`)** [@ch09_delathauwer2000hosvd; @ch09_ballester2019tthresh]: Unfolds a 3D or 4D array $\mathcal{A}$ into matrices $\mathbf{A}_{(n)}$ along each mode $n \in \{1..d\}$, computes orthonormal mode singular vectors $U^{(n)}$ (essentially applying `KLT` along *every* spatial, vertical, and temporal axis simultaneously!), and concentrates energy into a tiny corner of the core tensor $\mathcal{G}$. While computationally heavier than separable wavelets, `HOSVD` exploits global cross-axis structure that local stencils miss.
 
-### 9.5.3 Comparing Modern Multidimensional Transforms
+### Comparing Modern Multidimensional Transforms
 
 | Transform | Domain / Basis | Separable? | Key Mathematical Property | Primary Codecs & Chapters |
 | :--- | :--- | :---: | :--- | :--- |
@@ -197,7 +197,8 @@ Beyond fixed block cosines (`DCT`), global wavelets (`DWT`), and 1D spectral rot
 
 ## Benchmark Spotlight {#sec-ch09-benchmark}
 
-*Phase 3 runs (`bench/results/bench_results.parquet` and `distortion_results.parquet`) will quantify transform-stage tradeoffs—comparing block `DCT` (`JPEG`, `JXL VarDCT`, `AVIF`), full-tile/subband `DWT` (`JP2K 5/3 & 9/7`, `HTJ2K`, `SPERR`), `ZFP` $4^d$ lifting, `MGARD`, and `TTHRESH` across natural photography, `example_grid` slanted edges, and 13-band Sentinel-2 / 224-band hyperspectral cubes (verify).*
+<!-- bench:query file="bench_results.parquet" filter="codec=='htj2k' and threads==1 and mode_cfg.str.contains('true')" metric="dec_mb_s" agg="median" expected="247.7" tol="5.0" -->
+*Phase 3 runs (`bench/results/bench_results.parquet` and `distortion_results.parquet`, Chapters 25–26) quantify these transform-stage tradeoffs directly: on lossless natural/scientific arrays, `tiff_jxl` reaches **`9.356x`** (`5.41x` optical `07`), `htj2k` decodes lossless wavelets at **`247.7 MB/s`** (`6.6x` faster than `OpenJPEG` `37.7 MB/s`), and `ffv1`/`jp2k_53` lead `13`-band `Sentinel-2` (`2.11x`/`2.09x`); in lossy mode, perceptual `AVIF` / `JPEG XL VarDCT` compress smooth imagery to **`0.099–0.343 bpp`** (`48.7–49.5 dB`), whereas spline/wavelet/lifting transforms (`SZ3` **`3.735 bpp`**, `SPERR` **`4.850 bpp`**, `ZFP` fixed-rate **`4.000 bpp`** / `accuracy` **`linf = 0.0027`**) dominate continuous floating-point grids.*
 
 From our executed companion script (`code/ch09/transforms_demo.py`):
 * `CDF 5/3` integer lifting transformed `[10, 12, 14, 16, 100, 102, 104, 106]` into `s = [10, 4, 90, 105]` and `d = [0, -41, 0, 2]` with **exact bit-identical integer reconstruction (`exact == True`)**—putting exact zeros across both linear ramps while isolating the sharp cliff in $d_1 = -41$.
@@ -265,5 +266,4 @@ Modify `sig` in `code/ch09/transforms_demo.py` to test a 16-pixel smooth quadrat
 
 ## References {#sec-ch09-references}
 
-::: {#refs}
-:::
+All primary works cited in this chapter are consolidated in the book's [References](../references.qmd) chapter (see also [Appendix J](../appendices/app-j-bibliography.qmd) for curated further reading).

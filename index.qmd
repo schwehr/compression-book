@@ -42,7 +42,7 @@ Rather than quoting unverified vendor claims or testing solely on tiny 8-bit por
 
 ## Five Curated Reading Paths {#sec-preface-paths}
 
-1. **Track A — Zero-to-Practitioner:** `FM-1` $\to$ `FM-3` $\to$ Chapters 1–5 (skipping starred `[*]` proofs on first pass) $\to$ Chapters 6–15 $\to$ Chapter 40 $\to$ Appendices `E` and `I`.
+1. **Track A — Zero-to-Practitioner:** `FM-1` $\to$ `FM-2` $\to$ `FM-3` $\to$ Chapters 1–5 (skipping starred `[*]` proofs on first pass) $\to$ Chapters 6–15 $\to$ Chapter 40 $\to$ Appendices `E` and `I`.
 2. **Track B — Geospatial and Remote Sensing Mastery:** Chapters 4–5 $\to$ 8, 10, 12 $\to$ 14, 16–18 $\to$ 24–26, 29, 31 $\to$ 35, 37, 40–41.
 3. **Track C — Scientific Computing and Multidimensional Arrays:** Chapters 2, 4, 5 $\to$ 8–10, 12 $\to$ 20–23 $\to$ 25–26, 28–33 $\to$ 42–44.
 4. **Track D — Security, Forensics, Resilience, and Preservation:** Chapters 4–7 $\to$ 13–16 $\to$ 27–28 $\to$ 35–39 $\to$ Appendices `A`, `F`, and `G`.

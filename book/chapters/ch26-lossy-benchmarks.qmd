@@ -1,13 +1,13 @@
 ---
-title: "Chapter 26: Lossy Benchmark Analysis — Human Perceptual vs. Scientific Fidelity"
+title: "Lossy Benchmark Analysis — Human Perceptual vs. Scientific Fidelity"
 subtitle: "Part VI — Empirical Benchmark Design, Evaluation, and Language Impacts"
 ---
 
-**In this chapter.** Lossy compression can shrink raster archives by `10x` to `250x`, yet a codec scoring `SSIM = 0.996` to a human eyeball can simultaneously fracture terrain slopes, flip clinical Hounsfield thresholds, or inject Gibbs ringing across `NoData` coastlines. Using our Phase 3 `--profile=full` lossy sweep (`bench/results/distortion_results.parquet`, `1,231` rows spanning `28` lossy-capable codecs across `48` datasets, plus `340` non-parametric correlation summaries in `bench/results/hvs_science_correlations.csv`), this chapter charts exactly where rate-distortion frontiers cross across `uint8` visual codecs and `float32`/`int16` scientific compressors, quantifies how strongly perceptual metrics decouple from scientific task error (`overall` `ssim` vs. `domain_metric_val` Spearman $\rho = -0.588$, dropping to $-0.274$ on hyperspectral cubes and $-0.370$ on discrete maps), and provides concrete rules for choosing strictly error-bounded alternatives whenever scientific invariants govern downstream workflows.
+**In this chapter.** Lossy compression can shrink raster archives by `10x` to `250x`, yet a codec scoring `SSIM = 0.996` to a human eyeball can simultaneously fracture terrain slopes, flip clinical Hounsfield thresholds, or inject Gibbs ringing across `NoData` coastlines. Using our Phase 3 `--profile=full` lossy sweep (`bench/results/distortion_results.parquet`, `1,231` rows spanning `28` lossy-capable codecs across `48` datasets, plus `340` non-parametric correlation summaries in `bench/results/hvs_science_correlations.csv`), this chapter charts exactly where rate-distortion frontiers cross across `uint8` visual codecs and `float32`/`int16` scientific compressors, quantifies how strongly perceptual metrics decouple from scientific task error (`overall` `ssim` vs. `domain_metric_val` Spearman $\rho = -0.588$, dropping to $-0.274$ on hyperspectral cubes and $-0.370$ on discrete maps), and provides concrete rules for choosing strictly error-bounded alternatives whenever scientific invariants govern downstream workflows. Relevant to **Track B (Geospatial & Remote Sensing)**, **Track C (Scientific Computing)**, and **Track E (Full Reference)**.
 
-## 26.1 Core Intuition: Where Rate-Distortion Curves Cross and Metrics Disagree {#sec-ch26-intuition}
+## Core Intuition: Where Rate-Distortion Curves Cross and Metrics Disagree {#sec-ch26-intuition}
 
-Consider a common geospatial engineering mistake: a coastal resilience team compresses a `float32` LiDAR Digital Elevation Model (`DEM`) with a photographic wavelet or DCT codec because internal marketing imagery showed **"practically identical images at `0.5 bpp` with `SSIM = 0.99`!"** On the screen, the shaded hillshade relief indeed looks spotless. One week later, their flood-inundation routing model reports spurious coastal puddles jumping `15` meters uphill across shoreline cliffs.
+Consider a common geospatial engineering mistake: a coastal resilience team compresses a `float32` lidar Digital Elevation Model (`DEM`) with a photographic wavelet or DCT codec because internal marketing imagery showed **"practically identical images at `0.5 bpp` with `SSIM = 0.99`!"** On the screen, the shaded hillshade relief indeed looks spotless. One week later, their flood-inundation routing model reports spurious coastal puddles jumping `15` meters uphill across shoreline cliffs.
 
 Why did the visual check pass while the physics broke? Because **human eyes and scientific solvers measure orthogonal errors**:
 1. **Perceptual (`HVS`) metrics forgive boundary ringing and smooth bias:** Structural Similarity (`SSIM` [@ch26_wang2004ssim]) and `FLIP` [@ch26_andersson2020flip] evaluate local luminance contrast, structural correlation, and perceptual spatial masking. A `5%` positive Gibbs overshoot right beside a cliff edge (for example, between valid terrain and a `NoData` ocean boundary) barely moves global `SSIM`, yet flips every hydrological flood-fill threshold (`elevation >= threshold`).
@@ -17,7 +17,7 @@ Why did the visual check pass while the physics broke? Because **human eyes and 
 A rate-distortion plot compares two fundamentally different contracts: **perceptual similarity** ("does a person spot artifacts?") versus **worst-case pointwise error** ("did *any* pixel drift by more than $\epsilon$?"). Whenever downstream software computes derivatives (`slope`, `divergence`), thresholds (`>= 0 m` flood boundary), or spectral ratios (`NDVI`, `SAM`), **worst-case $L_\infty$ error and domain task metrics** supersede `PSNR` and `SSIM`.
 :::
 
-## 26.2 Worked Example: Contact Sheets & Spearman Rank Correlations {#sec-ch26-worked}
+## Worked Example: Contact Sheets & Spearman Rank Correlations {#sec-ch26-worked}
 
 Let us work through a concrete numeric comparison from our Phase 3 empirical run (`run_id = 20261216T014044Z_5362d8c0`) alongside our companion script `code/ch26/lossy_pareto_demo.py`.
 
@@ -46,7 +46,7 @@ To inspect how unconstrained frequency transforms corrupt hard domain boundaries
 
 ![Synthetic coastline DEM overshoot and `NoData` boundary-ringing diagnostic contact sheet (`figures/ch26/overshoot_contact_sheet.png`). *Note: This panel is a controlled synthetic schematic demonstration illustrating grayscale in-bounds values, red positive overshoot, blue negative undershoot, and magenta `NaN`/`NoData` coastline sentinel pixels (with a `2`-px coastal dilation bleed in Panel B), rather than a decoded tile exported from `distortion_results.parquet`.*](../../figures/ch26/overshoot_contact_sheet.png){#fig-ch26-overshoot}
 
-## 26.3 Deep Technical Foundations: Rate-Distortion Frontiers, Metric Coupling & Scientific Guarantees [*] {#sec-ch26-theory}
+## Deep Technical Foundations: Rate-Distortion Frontiers, Metric Coupling & Scientific Guarantees [*] {#sec-ch26-theory}
 
 Classical lossy rate-distortion theory defines Shannon's operational bound $R(D) = \inf_{p(\hat{x}|x):\, \mathbb{E}[d(X,\hat{X})] \le D} I(X; \hat{X})$ for a single fidelity functional $d$. Practical compression systems fail scientifically whenever an encoder optimizes an implicit perceptual distortion functional $d_{\text{HVS}}$ (weighted DCT/wavelet dead-zone quantization, chroma subsampling, adaptive deblocking) while the consumer evaluates a non-convex scientific operator $\mathcal{T}$:
 $$D_{\text{sci}}(x, \hat{x}) = \|\mathcal{T}(x) - \mathcal{T}(\hat{x})\|.$$
@@ -61,7 +61,7 @@ Consider three concrete mathematical mechanisms observed in our corpus:
    Evaluating grayscale `SSIM` per band or RGB composite ignores cross-band angle drift completely, explaining the near-zero `ssim` vs. `domain_metric_val` correlation ($\rho = -0.2740$) in `hvs_science_correlations.csv`!
 3. **Finite-Precision `ULP` Floor in `float32` Error Bounds:** Even rigorously implemented error-bounded compressors (`LERC`, `SPERR`) can show minor exceedances when a user asks for an absolute bound $\epsilon$ finer than `float32` machine precision at the array's maximum magnitude, $\text{ULP}(\max |x|)$. For instance, an array reaching $|x| \approx 10^4$ has $\text{ULP}(10^4) \approx 9.77 \times 10^{-4}$; requesting `max_z_error = 1e-4` encounters `float32` representation rounding during reconstruction, producing small `1.22x--1.56x` nominal $L_\infty/\epsilon$ ratios strictly due to IEEE-754 mantissa granularity rather than algorithmic failure.
 
-## 26.4 Benchmark Spotlight: Stratified RD Curves & HVS-vs-Science Divergence {#sec-ch26-benchmark}
+## Benchmark Spotlight: Stratified RD Curves & HVS-vs-Science Divergence {#sec-ch26-benchmark}
 
 @fig-ch26-rd-curves stratifies all `1,231` rows of `bench/results/distortion_results.parquet` into two clean panels (`uint8` visual codecs vs. `float32` scientific codecs) so rate-distortion crossovers are immediately legible without mixing incompatible numeric scales.
 
@@ -203,7 +203,7 @@ Inspecting all `48` lossy-capable datasets across our 15 domain categories (`dis
 When validating an untested domain dataset inside your own codebase before production rollout:
 1. Sample representative extreme tiles (`coastline NaNs`, `high-contrast text/contours`, `smooth flat gradients`, `max-dynamic-range spikes`).
 2. Sweep at least 5 target bitrates (`0.1`--`12 bpp`) alongside error-bound settings (`max_z_error` spanning `0.0001` to `1.0` above `2 * ULP`), saving every decoded array's `(bpp, psnr, ssim, flip, linf, domain_metric_val)`.
-3. Generate residual contact sheets following the `@fig-ch26-overshoot` convention (`red = +overshoot`, `blue = -undershoot`) rather than looking at decoded thumbnails side by side—human eyes miss small smooth bias drifts and `1`-px boundary oscillations that glow brightly under clipped difference amplification.
+3. Generate residual contact sheets following the @fig-ch26-overshoot convention (`red = +overshoot`, `blue = -undershoot`) rather than looking at decoded thumbnails side by side—human eyes miss small smooth bias drifts and `1`-px boundary oscillations that glow brightly under clipped difference amplification.
 
 ### HDR & Floating-Point Tradeoffs: `OpenEXR PXR24`, `DWAA`/`DWAB`, and `BitRound`
 
@@ -212,7 +212,7 @@ Examine the three floating-point precision-reduction options measured on `float3
 * **`exr_dwaa` (`8.544 bpp`) & `exr_dwab` (`8.033 bpp`, `PSNR = 65.37 dB`, `linf = 2.009`):** DreamWorks Animation's lossy DCT codecs transform RGB/XYZ color into perceptual nonlinear curves, quantize `8x8` DCT blocks, and strip high frequencies aggressively—cutting file size `37%` below `PXR24` for CGI lighting buffers (`09_rendered_cgi`) while letting worst-case scientific error climb to `linf = 2.009`. Note `DWAB` (`256`-scanline blocks vs. `DWAA` `32`-scanline blocks) trades slightly larger vertical random-access strips for `6%` tighter compression (`8.033` vs. `8.544 bpp`).
 * **`bitround_zstd` (`10.707 bpp`, `PSNR = 89.86 dB`, `FLIP = 0.001`, `rmse = 0.003`, `linf = 0.012`):** Klöwer's Information-Content `BitRound` [@ch26_klower2021bitround] combines explicit `keepbits` IEEE-754 rounding (`round-to-nearest-even` rather than blunt truncation!) with `ZSTD` + shuffle—achieving `17%` tighter compression than `PXR24` (`12.855` vs. `10.707 bpp`) while preserving clean spectral fidelity (`167x` lower `linf` than `DWAB` on `float32`) inside standard `Zarr`/`HDF5`/`COG` pipelines!
 
-## 26.5 Media, Hardware & Access (With Required Measurement Caveats) {#sec-ch26-media-hardware}
+## Media, Hardware & Access (With Required Measurement Caveats) {#sec-ch26-media-hardware}
 
 ::: {.callout-warning title="Phase 3 Lossy Corpus & Hook Caveats"}
 1. **Disabled External Neural/VMAF Hooks (`NULL` Columns):** Columns `butteraugli`, `ssimulacra2`, `vmaf`, and `lpips` are `NULL` across `distortion_results.parquet` (`enable_external=False` in the offline deterministic Phase 3 harness; `CompressAI` neural models remain *Literature-Synthesized* under Decision `D9` because `compressai` conflicts with Python 3.13 / `numpy>=2`). All local perceptual metrics (`psnr`, `ssim`, `ms_ssim`, `vif`, `delta_e2000`, `flip`) are 100% populated (`0` nulls, `ssim` bounded cleanly to `[0.0095, 1.0]`).
@@ -223,7 +223,7 @@ Examine the three floating-point precision-reduction options measured on `float3
 
 Beyond statistical accuracy, lossy throughput and container interoperability directly constrain architecture (`Chapter 29` & `Chapter 31`): `gtiff_lerc_zstd` encodes directly into standard Cloud Optimized GeoTIFF tiles readable by GDAL/rasterio/QGIS without custom array plugins, whereas `SZ3` and `SPERR` require explicit HDF5 filters (`hdf5plugin`) or Zarr codec plugins (`Chapter 20` & `Chapter 22`) in exchange for `1.1x--1.5x` tighter `float32` compression than `LERC`.
 
-## 26.6 Failure, Security & Lineage {#sec-ch26-failure-security}
+## Failure, Security & Lineage {#sec-ch26-failure-security}
 
 ::: {.callout-important title="Failure Modes: Silent Sentinel Bleeding & False Rank Confidence"}
 1. **Coastline `NaN` Contamination:** Passing `NoData = NaN` or `-9999` masked oceanic/coastal rasters directly into dense lossy wavelet/transform blocks (`JP2K 9/7`, unguarded `SZ3`/`ZFP`) triggers catastrophic error spikes or entire block poisoning across valid nearshore pixels. Always apply `LERC` validity masks or harmonic boundary inpainting (`Chapter 23`) before transforming masked arrays.
@@ -231,7 +231,7 @@ Beyond statistical accuracy, lossy throughput and container interoperability dir
 3. **Forensic Fingerprints of Lossy Processing:** Unlike lossless compression, every lossy pass leaves permanent mathematical scars (`DQT` quantization grids, `LERC` blockwise combs, `BitRound` zeroed mantissa bit-planes) analyzed in detail in **`Chapter 37`**. Always record original `LERC MAX_Z_ERROR` or `SZ3 ABS` tolerances in STAC/CF provenance before archiving lossy scientific products.
 :::
 
-## 26.7 Try It Yourself {#sec-ch26-try-it}
+## Try It Yourself {#sec-ch26-try-it}
 
 Execute the companion script [`code/ch26/lossy_pareto_demo.py`](../../code/ch26/lossy_pareto_demo.py) and its tests [`code/ch26/test_ch26.py`](../../code/ch26/test_ch26.py) to observe rate-distortion Pareto inversion directly on a synthetic mountain DEM (`float32`) and crisp CAD/UI tile (`uint8 RGB`) across `JPEG-1`, `WebP`, `JPEG XL`, `OpenJPEG 9/7`, `LERC`, and `ZFP`:
 
@@ -242,14 +242,14 @@ Execute the companion script [`code/ch26/lossy_pareto_demo.py`](../../code/ch26/
 
 Look specifically at `contour_flip_pct` (`>= 350.0 m` flood boundary crossing) and `slope_mae`: watch how `LERC` and `ZFP` hold pointwise $L_\infty$ strictly bounded while unconstrained `0.2 bpp` transforms flip coastline elevation contours despite high `SSIM`.
 
-## 26.8 Key Takeaways {#sec-ch26-takeaways}
+## Key Takeaways {#sec-ch26-takeaways}
 
 * **Always stratify lossy rate-distortion analysis by numeric domain (`uint8` vs. `float32`/`int16`):** `AVIF` (`0.099 bpp`, `48.7 dB`) and `JXL VarDCT` lead perceptual `uint8` efficiency, whereas `SZ3` (`3.76 bpp`), `SPERR` (`4.85 bpp`), `LERC+ZSTD` (`5.56 bpp`), and `ZFP` lead error-bounded `float32` science.
 * **High `SSIM` never guarantees low scientific task error:** Global `ssim` vs. `domain_metric_val` correlation drops to Spearman $\rho = -0.5885$ (`n=881`) and collapses to **$\rho = -0.274$** on hyperspectral `SAM` and **$-0.370$** on cartographic/weather labels.
 * **Choose `SZ3`, `SPERR`, `LERC`, or `ZFP` whenever pointwise $L_\infty \le \epsilon$ is non-negotiable:** Prefer `zfp_accuracy` (`linf/eb <= 0.419`) over `zfp_rate` (`linf = 2.56`) whenever edge fidelity matters, and keep `max_z_error >= 2 ULP(max|x|)` on large `float32` dynamic ranges.
 * **Guard `NoData` coastlines explicitly:** Never run `ZFP` without finite masks or harmonic boundary padding; prefer `LERC` when bit-exact coastline validity masks must travel natively inside GeoTIFF/COG files.
 
-## 26.9 Exercises {#sec-ch26-exercises}
+## Exercises {#sec-ch26-exercises}
 
 ### Novice
 
@@ -266,9 +266,8 @@ Look specifically at `contour_flip_pct` (`>= 350.0 m` flood boundary crossing) a
 5. **Harmonic Coastline Inpainting vs. Naive Zero-Fill:** Extend `code/ch26/lossy_pareto_demo.py` to mask `(xx + yy) < 0.25 * n` with `NaN` coastline pixels. Compress the `float32` array with `zfp` (after `0`-fill vs. harmonic Poisson inpainting) and `LERC` (native validity mask). Quantify nearshore valid-pixel boundary `linf`, `slope_mae`, and red/blue overshoot percentage within `4` pixels of the coastline.
 6. **Domain-Level Correlation Audit:** Query `bench/results/distortion_results.parquet` and `bench/results/hvs_science_correlations.csv` to identify which exact codec families drive false high-`SSIM` outliers (`ssim > 0.98` AND `domain_metric_val` in the worst `10%`) inside `12_maps_charts_weather` and `08_ui_screenshots`. Recommend automated CI acceptance thresholds pairing `FLIP` and $L_\infty$ for those categories.
 
-## 26.10 References {#sec-ch26-references}
+## References {#sec-ch26-references}
 
 Primary specifications, quality-metric papers, and error-bounded compression references cited in Chapter 26:
 
-::: {#refs}
-:::
+All primary works cited in this chapter are consolidated in the book's [References](../references.qmd) chapter (see also [Appendix J](../appendices/app-j-bibliography.qmd) for curated further reading).

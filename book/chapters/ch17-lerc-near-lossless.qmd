@@ -1,13 +1,13 @@
 ---
-title: "Chapter 17: Error-Bounded Raster Compression — LERC and Near-Lossless Schemes"
+title: "Error-Bounded Raster Compression — LERC and Near-Lossless Schemes"
 subtitle: "Part IV — Major Raster Image Compression Algorithms in Use"
 ---
 
 **In this chapter.** Scientific, elevation, and geophysical rasters often refuse both extremes of classical compression: strictly lossless `DEFLATE` or `ZSTD` barely shrinks noisy `float32` sensor measurements, while perceptual lossy `JPEG`, `WebP`, or `9/7` wavelets inject unbounded ringing spikes and corrupt `NoData` boundaries. Error-bounded near-lossless compression resolves this dilemma by letting the user specify an exact mathematical contract—such as *"never alter any valid pixel by more than $\pm 0.01\text{ m}$"*—and throwing away only the meaningless sub-noise mantissa bits below that threshold. We open with the physical intuition behind bounded-error quantization and trace Esri's **LERC** (*Limited Error Raster Compression*) on a $4 \times 4$ elevation patch with coastline `NoData` masks by hand. We then dissect `Lerc2` block modes, bit-packing, validity masks, and `LERC_DEFLATE`/`LERC_ZSTD` stacking inside `libtiff` and GDAL `GTiff`/`COG`, and compare `LERC` head-to-head against `JPEG-LS` (`NEAR`), `JPEG XL` Modular near-lossless, and `GDAL DISCARD_LSB`. Suitable for Track A (skipping `[*]`), Track B, Track C, and Track E.
 
-## 17.1 Core Intuition: Guaranteeing Maximum Pointwise Error (`MAX_Z_ERROR`) {#sec-ch17-intuition}
+## Core Intuition: Guaranteeing Maximum Pointwise Error (`MAX_Z_ERROR`) {#sec-ch17-intuition}
 
-Imagine you have a global airborne LiDAR Digital Elevation Model (DEM) stored in 32-bit IEEE-754 floating point (`float32`), where every pixel records ground height in meters to roughly seven significant digits (`1222.2943 m`). Physically, your LiDAR survey has a vertical instrument uncertainty of $\pm 0.15\text{ m}$—those last four decimal digits (`...2943`) are pure sensor noise! Yet if you hand that `float32` raster to a strictly lossless compressor (`LZW`, `DEFLATE`, or `ZSTD` even with `PREDICTOR=3`), the compressor must preserve every single random mantissa bit faithfully, yielding sluggish compression ratios around $1.1\times\text{–}1.5\times$.
+Imagine you have a global airborne lidar Digital Elevation Model (DEM) stored in 32-bit IEEE-754 floating point (`float32`), where every pixel records ground height in meters to roughly seven significant digits (`1222.2943 m`). Physically, your lidar survey has a vertical instrument uncertainty of $\pm 0.15\text{ m}$—those last four decimal digits (`...2943`) are pure sensor noise! Yet if you hand that `float32` raster to a strictly lossless compressor (`LZW`, `DEFLATE`, or `ZSTD` even with `PREDICTOR=3`), the compressor must preserve every single random mantissa bit faithfully, yielding sluggish compression ratios around $1.1\times\text{–}1.5\times$.
 
 On the other hand, if you hand that `float32` DEM to a Human Visual System (HVS) lossy codec like `JPEG` or lossy `JPEG 2000`, two disasters occur:
 
@@ -28,7 +28,7 @@ Esri's open-source **LERC** (*Limited Error Raster Compression*) [@ch17_esri_ler
 
 ---
 
-## 17.2 Worked Example: Inspecting `LERC` Block Quantization on a Masked DEM {#sec-ch17-worked}
+## Worked Example: Inspecting `LERC` Block Quantization on a Masked DEM {#sec-ch17-worked}
 
 Let us trace Esri's `Lerc2` block quantization algorithm step-by-step on a $4 \times 4$ `float32` DEM corner straddling a coastline, directly matching the mathematical formulation in `Esri/lerc/doc/MORE.md` [@ch17_esri_lerc_more]. Suppose the 16 cells (12 valid terrain elevations in meters and 4 invalid ocean `NoData` pixels marked `NaN`; `code/ch17/lerc_worked_example.py` supplies `0.0` array placeholders paired with the explicit boolean mask) are:
 
@@ -77,11 +77,11 @@ Recomputing Row 0, Col 1 (`1228.5000`): $n = \lfloor (1228.5000 - 1222.2943)/2.0
 
 ---
 
-## 17.3 Esri `LERC` v1–v4 Internals and Format Evolution [*] {#sec-ch17-lerc-internals}
+## Esri `LERC` v1–v4 Internals and Format Evolution [*] {#sec-ch17-lerc-internals}
 
 Verified directly from `Esri/lerc` (`Lerc_types.h`, `Lerc_c_api.h`, `Lerc2.h`, and `doc/MORE.md`) [@ch17_esri_lerc_repo; @ch17_esri_lerc_more; @ch17_esri_lerc_c_api; @ch17_esri_lerc2_header], LERC evolved from a simple floating-point block packer into a mature, multi-type, multidimensional raster codec.
 
-### 17.3.1 Data Types, Micro-Blocks, and Block Encoding Modes
+### Data Types, Micro-Blocks, and Block Encoding Modes
 
 `Lerc_types.h` (exposed via `Lerc_c_api.h`) supports eight scalar data types (`enum DataType`): `dt_char=0` (`int8`), `dt_uchar=1` (`uint8`), `dt_short=2` (`int16`), `dt_ushort=3` (`uint16`), `dt_int=4` (`int32`), `dt_uint=5` (`uint32`), `dt_float=6` (`float32`), and `dt_double=7` (`float64`) [@ch17_esri_lerc_c_api]. `Lerc2` partitions each 2D raster band into tiny **$8 \times 8$ micro-blocks** (trying **$16 \times 16$** when the $8 \times 8$ bit rate falls around `~1–1.5 bpp` and keeping $16 \times 16$ only if smaller so block-header overhead does not dominate ultra-smooth surfaces) [@ch17_esri_lerc2_header].
 
@@ -92,9 +92,9 @@ Every micro-block evaluates its local valid-pixel range $[z_{\min}, z_{\max}]$ a
 3. **Quantized bit-stuffed block ($N_{\text{steps}} < 2^{30}$ for 32/64-bit types, or $< 2^{15}$ for 8/16-bit integer types):** Computes `NumBits` via @eq-ch17-nbits and packs the $n_i$ integers tightly across 32-bit/64-bit little-endian words (`bit-stuffing`).
 4. **Raw uncompressed fallback ($N_{\text{steps}} \ge 2^{30}$ for 32/64-bit types, $\ge 2^{15}$ for 8/16-bit, or bit-packing saves nothing):** Stores original uncompressed sample bytes verbatim so `LERC` never suffers catastrophic expansion on incompressible high-dynamic-range `float64` noise.
 
-### 17.3.2 Validity Bitmask Run-Length Encoding & `v4`–`v6` Multi-Band (`nDepth`) Semantics
+### Validity Bitmask Run-Length Encoding & `v4`–`v6` Multi-Band (`nDepth`) Semantics
 
-In real geospatial mosaics, large regions of a tile are often filled with `NoData` (rotated satellite swaths, coastal ocean masks, LiDAR flight-line edges). Storing a raw $W \times H$ 1-bit mask uncompressed takes $W H / 8$ bytes—already compact (`32 KiB` for a `512 × 512` tile), yet wasteful when $90\%$ of a tile is solid valid or solid invalid. `Lerc2` compresses the validity mask using a compact byte-aligned **Run-Length Encoding (`Cnt`)** pass whenever RLE shrinks the mask below raw bit-packing, and switches to a 0-byte header flag when every pixel in the raster is valid (`numValid == numPixels`) or every pixel is invalid (`numValid == 0`).
+In real geospatial mosaics, large regions of a tile are often filled with `NoData` (rotated satellite swaths, coastal ocean masks, lidar flight-line edges). Storing a raw $W \times H$ 1-bit mask uncompressed takes $W H / 8$ bytes—already compact (`32 KiB` for a `512 × 512` tile), yet wasteful when $90\%$ of a tile is solid valid or solid invalid. `Lerc2` compresses the validity mask using a compact byte-aligned **Run-Length Encoding (`Cnt`)** pass whenever RLE shrinks the mask below raw bit-packing, and switches to a 0-byte header flag when every pixel in the raster is valid (`numValid == numPixels`) or every pixel is invalid (`numValid == 0`).
 
 Starting in **`Lerc2 v4`** (`Lerc_c_api.h` `lerc_encode` with `nDepth > 1`), `LERC` extended its model from single-band scalars to vector pixels of depth `nDepth` (for example, `3` for RGB, `2` for complex SAR $I/Q$, or `13` for Sentinel-2 multispectral bands) [@ch17_esri_lerc2_header]. Spatial masks are specified per band (`nMasks` $\in \{0, 1, \text{nBands}\}$), allowing bands to share one mask (`nMasks=1`) without duplication, while **`v6` (`lerc_encode_4D()`)** adds per-band `noDataValues` so mixed valid and invalid depth entries can be represented at the exact same $(y, x)$ pixel across multi-temporal stacks. When `nDepth > 1`, `v5` also introduces **inter-depth delta coding** and **decimal-precision detection**: if an array of `float32` values originated from decimal text (such as `12.3`, `12.4`, `12.5` whose binary IEEE-754 encodings have infinite repeating mantissa fractions), `v5` detects the original decimal precision and widens the effective quantization step up to the requested `MaxZError` without wasting bits encoding spurious IEEE-754 representation tails.
 
@@ -110,7 +110,7 @@ From `Lerc2.h` and `Lerc_c_api.h` [@ch17_esri_lerc2_header; @ch17_esri_lerc_c_ap
 * **`Lerc2 v6` (C API `v4.0+`):** Introduced `lerc_encode_4D()` / `lerc_decode_4D()` allowing mixed valid/invalid cells along the `nDepth` axis, improved lossless `float`/`double` coding, and $>32$-bit integer pass-through via `double`.
 :::
 
-### 17.3.3 Why `Lerc2` Still Needs Second-Stage Entropy Coding (`LERC_ZSTD`)
+### Why `Lerc2` Still Needs Second-Stage Entropy Coding (`LERC_ZSTD`)
 
 Look closely at what happens inside a `Lerc2` quantized block: `Lerc2` uses a **flat uniform min-max baseline per $8 \times 8$ block**, with **no spatial prediction** (no Paeth, MED, or Lorenzo predictor between adjacent pixels) and **no entropy coding on quantized integer streams larger than 8 bits** (`v2` Huffman targets 8-bit types). Suppose a smooth DEM slope rises steadily from `100.0 m` to `120.0 m` across an $8 \times 8$ block (`7` intervals along a row) at `MaxZError = 0.01 m` (`0.02 m` step). Every pixel along a row steps up by roughly `143` quantized units (`0, 143, 286, 429, ...`), and `Lerc2` writes `10` raw bits per pixel verbatim—leaving obvious spatial correlation between adjacent quantized integers untouched!
 
@@ -118,7 +118,7 @@ Similarly, in strictly lossless `float32` mode (`MaxZError = 0`), `Lerc2` stores
 
 ---
 
-## 17.4 `LERC_DEFLATE` and `LERC_ZSTD` Pipelines inside GDAL `GTiff` and `COG` {#sec-ch17-gdal-pipelines}
+## `LERC_DEFLATE` and `LERC_ZSTD` Pipelines inside GDAL `GTiff` and `COG` {#sec-ch17-gdal-pipelines}
 
 Inside `libtiff`'s `tif_lerc.c` [@ch17_libtiff_repo], `COMPRESSION_LERC` is assigned TIFF Tag `259` value **`34887`**, paired with private extension tags:
 
@@ -154,7 +154,7 @@ If you compress a `float32` raster with huge offset values—such as Unix timest
 
 ---
 
-## 17.5 Comparing `LERC` vs. `JPEG-LS` (`NEAR`), `JPEG XL` Modular, and `GDAL DISCARD_LSB` {#sec-ch17-comparisons}
+## Comparing `LERC` vs. `JPEG-LS` (`NEAR`), `JPEG XL` Modular, and `GDAL DISCARD_LSB` {#sec-ch17-comparisons}
 
 `LERC` is not the only algorithm capable of bounded pointwise error. Three other production tools frequently compete for near-lossless raster storage:
 
@@ -180,7 +180,7 @@ Notice the fundamental algorithmic difference between **`LERC`**, **`JPEG-LS` (`
   For example, setting `DISCARD_LSB=11` clears the bottom 11 mantissa bits (`12` retained explicit mantissa bits, $\sim 3.9$ decimal digits of precision), bounding relative error by $2^{-13} \approx 1.22 \times 10^{-4}$ across *every* dynamic-range scale from $10^{-6}$ to $10^{6}$ (verified in local `GDAL 3.13.2` with `50.5%` rounded up and max relative error `1.218e-4 <= 1.221e-4`)—something `LERC`'s single absolute `MaxZError` cannot express directly! Clearing the lowest 11 bits also forces the bottom byte plane (bits `0..7`) of `PREDICTOR=3` to become identically `0x00` across every pixel and clears 3 bits of the second byte plane, letting `ZSTD` compress the byte-shuffled stream dramatically further while round-to-nearest keeps mean bias near zero.
 * **`JPEG XL` Modular (`-d` / `effort`):** Replaces fixed $8\times 8$ min-max blocks with a learned multi-context Meta-Adaptive (MA) tree predictor and Reversible Squeeze wavelet transform encoded via Asymmetric Numeral Systems (`rANS`) [@ch17_libjxl_repo]. In near-lossless mode, `JXL` achieves exceptional compression on screenshots, maps, and RGB/16-bit/`float32` rasters, though its decoder binary footprint and native `COG`/browserGIS integration remain less widespread than `LERC_ZSTD`.
 
-### 17.5.1 Decision Rule: Picking the Right Error-Bounded Scheme
+### Decision Rule: Picking the Right Error-Bounded Scheme
 
 1. **Geospatial `float32`/`float64` rasters with `NoData` masks (DEMs, bathymetry, temperature, SAR amplitude) inside `GTiff`/`COG`:** Choose **`LERC_ZSTD`** (or **`LERC`** alone when maximum decode speed matters over size).
 2. **High-dynamic-range scientific floats spanning many orders of magnitude (`1e-6` to `1e+6`) needing *relative* precision inside `GeoTIFF`:** Choose **`DISCARD_LSB`** + **`PREDICTOR=3`** + **`ZSTD`** (or transition to `ZFP`/`SZ3` in Zarr/HDF5).
@@ -190,9 +190,10 @@ Notice the fundamental algorithmic difference between **`LERC`**, **`JPEG-LS` (`
 
 ## Benchmark Spotlight {#sec-ch17-benchmark}
 
+<!-- bench:query file="distortion_results.parquet" filter="codec=='gtiff_lerc_zstd'" metric="bpp" agg="median" expected="2.452" tol="0.01" -->
 Our local `code/ch17/lerc_worked_example.py` run on a `256 × 256` masked `float32` DEM patch (@tbl-ch17-sweep) demonstrates the core `LERC` vs. `LERC_ZSTD` scaling law: at `MaxZError = 0.0` (lossless), `LERC_ZSTD` shrinks `LERC` by `16.7%` (`24.67` vs. `29.60 bpp`); at `MaxZError = 0.01`, `LERC` hits `11.54 bpp` (`2.77×`) and `ZSTD` adds zero gain; and at `MaxZError = 1.0`, `LERC_ZSTD` drops to `3.77 bpp` (`8.50×`), beating standalone `LERC` (`5.33 bpp`) by `29.4%`.
 
-In Phase 3, `bench/harness/runner.py` will run full `MAX_Z_ERROR` sweeps (`0`, `1e-4`, `1e-2`, `0.1`, `1.0`) across `LERC`, `LERC_DEFLATE`, `LERC_ZSTD`, `JPEG-LS` (`NEAR=0..5`), `JPEG XL Modular`, and `GDAL DISCARD_LSB + ZSTD` on real Copernicus/LiDAR DEMs, bathymetry, hyperspectral cubes, and `example_grid` panels, logging both mathematical error ($L_\infty$, RMSE) and **downstream DEM slope/aspect/D8 watershed errors** into `bench/results/bench_results.parquet` and `distortion_results.parquet` `(verify)`.
+In Phase 3 (`bench/results/bench_results.parquet`, `distortion_results.parquet`, and `random_access.parquet`, Chapters 25, 26, and 29), full `MAX_Z_ERROR` sweeps verify these scaling laws across Copernicus/lidar DEMs, bathymetry, and masked `example_grid` panels: `gtiff_lerc_zstd` achieves a median of `2.452 bpp` across all dtypes (`5.558 bpp` on `float32`, preserving `0.079 deg` Horn slope RMSE vs. `23.61 deg` for `exr_dwab`), isolates `NoData` cleanly without coastal bleed (`cog_lerc_zstd` `0.510x` `crop_256` `read_amp`), and triggers only tiny `~1-ULP` float quantization rounding exceedances (`15` non-trivial runs out of `134`, `linf / max_z_error <= 1.56x`).
 
 ---
 
@@ -279,12 +280,11 @@ Run the assertions locally with:
 
 ### Expert (Research & Mathematics) {#sec-ch17-ex-expert}
 
-5. Derive the exact upper bound on finite-difference slope error $|\widehat{\partial z / \partial x} - \partial z / \partial x|$ across grid spacing $\Delta x$ when pointwise elevation errors satisfy $|\hat{z}_{i,j} - z_{i,j}| \le \epsilon$, and apply it to determine the maximum safe `MAX_Z_ERROR` for a `1 m` LiDAR DEM preserving $0.5^\circ$ floodplain slopes.
+5. Derive the exact upper bound on finite-difference slope error $|\widehat{\partial z / \partial x} - \partial z / \partial x|$ across grid spacing $\Delta x$ when pointwise elevation errors satisfy $|\hat{z}_{i,j} - z_{i,j}| \le \epsilon$, and apply it to determine the maximum safe `MAX_Z_ERROR` for a `1 m` lidar DEM preserving $0.5^\circ$ floodplain slopes.
 6. Analyze mathematically why adding a constant offset `1.0e7` to a `float32` raster causes `LERC` with `MAX_Z_ERROR = 0.01` to violate the strict `0.01` bound at reconstruction, and derive the minimum `MAX_Z_ERROR` above which `float32` rounding becomes negligible relative to $\epsilon$.
 
 ---
 
 ## References {#sec-ch17-references}
 
-::: {#refs}
-:::
+All primary works cited in this chapter are consolidated in the book's [References](../references.qmd) chapter (see also [Appendix J](../appendices/app-j-bibliography.qmd) for curated further reading).

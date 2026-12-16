@@ -1,11 +1,11 @@
 ---
-title: "Chapter 19: Specialized Raster Domains — Medical, Astronomy, CGI/GPU Textures, and Sequences"
+title: "Specialized Raster Domains — Medical, Astronomy, CGI/GPU Textures, and Sequences"
 subtitle: "Part IV — Major Raster Image Compression Algorithms in Use"
 ---
 
 **In this chapter.** General-purpose photography and geospatial codecs break down when confronted with specialized domain physics: a hospital PACS archive must guarantee Hounsfield Unit diagnostic fidelity and gigapixel Whole Slide Imaging (WSI) panning; an astronomical FITS pipeline must preserve unbiased Poisson photon counts buried inside noisy floating-point skies; a real-time GPU shader needs $O(1)$ hardware random access to individual texels without decompressing neighbors; and an image-sequence archive must know the exact temporal correlation threshold ($\rho = 0.5$) below which inter-frame prediction actually *hurts* compression. We begin with why domain physics overrides generic compression rules, work through runnable numerical examples for `FITS` subtractive dithering, `BC1` $4\times 4$ GPU block coding, and temporal-correlation sequence crossovers, and then examine `DICOM` Transfer Syntaxes (`HTJ2K` Supplement 235, `OME-TIFF`), `FITS 4.0` tiled compression (`RICE_1`, `GZIP_2`, `PLIO_1`, `HCOMPRESS_1`), GPU texture standards (`BC1`–`BC7`, `ASTC`, `KTX2`/`Basis Universal`, screen-content modes), and lossless/lossy sequence codecs (`FFV1`, `H.264`, `HEVC`, `AV1`, `VVC`, `Motion JP2K`). Suitable for Track A (skipping `[*]`), Track C, and Track E.
 
-## 19.1 Core Intuition: Domain Physics Dictates Codec Architecture {#sec-ch19-intuition}
+## Core Intuition: Domain Physics Dictates Codec Architecture {#sec-ch19-intuition}
 
 When beginners ask *"What is the best image compression algorithm?"*, they usually imagine a single winner that beats all competitors on every dataset. Across specialized engineering and scientific domains, that assumption fails immediately because **the consumer of the decompressed pixels imposes radically different physical and access constraints**:
 
@@ -20,11 +20,11 @@ Think of these four domains like four specialized shipping containers: medical p
 
 ---
 
-## 19.2 Worked Examples: Astronomy Dithering, `BC1` Texels, and Temporal Crossover {#sec-ch19-worked}
+## Worked Examples: Astronomy Dithering, `BC1` Texels, and Temporal Crossover {#sec-ch19-worked}
 
 Let us run three compact, deterministic numerical demonstrations from `code/ch19/specialized_domains_demo.py` to make each domain's physics concrete.
 
-### 19.2.1 Astronomy: FITS `SUBTRACTIVE_DITHER_1` & `GZIP_2` vs. `RICE_1`
+### Astronomy: FITS `SUBTRACTIVE_DITHER_1` & `GZIP_2` vs. `RICE_1`
 
 Consider a `128 × 128` `float32` sky exposure with mean background $\mu = 100.0$, Gaussian sky noise $\sigma = 5.0$, and a faint Gaussian star (peak amplitude `15.0`, $\sigma_{\text{PSF}} = 2.0\text{ px}$). Following Pence, White, and Seaman [@ch19_pence2009fits; @ch19_pence2010fits], if we quantize floats into integers spaced at $\Delta = \sigma / q$ with $q = 4$ levels per noise standard deviation ($\Delta = 1.25$ ADU):
 
@@ -41,7 +41,7 @@ Running `fits_dither_photometry_demo()` via `astropy.io.fits.CompImageHDU` on th
 
 Even on a noisy sky background, byte-plane shuffling (`GZIP_2`) shrinks the compressed heap below standard `GZIP_1` by `23.6%`, while adaptive `RICE_1` cuts the heap `29.6%` further than `GZIP_2` at much lower CPU cost!
 
-### 19.2.2 GPU Texture `BC1`: Hand-Tracing a 64-Bit `4×4` RGB Block
+### GPU Texture `BC1`: Hand-Tracing a 64-Bit `4×4` RGB Block
 
 A **`BC1`** (`DXT1`) block encodes `16` RGB pixels (`4 × 4` texels = `48` raw RGB8 bytes) into **strictly `64` bits (`8` bytes = `4.0 bpp`)**: two `16-bit` `RGB565` endpoints (`c0`, `c1` = `32 bits`) plus `16` two-bit selector indices (`32 bits`). When `c0 > c1` (opaque 4-color mode), the hardware interpolates four colors along the straight line segment in RGB space:
 
@@ -52,7 +52,7 @@ Running our naive min/max-luminance endpoint encoder `bc1_encode_decode_4x4()` i
 * **Smooth collinear Gouraud ramp (`[120..144, 140..158, 160..172]`):** All 16 pixels lie near a single 1D line segment in RGB space, yielding **`RMSE = 2.34`** at `4.0 bpp` (`6:1` fixed-rate compression!).
 * **Sharp 3-color UI corner (white `[255,255,255]`, blue `[20,40,220]`, and 1 red pixel `[240,30,30]`):** Because two endpoints define only a **single straight line** in 3D RGB space, no line connecting white and blue can pass near bright red—causing catastrophic color distortion (**`RMSE = 37.86`**)! That exact failure on UI/CGI corners motivated `BC7` (multiple independent 2- and 3-line partitions per block) and Screen Content Palette modes.
 
-### 19.2.3 Image Sequences: Finding the Temporal Correlation Crossover ($\rho = 0.5$)
+### Image Sequences: Finding the Temporal Correlation Crossover ($\rho = 0.5$)
 
 Suppose we have a 24-frame sequence of `64 × 64` `uint8` fields (`98,304 B` raw) evolving as a stationary first-order Markov process $X_t = \rho X_{t-1} + \sqrt{1 - \rho^2}\,\varepsilon_t$ with marginal variance $\sigma^2$. When does simple inter-frame differencing $\Delta_t = X_t - X_{t-1}$ beat compressing frames independently? Compute the variance of the difference frame:
 
@@ -71,7 +71,7 @@ Observe the critical threshold: $2\sigma^2 (1 - \rho) < \sigma^2 \iff \rho > 0.5
 
 ---
 
-## 19.3 Medical Imaging: `DICOM` Transfer Syntaxes and Whole Slide Pathology {#sec-ch19-medical}
+## Medical Imaging: `DICOM` Transfer Syntaxes and Whole Slide Pathology {#sec-ch19-medical}
 
 Clinical radiology, cardiology, and digital pathology rely on **DICOM** (*Digital Imaging and Communications in Medicine*), governed by NEMA standard **PS3.5** (*Data Structures and Encoding*) [@ch19_dicom_ps35]. Every DICOM object carries a **Transfer Syntax UID** (`0002,0010`) declaring byte endianness, Value Representation (`Explicit` vs. `Implicit`), and whether the pixel data (`7FE0,0010`) is raw, whole-dataset deflated, or frame-encapsulated under a specific image codec:
 
@@ -91,14 +91,14 @@ Clinical radiology, cardiology, and digital pathology rely on **DICOM** (*Digita
 
 : Core DICOM PS3.5 Annex A compression Transfer Syntax UIDs [@ch19_dicom_ps35]. {#tbl-ch19-dicom}
 
-### 19.3.1 Gigapixel Whole Slide Imaging (`OME-TIFF`, `SVS`, and `DICOM WSI`)
+### Gigapixel Whole Slide Imaging (`OME-TIFF`, `SVS`, and `DICOM WSI`)
 
 A single brightfield or fluorescence pathology biopsy scanned at $40\times$ objective ($0.25\;\mu\text{m/px}$) routinely reaches $100{,}000 \times 100{,}000$ RGB pixels (`~30 GB` uncompressed). Loading that frame linearly into memory would crash clinical workstations. Pathology therefore stores multi-resolution tiled pyramids inside:
 
 * **`OME-TIFF`** [@ch19_ome_tiff_spec]: Open Microscopy Environment standard using BigTIFF `SubIFDs` pyramids (tiled `256 × 256` or `512 × 512` `DEFLATE`, `LZW`, `JPEG`, or `JPEG 2000`) paired with standardized `OME-XML` channel/voxel-size metadata. For multiplexed fluorescence microscopy with 30–60 biomarker channels per slide, `OME-TIFF` stores separate tiled IFD planes per channel, while newer cloud-native workflows (`OME-NGFF` / `Zarr`) migrate those tiles into chunked $N$-dimensional object-store arrays (`Ch 20`).
 * **Aperio `SVS` / Vendor BigTIFFs & `DICOM` Supplement 145/235:** `SVS` uses tiled BigTIFF pyramids (typically `JPEG` YCbCr or `JP2K`), while modern enterprise pathology converges on `DICOM` tiled pyramids using **`HTJ2K RPCL`** (`1.2.840.10008.1.2.4.202`) so web browsers and AI patch-samplers retrieve arbitrary `256 × 256` tissue tiles at any magnification via DICOMweb HTTP `Range` or frame-level WADO-RS requests at full CPU SIMD speed.
 
-### 19.3.2 Selecting Between `JPEG-LS`, `HTJ2K`, and `H.264` in Clinical PACS
+### Selecting Between `JPEG-LS`, `HTJ2K`, and `H.264` in Clinical PACS
 
 In clinical radiology (`CT`, `MRI`, `CR/DX` digital mammography), choosing between `JPEG-LS` (`1.2.840.10008.1.2.4.80`), `JPEG 2000` (`.90`), and `HTJ2K` (`.201`/`.202`) balances compression ratio against streaming scalability and CPU speed:
 
@@ -112,7 +112,7 @@ Medical CT slices store raw (often signed, `PixelRepresentation = 1`) integers m
 
 ---
 
-## 19.4 Astronomical Imaging: `FITS 4.0` Tiled Compression & Noise Preservation {#sec-ch19-astro}
+## Astronomical Imaging: `FITS 4.0` Tiled Compression & Noise Preservation {#sec-ch19-astro}
 
 In astronomy, the **Flexible Image Transport System (`FITS` Version 4.0)** [@ch19_fits_standard_40] has served as the universal archival container since 1981. Historically, FITS stored uncompressed big-endian arrays—a poor fit for modern multi-CCD mosaics (`Rubin/LSST`, `JWST`, `Euclid`, `ALMA` radio cubes). Rather than wrapping FITS inside external `.tar.gz` files (which breaks header inspection and tile random access), the **FITS Tiled Image Compression Convention** [@ch19_fits_tile_convention] encodes each spatial tile inside a variable-length array column (`COMPRESSED_DATA`) of a FITS binary table (`XTENSION='BINTABLE'`, `ZIMAGE=T`).
 
@@ -133,7 +133,7 @@ Verified from FITS 4.0 and the Registered FITS Tiled Image Convention [@ch19_fit
 
 As demonstrated by Pence, Seaman, and White [@ch19_pence2009fits; @ch19_pence2010fits], floating-point astronomical images (`BITPIX = -32`) typically contain `23` mantissa bits whose bottom `~18–20` bits encode pure Gaussian/Poisson sky-noise entropy—capping lossless `GZIP_2` ratios around `1.1×–1.4×`. Quantizing floats into integers spaced at $q = 4$ to $16$ levels per sky RMS $\sigma_{\text{sky}}$ with **`SUBTRACTIVE_DITHER_1`** (preserving exact zero pixels cleanly under `SUBTRACTIVE_DITHER_2`) shrinks `float32` exposures by $4\times\text{–}8\times$ via `RICE_1` while mathematically preserving aperture photometry flux and astrometric centroids to sub-percent precision.
 
-### 19.4.1 Noise-Preserving Quantization Variance Budget [*]
+### Noise-Preserving Quantization Variance Budget [*]
 
 Why does quantizing a floating-point sky image to only $q = 4$ discrete integer levels per $\sigma_{\text{sky}}$ ($\Delta = \sigma_{\text{sky}} / q$) have virtually no effect on astronomical measurements? When `SUBTRACTIVE_DITHER_1` adds and subtracts uniform dither $u \in [-0.5, 0.5)$ across @eq-ch19-subdither, the quantization error becomes independent zero-mean white noise with variance $\sigma_q^2 = \Delta^2 / 12 = \sigma_{\text{sky}}^2 / (12 q^2)$. Because photon/read noise and quantization noise are uncorrelated, variances add in quadrature:
 
@@ -143,7 +143,7 @@ Plug in $q = 4$: $\sqrt{1 + 1 / (12 \times 16)} = \sqrt{1 + 1/192} \approx 1.002
 
 ---
 
-## 19.5 CGI, Hardware GPU Textures (`BC1`–`BC7`, `ASTC`, `KTX2`), and Screen Content {#sec-ch19-cgi-gpu}
+## CGI, Hardware GPU Textures (`BC1`–`BC7`, `ASTC`, `KTX2`), and Screen Content {#sec-ch19-cgi-gpu}
 
 Rendered Computer-Generated Imagery (CGI) and real-time graphics split into two distinct worlds:
 
@@ -162,21 +162,21 @@ Rendered Computer-Generated Imagery (CGI) and real-time graphics split into two 
 
 : Fixed-rate GPU hardware texture compression standards defined in the Khronos Data Format Specification [@ch19_khronos_dataformat]. {#tbl-ch19-gpu-textures}
 
-### 19.5.1 `KTX2` and `Basis Universal` (`ETC1S` vs. `UASTC`)
+### `KTX2` and `Basis Universal` (`ETC1S` vs. `UASTC`)
 
 No single GPU family supports every texture format natively (`BC7` dominates desktop DX12/Vulkan, whereas `ASTC`/`ETC2` dominate mobile GPUs). Shipping duplicate texture sets balloons app and web downloads. Khronos **KTX 2.0 (`KTX2`)** [@ch19_khronos_ktx2] solves this with **`Basis Universal`** [@ch19_basis_universal]:
 
 * **`ETC1S`:** Encodes textures into a compact `ETC1`-compatible endpoint/selector codebook supercompressed via **`BasisLZ` (`supercompressionScheme = 1`)** (shrinking download size close to JPEG/WebP) that transcodes instantaneously at load time to `BC1`/`BC7`/`ETC2`/`ASTC` in RAM.
 * **`UASTC`:** Uses a high-quality universal `16-byte` block intermediate closely aligned with `BC7`/`ASTC` modes (optionally Zstd-supercompressed via `supercompressionScheme = 2`), trading larger download size for near-`BC7` visual fidelity on normal maps, HDR-like gradients, and sharp HUD graphics.
 
-### 19.5.2 Screen Content Coding (Screenshots, Game HUDs & CAD Overlays)
+### Screen Content Coding (Screenshots, Game HUDs & CAD Overlays)
 
 Rendered game framebuffers and desktop screens blend smooth 3D lighting with razor-sharp 1-pixel anti-aliased UI fonts and flat panel fills. Standard DCT/wavelet transforms blur 1-px text and ring around HUD icons. Both **AV1** (`av1-spec.pdf` [@ch19_aom_av1_spec]) and **HEVC Screen Content Coding (`SCC`)** [@ch19_itu_h265] therefore add two specialized coding tools:
 
 1. **Palette Mode:** Lists the small set of exact colors present inside a coding block (e.g., black text, white background, blue link) and codes a crisp spatial index map losslessly without running DCT transforms.
 2. **Intra Block Copy (`IBC`):** Copies already-decoded pixel blocks from elsewhere in the *same* frame (reusing repeated toolbar icons, glyphs, or tiled UI sprites via 2D intra-frame displacement vectors!).
 
-### 19.5.3 Inside `BC6H` HDR Endpoints and `ASTC` Bounded Integer Sequence Encoding
+### Inside `BC6H` HDR Endpoints and `ASTC` Bounded Integer Sequence Encoding
 
 How do GPU texture blocks handle **High Dynamic Range (`float16`)** lightmaps and arbitrary fractional bit budgets without overflowing fixed `128-bit` block slots?
 
@@ -185,7 +185,7 @@ How do GPU texture blocks handle **High Dynamic Range (`float16`)** lightmaps an
 
 ---
 
-## 19.6 Image Sequences (`FFV1`, `H.264`, `HEVC`, `AV1`, `VVC`, `Motion JP2K`) {#sec-ch19-sequences}
+## Image Sequences (`FFV1`, `H.264`, `HEVC`, `AV1`, `VVC`, `Motion JP2K`) {#sec-ch19-sequences}
 
 When compressing 3D spatiotemporal stacks `(T, H, W)`—from GOES satellite cloud loops to microscopy time-lapses and surveillance video—the fundamental architectural divide runs between **intra-frame** and **inter-frame** coding:
 
@@ -193,7 +193,7 @@ When compressing 3D spatiotemporal stacks `(T, H, W)`—from GOES satellite clou
 * **`Motion JPEG 2000` (`MJ2`) & `DCP` `MXF`:** `MJ2` (`ISO/IEC 15444-3`) wraps independent `JP2K`/`HTJ2K` frames inside an ISO base media container for archival film/broadcast editing, whereas digital cinema distribution (`DCP`) packages JPEG 2000 codestreams inside **`MXF`** (`SMPTE ST 429-4`) for frame-accurate theater playback.
 * **Inter-Frame Video Codecs (`H.264/AVC` [@ch19_itu_h264], `H.265/HEVC` [@ch19_itu_h265], `AV1` [@ch19_aom_av1_spec], `H.266/VVC` [@ch19_itu_h266]):** Divide frames into `I`-frames (intra-coded keyframes), `P`-frames (forward motion-predicted), and `B`-frames (bidirectional motion-predicted). On smooth sequences ($\rho \ge 0.8$), sub-pixel block motion compensation + residual transforms (`DCT`/`DST`) achieve $5\times\text{–}50\times$ higher compression than `FFV1` or per-frame `ZSTD`. However, as our empirical crossover in @tbl-ch19-seq-crossover proved, once inter-frame correlation drops below $\rho \approx 0.5$ (turbulent plasma, fast random camera cuts, or shuffled scientific frames), temporal differencing inflates residual variance and inter-frame GOP chains impose severe **frame-seek latency penalties** (decoding an arbitrary frame near the end of a 250-frame GOP requires decoding up to 249 preceding reference frames!).
 
-### 19.6.1 Configuring Scientific & Archival Sequences: GOP Length, Bit Depth & Lossless Modes
+### Configuring Scientific & Archival Sequences: GOP Length, Bit Depth & Lossless Modes
 
 When storing scientific image sequences with `ffmpeg`, three parameters decide whether a compressed sequence remains usable for analysis or becomes an opaque black box:
 
@@ -205,13 +205,15 @@ When storing scientific image sequences with `ffmpeg`, three parameters decide w
 
 ## Benchmark Spotlight {#sec-ch19-benchmark}
 
+<!-- bench:query file="bench_results.parquet" filter="codec=='jp2k_53_rpcl' and domain=='15_medical_imaging' and threads==1" metric="ratio" agg="median" expected="2.395" tol="0.01" -->
+<!-- bench:query file="distortion_results.parquet" filter="codec=='htj2k' and dataset_id=='med_xray_uint16'" metric="domain_metric_val" agg="median" expected="71.46" tol="0.5" -->
 Our deterministic local companion checks in `code/ch19/specialized_domains_demo.py` quantify three domain-specific tradeoffs directly:
 
 1. **Astronomy `FITS` Tiled Compression (`128 × 128` `int16` sky + star, `32,768 B` raw):** `RICE_1` produces `17,280 B` whole-file (`1.90×`, `10,109 B` `PCOUNT` compressed heap = `3.24×`), beating byte-shuffled `GZIP_2` (`23,040 B` whole-file, `14,351 B` heap = `2.28×`) and unshuffled `GZIP_1` (`25,920 B` whole-file, `18,783 B` heap = `1.74×`).
 2. **CGI / GPU Texture `BC1` (`4.0 bpp`):** With a naive min/max-luminance endpoint encoder, `BC1` achieves `RMSE = 2.34` on a smooth 1D collinear RGB ramp, but degrades to `RMSE = 37.86` on a sharp 3-color UI block where two `RGB565` endpoints cannot span non-collinear hues.
 3. **Image Sequence Temporal Correlation Sweep (`24 × 64 × 64` `uint8`, @tbl-ch19-seq-crossover):** Inter-frame delta + `ZSTD` cuts bitrate by `34%` at $\rho = 0.99$ (`4.56` vs. `6.92 bpp`), narrows to `5.8%` savings at $\rho = 0.80$, and **loses** to intra-frame / raw 3D `ZSTD` at $\rho = 0.30$ (`7.33` vs. `6.92 bpp`, `+6.0%`) and $\rho = 0.00$ (`7.52` vs. `6.92 bpp`, `+8.7%`).
 
-Full Phase 3 corpus-wide evaluations across TCIA/NIH medical X-ray/CT/MRI/WSI, NASA/STScI FITS exposures, Blender CGI scenes (Gouraud, Phong, path-traced, radiosity, game HUD with `FLIP` & `SSIMULACRA2`), and temporal Navier-Stokes turbulence sequences (`FFV1`, `x264`, `x265`, `SVT-AV1`, `Motion JP2K`, `BC7`, `ASTC`) will populate `bench/results/bench_results.parquet` and `distortion_results.parquet` `(verify)`.
+Full Phase 3 corpus-wide evaluations (`bench/results/bench_results.parquet` and `distortion_results.parquet`, Chapters 25–26) quantify these domain tradeoffs cleanly: on medical imaging (`15_medical_imaging`), 2D X-ray (`med_xray_uint16`, `n=1`) lossless compression is led by `tiff_jxl` (`2.60x`), `jxl_modular` (`2.58x`), and `jpegls` (`2.56x`) while 3D CT/MRI volumes (`n=3`) are led by `jp2k_53_*` (`2.40x`); in lossy mode, aggressive `htj2k` (`0.20 bpp`, `54.7 dB`) incurs `hu_mae = 71.46` (`linf = 1058`), whereas diagnostic-grade `cog_lerc_zstd` preserves `0.0` HU MAE and near-lossless `jpegls` (`near=1`) holds `1.72` HU MAE; on astronomical FITS photometry (`aperture_flux_rel_err`), `cog_lerc_zstd` achieves `5.25e-7` and `exr_pxr24` `0.0`; and on `OpenEXR` HDR renders, `exr_dwab` delivers `66.76 dB` (`8.52 bpp`).
 
 ---
 
@@ -290,5 +292,4 @@ Run the unit tests locally with:
 
 ## References {#sec-ch19-references}
 
-::: {#refs}
-:::
+All primary works cited in this chapter are consolidated in the book's [References](../references.qmd) chapter (see also [Appendix J](../appendices/app-j-bibliography.qmd) for curated further reading).

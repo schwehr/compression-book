@@ -1,11 +1,11 @@
 ---
-title: "Chapter 35: Data Corruption, Truncation, Partial Decoding, and Error Correction"
+title: "Data Corruption, Truncation, Partial Decoding, and Error Correction"
 subtitle: "Part IX — Resilience, Security, Provenance, Information Hiding, and Failures"
 ---
 
-**In this chapter.** Compression shrinks redundancy—the very property that normally protects raw uncompressed signals against storage bit rot, dropped network packets, and interrupted downlinks. A single flipped bit inside an unframed variable-length entropy stream (`Huffman`, `MQ-coder`, or `ZSTD FSE`) desynchronizes every symbol downstream until the next container boundary or error-correcting frame. Evaluating all `449` fault-injection experiments inside `bench/results/corruption_matrix.parquet` across `10` codecs, `8` datasets, and `11` fault scenarios (`bitflip_header`, `bitflip_payload`, `drop_chunk_1/10/25pct`, and `truncate_10..99`), this chapter contrasts **tile-isolated graceful recovery** (`COG`/`GeoTIFF`, `HTJ2K`), **fail-closed `CRC32` aborts** (`PNG`, `Blosc2`, `JPEG XL`), and **silent `fill_value` concealment** (`JPEG`, `Zarr v3`), showing why **`pixels_recovered_pct` must always be read alongside `recovered_rmse`**, and demonstrates how progressive layers, restart markers (`RST`, `SOP`/`EPH`, `JPWL`), Reed-Solomon erasure codes (`GF(2^8)`), LDPC, and RaptorQ turn brittle streams into resilient links.
+**In this chapter.** Compression shrinks redundancy—the very property that normally protects raw uncompressed signals against storage bit rot, dropped network packets, and interrupted downlinks. A single flipped bit inside an unframed variable-length entropy stream (`Huffman`, `MQ-coder`, or `ZSTD FSE`) desynchronizes every symbol downstream until the next container boundary or error-correcting frame. Evaluating all `449` fault-injection experiments inside `bench/results/corruption_matrix.parquet` across `10` codecs, `8` datasets, and `11` fault scenarios (`bitflip_header`, `bitflip_payload`, `drop_chunk_1/10/25pct`, and `truncate_10..99`), this chapter contrasts **tile-isolated graceful recovery** (`COG`/`GeoTIFF`, `HTJ2K`), **fail-closed `CRC32` aborts** (`PNG`, `Blosc2`, `JPEG XL`), and **silent `fill_value` concealment** (`JPEG`, `Zarr v3`), showing why **`pixels_recovered_pct` must always be read alongside `recovered_rmse`**, and demonstrates how progressive layers, restart markers (`RST`, `SOP`/`EPH`, `JPWL`), Reed-Solomon erasure codes (`GF(2^8)`), LDPC, and RaptorQ turn brittle streams into resilient links. Relevant to **Track B (Geospatial & Remote Sensing)**, **Track D (Security, Forensics, Resilience & Preservation)**, and **Track E (Full Reference)**.
 
-## 35.1 Core Intuition: How One Bit Flip Desynchronizes an Entire Entropy Stream {#sec-ch35-intuition}
+## Core Intuition: How One Bit Flip Desynchronizes an Entire Entropy Stream {#sec-ch35-intuition}
 
 Consider why an uncompressed raw telemetry image is shockingly forgiving: flip 1 bit inside byte `10,000` of a `uint16` raster, and **exactly 1 pixel changes**; chop the second half of the file off (`50%` truncation), and the top half remains 100% intact. Now compress that exact raster into a single continuous `DEFLATE` or `ZSTD` frame and flip **one single bit** inside the payload:
 1. If it flips inside a prefix-free Huffman codeword or `FSE`/`rANS` state byte, the decoder instantly reads a wrong symbol of the wrong bit length!
@@ -20,7 +20,7 @@ Yet formats react to corruption in **three fundamentally distinct failure philos
 **High pixel recovery percentage (`100%`) does NOT equal data integrity!** As our Phase 3 fault matrix proves quantitatively below, a decoder that proudly hands you `100%` of image pixels after a `90%` prefix truncation or dropped shard is silently hallucinating placeholder blocks with `RMSE = 26--87` unless an integrity check flags missing regions.
 :::
 
-## 35.2 Worked Example: Empirical Recovery Across Prefix Truncation & Bit Flips (`corruption_matrix.parquet`) {#sec-ch35-worked}
+## Worked Example: Empirical Recovery Across Prefix Truncation & Bit Flips (`corruption_matrix.parquet`) {#sec-ch35-worked}
 
 Let us trace real measured numbers across all `449` trials in `bench/results/corruption_matrix.parquet` (`10` codecs, `8` datasets, **`0` native C/Rust segfault crashes across all 449 adversarial corruptions!**):
 
@@ -44,7 +44,7 @@ Let us trace real measured numbers across all `449` trials in `bench/results/cor
 In baseline JPEG (`ITU-T T.81` [@ch35_itu_t81]), the DC coefficient of every $8\times 8$ block is encoded differentially relative to the *previous* block ($DC_i - DC_{i-1}$), so a single Huffman slip breaks DC brightness across the rest of the image. Adding the `DRI` marker (`0xFFDD`, `Ri = N` MCUs) injects cyclic 2-byte byte-aligned markers `RST0..RST7` (`0xFFD0..0xFFD7`) every `N` blocks: encountering the next `RSTm` marker aligns the bitstream back to a byte boundary and **resets DC prediction to `0`**, bounding any single-bit disaster strictly to `< N` blocks!
 :::
 
-## 35.3 Deep Technical Foundations: Resync Framing, Progressive Layers & Erasure FEC [*] {#sec-ch35-theory}
+## Deep Technical Foundations: Resync Framing, Progressive Layers & Erasure FEC [*] {#sec-ch35-theory}
 
 Protecting compressed rasters across noisy radio links (`CCSDS`), flaky object downloads, or aging magnetic tape splits naturally into **inner source-codec resilience** vs. **outer channel Forward Error Correction (`FEC`)**:
 
@@ -56,7 +56,7 @@ Protecting compressed rasters across noisy radio links (`CCSDS`), flaky object d
    Suppose an unreliable satellite/UDP link or multi-disk storage pool drops up to $m$ packets (`drop_chunk`). Unlike naive single-parity XOR ($m=1$ tolerance only), a **systematic Cauchy Reed-Solomon `(k+m, k)` code** (`RFC 5510` [@ch35_rfc5510]) maps $k$ equal data shards $\mathbf{d} \in GF(2^8)^k$ to $m$ parity shards via an $m \times k$ Cauchy matrix $P_{ij} = (y_i \oplus x_j)^{-1}$ over finite field $GF(2^8)$ (primitive polynomial $x^8 + x^4 + x^3 + x^2 + 1 = \text{0x11D}$). Because *every* square submatrix of a Cauchy matrix is invertible, **any subset of $k$ surviving shards out of $k+m$ recovers the exact payload bit for bit**, while per-shard `CRC32` converts silent payload bit-flips into clean known erasures! For giant multi-thousand-block object broadcasts, **RaptorQ (`RFC 6330`)** [@ch35_rfc6330] provides near-linear-time rateless fountain encoding with $< 10^{-6}$ failure probability using just `2` extra overhead symbols.
 4. **Deep-Space Channel FEC (`CCSDS 131.0-B-5`):** Prior to container framing, spaceborne downlinks wrap telemetry inside standardized channel codes (`CCSDS 131.0-B-5 §12` [@ch35_ccsds131]): Reed-Solomon `(255, 223)` ($E=16$ byte errors corrected) or `(255, 239)` ($E=8$) with interleaving depth $I \in \{1..8\}$, Turbo codes ($r \in \{1/2, 1/3, 1/4, 1/6\}$, $k \in \{1784..8920\}$), and modern **LDPC codes** ($r \in \{1/2, 2/3, 4/5\}$ at $k \in \{1024, 4096, 16384\}$ and $r=7/8$ at $k=7136$), driving pre-decompression Bit Error Rate (`BER`) below $10^{-9}$ so brittle `CCSDS 123.0` or `Rice` entropy decoders never see raw link flips!
 
-## 35.4 Benchmark Spotlight: Empirical Fault Matrix (`corruption_matrix.parquet`) {#sec-ch35-benchmark}
+## Benchmark Spotlight: Empirical Fault Matrix (`corruption_matrix.parquet`) {#sec-ch35-benchmark}
 
 @fig-ch35-corruption visualizes `bench/results/corruption_matrix.parquet` (`449` rows across `10` codecs and `11` fault modes), explicitly masking unsupported codec/fault cells (`NA` gray rather than misleading `0.0`) and pairing spatial tile recovery against numeric distortion.
 
@@ -173,7 +173,7 @@ Why does checksum granularity (`per-file` vs. `per-frame` vs. `per-chunk` vs. `p
 
 Notice that fourth row in @tbl-ch35-checksums carefully: **`ZEP 2` (`sharding_indexed`) puts a `crc32c` checksum on the *shard index* by default, NOT automatically on every inner chunk payload** unless `Crc32cCodec` is explicitly included in the `ShardingCodec`'s inner `codecs` pipeline! Always verify your Zarr v3 `zarr.json` codec stack includes `crc32c` on inner chunks whenever integrity guarantees matter. For example, on a `100 TB` HDD archive (`8 x 10^14` bits) experiencing a realistic `10^-14` silent uncorrectable read error rate (`URE`), expecting `~8` independent single-sector corruptions across a full scrub makes per-chunk `CRC32C`/`XXH64` isolation indispensable to pinpoint bad sectors in seconds without invalidating neighboring petabytes!
 
-## 35.5 Media, Hardware & Access (With Required Measurement Caveats) {#sec-ch35-media-hardware}
+## Media, Hardware & Access (With Required Measurement Caveats) {#sec-ch35-media-hardware}
 
 ::: {.callout-warning title="Corruption Matrix Caveat: Never Quote `pixels_recovered_pct` Without `recovered_rmse`"}
 In `corruption_matrix.parquet`, decoders that return a full array tensor padded with zeros, neutral gray, or `fill_value` (`jpeg1_444`, `jpeg1_progressive`, `zarr_v3_sharded`) score **`pixels_recovered_pct = 100.0%`** even when half the file was chopped off or dropped! Always pair `pixels_recovered_pct` directly with **`recovered_rmse`**: **`jpeg1_444` at `truncate_10` hits `100%` pixels yet `RMSE = 87.36` (mostly empty gray!)**, whereas `jpeg1_progressive` keeps `RMSE = 23.11` at `truncate_10` and `6.16` at `truncate_50`. Additionally, `cog_zstd` and `gtiff_zstd_9` fail down to `0%` (`0.78%` for `gtiff_zstd_9` at `truncate_25`) under severe prefix loss (`truncate_10/25`) before IFD/tile indexes survive, while recovering `75.0%` (`truncate_90`) and `84.4%` (`truncate_99`) when most prefix tiles arrive intact; unsupported `(codec, fault_type)` pairs are explicitly gray-masked (`N/A`) in @fig-ch35-corruption.
@@ -183,7 +183,7 @@ Different physical media demand completely different fault profiles (`Chapter 30
 * **Deep-Space & Wireless (`CCSDS 131.0`, `JPWL`):** Bit-error bursts dominate—pair outer channel LDPC/Turbo codes with wavelet `SOP`/`EPH` isolation or progressive `RLCP`/`LRCP` layers so partial downlinks still deliver full-scene previews (`jpeg1_progressive`-class behavior).
 * **Cold Magnetic Tape (`LTO-8/9`) & SSD/HDD Arrays:** Scrub silent block corruption via mandatory trailer hashes (`ZSTD XXH64` content checksums—note `zstd --check` / default `ZSTD_c_checksumFlag=1`, which RFC 8878 leaves optional unless enabled!) paired with filesystem/storage parity (`ZFS RAID-Z2`, S3 multi-AZ Reed-Solomon).
 
-## 35.6 Failure, Security & Lineage {#sec-ch35-failure-security}
+## Failure, Security & Lineage {#sec-ch35-failure-security}
 
 ::: {.callout-important title="When Fault Tolerance Turns Into Silent Data Poisoning or Crashes"}
 1. **Silent Corrupt Output in Scientific Pipelines:** Returning a silently zero-filled chunk (`zarr_v3_sharded` missing chunk without strict read check) or desynchronized `jpeg1_444` stripe (`RMSE = 124.6` on `drop_chunk_25pct`) into an automated atmospheric forecast or radiotherapy planning model is **far worse than an explicit crash**. Enable `crc32c` validation in Zarr v3, `fletcher32` in HDF5, and strict `XXH64` checksums in Zstandard on all scientific inputs!
@@ -191,7 +191,7 @@ Different physical media demand completely different fault profiles (`Chapter 30
 3. **Chunk-Level Lineage Auditing:** Whenever partial FEC or progressive recovery reconstructs a damaged raster (`Chapter 39`), immediately stamp `EXIF`/`STAC`/`GDAL_METADATA` tags flagging recovered vs. interpolated pixels so downstream consumers never mistake concealed blocks for raw sensor truth.
 :::
 
-## 35.7 Try It Yourself {#sec-ch35-try-it}
+## Try It Yourself {#sec-ch35-try-it}
 
 Run [`code/ch35/resilience_fec_demo.py`](../../code/ch35/resilience_fec_demo.py) and its unit test suite [`code/ch35/test_ch35.py`](../../code/ch35/test_ch35.py) to execute live fault-injection experiments and watch systematic Cauchy Reed-Solomon `(6, 4)` erasure recovery over $GF(2^8)$ reconstruct exact bytes after simultaneous shard bit-flips and shard drops:
 
@@ -202,14 +202,14 @@ Run [`code/ch35/resilience_fec_demo.py`](../../code/ch35/resilience_fec_demo.py)
 
 Compare `demo_jpeg_rst_isolation()` (`DRI=4` bounding bit-flip errors vs. `DRI=0` catastrophic scan propagation), `demo_tiff_strip_vs_tiled()` (strip vs. tiled `DEFLATE` isolation), `demo_prefix_truncation()` (`PNG Adam7`, `Baseline JPEG`, `Progressive JPEG`, `HTJ2K RLCP`), and `demo_crc_xor_and_rs_recovery()` (`GF(2^8)` Cauchy Reed-Solomon beating single-parity XOR).
 
-## 35.8 Key Takeaways {#sec-ch35-takeaways}
+## Key Takeaways {#sec-ch35-takeaways}
 
 * **Always interpret `pixels_recovered_pct` together with `recovered_rmse`:** Silent-fill codecs (`jpeg1_444`, `zarr_v3_sharded`) report `100%` recovery while returning severely distorted arrays (`RMSE = 26--87`), whereas fail-closed `CRC32`/`XXH64` decoders (`png_filter4`, `blosc2_zstd_bitshuffle`) safely return `0%` instead of silently corrupting science.
 * **Header protection is paramount (`bitflip_header -> 0%`):** A single flipped bit in TIFF IFDs or codec headers bricks entire archives; protect headers via duplicated metadata, `COG` upfront packing, or `JPWL`/Reed-Solomon FEC.
 * **Progressive codestreams survive slow or truncated links gracefully:** At `50%` file loss (`truncate_50`), `jpeg1_progressive` holds **`RMSE = 6.16`** vs. **`68.15`** for `jpeg1_444`—and `JP2K`/`HTJ2K` `RLCP` preserves global structure cleanly when packetized properly.
 * **Pair compression with systematic erasure FEC (`RS` / `RaptorQ` / `CCSDS LDPC`):** Per-shard `CRC32` turns noisy bit-flips into clean known erasures that Cauchy Reed-Solomon recovers bit-for-bit across up to $m$ lost shards.
 
-## 35.9 Exercises {#sec-ch35-exercises}
+## Exercises {#sec-ch35-exercises}
 
 ### Novice
 
@@ -226,9 +226,8 @@ Compare `demo_jpeg_rst_isolation()` (`DRI=4` bounding bit-flip errors vs. `DRI=0
 5. **Unequal Error Protection (`UEP`) Simulation on `HTJ2K`:** Compress a `512 x 512` `uint16` medical image into an `HTJ2K` codestream (`3` quality layers). Assign `RS(255, 191)` heavy FEC to header + Layer 0 (`first 20%` bytes), `RS(255, 239)` to Layer 1, and uncoded transmission to Layer 2, versus uniform `RS(255, 223)` across all packets at identical total transmitted channel bytes. Simulate a `2%` random packet erasure channel over 200 trials and plot recovered `PSNR` vs. drop rate.
 6. **Zarr v3 `crc32c` Enforcement Probe:** Read the `ZEP 2` binary index spec for `zarr_v3_sharded`, inject a 1-bit flip inside one inner sub-chunk of a `(64, 64, 64)` sharded array, and verify whether default `zarr-python` raises a checksum error or silently returns corrupted data unless an explicit per-chunk `crc32c` codec is appended inside `codecs=[...]`.
 
-## 35.10 References {#sec-ch35-references}
+## References {#sec-ch35-references}
 
 Primary resilience specifications, FEC standards, and peer-reviewed JSCC papers cited in Chapter 35:
 
-::: {#refs}
-:::
+All primary works cited in this chapter are consolidated in the book's [References](../references.qmd) chapter (see also [Appendix J](../appendices/app-j-bibliography.qmd) for curated further reading).

@@ -1,9 +1,9 @@
 ---
 title: "The Future: Information Limits, Neural Codecs, and Physics"
-subtitle: "From Shannon redundancy gaps to physics-coupled conservation and task-oriented rate-distortion"
+subtitle: "Part XI — From Shannon redundancy gaps to physics-coupled conservation and task-oriented rate-distortion"
 ---
 
-**In this chapter.** Where do modern raster and multidimensional tensor codecs still sit well above theoretical compression limits, and where have they already collided with fundamental ceilings? We begin by diagnosing the three distinct sources of remaining redundancy—marginal over-precision in floating-point mantissas, unmodeled high-dimensional joint structure across channels and time, and non-generative distortion objectives that spend bits reconstructing unpredictable high-frequency noise. Next, we synthesize how best-in-class lossless and lossy codecs compare against empirical entropy bounds across diverse scientific and imaging domains. Building on multivariate multilevel approximation and variational entropy coding, we formalize cross-field physical coupling in four- and five-dimensional PDE datasets and show why encoding conservation constraints prevents nonphysical divergence or energy drift. Finally, we derive the Perception–Distortion and Information Bottleneck trade-offs, demonstrating mathematically and empirically why human realism or downstream inference demands fundamentally different bit-allocation laws than classical squared-error fidelity.
+**In this chapter.** Where do modern raster and multidimensional tensor codecs still sit well above theoretical compression limits, and where have they already collided with fundamental ceilings? We begin by diagnosing the three distinct sources of remaining redundancy—marginal over-precision in floating-point mantissas, unmodeled high-dimensional joint structure across channels and time, and non-generative distortion objectives that spend bits reconstructing unpredictable high-frequency noise. Next, we synthesize how best-in-class lossless and lossy codecs compare against empirical entropy bounds across diverse scientific and imaging domains. Building on multivariate multilevel approximation and variational entropy coding, we formalize cross-field physical coupling in four- and five-dimensional PDE datasets and show why encoding conservation constraints prevents nonphysical divergence or energy drift. Finally, we derive the Perception–Distortion and Information Bottleneck trade-offs, demonstrating mathematically and empirically why human realism or downstream inference demands fundamentally different bit-allocation laws than classical squared-error fidelity. Relevant to **Track C (Scientific Computing)** and **Track E (Full Reference)**.
 
 ## Core Intuition {#sec-ch42-intuition}
 
@@ -18,7 +18,7 @@ In the **lossy** regime, the situation flips completely. Classical codecs optimi
 
 The future of compression research does not lie in shaving another half-percent off 1D entropy coding—Asymmetric Numeral Systems (ANS) and arithmetic coding already operate within tiny fractions of a percent of the empirical symbol entropy. Instead, progress lives at the boundary where **probability modeling, differential physics, and downstream task geometry** meet.
 
-## 42.1 How Much Redundancy Is Still Left on the Table? {#sec-ch42-redundancy-gap}
+## How Much Redundancy Is Still Left on the Table? {#sec-ch42-redundancy-gap}
 
 To avoid chasing illusory gains, a practitioner must separate three fundamentally different concepts that are routinely conflated in marketing benchmarks: *empirical entropy rate*, *algorithmic (Kolmogorov) complexity*, and *real information content*.
 
@@ -66,7 +66,7 @@ Across all 15 corpus categories evaluated in this book, remaining compression he
 Classical Shannon rate-distortion theory [@ch42_shannon1959] defines $R(D) = \inf_{p(\hat{x}|x):\, \mathbb{E}[d(X,\hat{X})] \le D} I(X;\hat{X})$ for a fixed per-letter distortion $d(x, \hat{x})$. Standard metrics such as PSNR, SSIM, and global $L_2$ RMSE satisfy this additive or local structure only roughly; **semantic downstream accuracy** (e.g., segmentation IoU or cyclone track error) and **distribution-level perceptual realism** ($D_{\mathrm{KL}}(p_X \,\|\, p_{\hat{X}}) \approx 0$) are *non-local* properties of the decoded sample and its empirical distribution, moving the optimum off the classical $R(D)$ curve [@ch42_blau2018].
 :::
 
-## 42.2 Best-in-Class Codecs vs. Estimated Entropy Bounds {#sec-ch42-codec-vs-bounds}
+## Best-in-Class Codecs vs. Estimated Entropy Bounds {#sec-ch42-codec-vs-bounds}
 
 Before redesigning a codec architecture, an engineer needs an empirical map of *where* existing tools already saturate theoretical limits and *where* multi-factor gaps remain. In lossless raster compression, empirical entropy bounds are typically estimated using high-order context-mixing models (such as PAQ-family neural/PPM mixers) or learned autoregressive pixel likelihoods (autoregressive flows, hyperprior models [@ch42_balle2018]). While those estimators are far too slow for real-time cameras or satellite downlinks, they provide an approximate upper bound on true Shannon structure—effectively driving $D_{\mathrm{KL}}(p \,\|\, q_{\theta})$ down with unconstrained context neighborhoods.
 
@@ -103,7 +103,7 @@ Yet those very same neural architectures struggle on high-dynamic-range (`float3
 Autoregressive pixel models and PAQ-style neural mixers can approach empirical Shannon bounds within a few percent, yet their serial bit-by-bit dependency chains throttle throughput to $O(0.1\text{–}10\text{ MB/s})$ per core. Conversely, ZFP's non-overlapping $4^d$ orthogonal block transforms [@ch42_lindstrom2014] and MGARD's multilevel $L^2$ projections [@ch42_ainsworth2019] sacrifice a small modeling margin in favor of embarrassingly parallel SIMD/GPU execution at tens of $\text{GB/s}$. Choosing between them depends on whether the bottleneck is **storage I/O / radio bandwidth** or **compute wall-clock time**.
 :::
 
-## 42.3 Multi-Variable 4D/5D Cross-Field Coupling and PDE-Constrained Compression [*] {#sec-ch42-physics-coupling}
+## Multi-Variable 4D/5D Cross-Field Coupling and PDE-Constrained Compression [*] {#sec-ch42-physics-coupling}
 
 Scientific simulation outputs—climate reanalysis, direct numerical simulation (DNS) of turbulence, magnetohydrodynamics (MHD), seismic wavefields, and ocean circulation models—live in four or five dimensions: space $(x, y, z)$, time $t$, and physical variable index $m \in \{1, \dots, M\}$. When each scalar variable $u^{(m)}(\mathbf{x}, t)$ is passed independently into a compression library, two failures occur simultaneously:
 
@@ -152,7 +152,7 @@ How do modern PDE-constrained compressors defeat @eq-ch42-div-amplification? Thr
 When predicting $\hat{\mathbf{u}}_{\mathrm{pred}} = \mathcal{G}_h(\hat{p})$ inside a closed-loop cross-field compressor, the encoder and decoder MUST execute **bit-identical arithmetic** (or deterministic fixed-point arithmetic) for $\mathcal{G}_h$. If the encoder evaluates $\partial_x \hat{p}$ using FMA instructions in `float64` on x86-64 while the decoder runs a different compiler contraction or `float32` GPU kernel, tiny ULP discrepancies in $\hat{\mathbf{u}}_{\mathrm{pred}}$ break exact reconstruction guarantees unless the residual tolerance absorbs the drift.
 :::
 
-## 42.4 Task-Oriented and Semantic Rate-Distortion Theory [*] {#sec-ch42-task-rd}
+## Task-Oriented and Semantic Rate-Distortion Theory [*] {#sec-ch42-task-rd}
 
 Even when physical invariants hold, scientific and visual data are rarely consumed solely to recover the original raw tensor $X$. More often, an analyst or machine-learning pipeline extracts a **target variable or task** $Y$—a storm center label, an anomaly score, a land-cover mask, or a low-dimensional climate index—or presents an image $\hat{X}$ to a human visual system that judges **perceptual naturalness** rather than pixelwise squared error. Both settings break classical $R(D)$ optimization in striking, mathematically exact ways.
 
@@ -285,5 +285,4 @@ Try modifying three parameters in `code/ch42/demo_physics_rd.py`:
 
 ## References {#sec-ch42-references}
 
-::: {#refs}
-:::
+All primary works cited in this chapter are consolidated in the book's [References](../references.qmd) chapter (see also [Appendix J](../appendices/app-j-bibliography.qmd) for curated further reading).

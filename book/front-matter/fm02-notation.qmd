@@ -1,11 +1,12 @@
 ---
-title: "Notation, Units, and Bit-Ordering Conventions"
 subtitle: "Front Matter (FM-2) — Precision Standards Across Chapters"
 ---
 
-Compression engineering bridges information theory, signal processing, IEEE-754 computer arithmetic, and systems storage—disciplines that notoriously collide over units (`Mb` vs. `MB` vs. `MiB`), bit-numbering direction, and matrix indexing. This reference fixes every symbol, prefix, and bit-ordering convention used across the book.
+# Notation, Units, and Bit-Ordering Conventions {.unnumbered}
 
-## FM-2.1 Bits, Bytes, Compression Rates, and SI vs. IEC Prefixes {#sec-fm02-units}
+Compression engineering bridges information theory, signal processing, IEEE-754 computer arithmetic, and systems storage—disciplines that notoriously collide over units (`Mb` vs. `MB` vs. `MiB`), bit-numbering direction, and matrix indexing. This reference fixes every symbol, prefix, and bit-ordering convention used across the book; quick definitions of acronyms and domain terminology appear alphabetically in [Appendix H](../appendices/app-h-glossary.qmd) (@sec-app-h-a through @sec-app-h-t).
+
+## FM-2.1 Bits, Bytes, Compression Rates, and SI vs. IEC Prefixes {#sec-fm02-units .unnumbered}
 
 We distinguish strictly between **bits** (`b`) and **bytes** (`B`, where $1\text{ B} = 8\text{ b}$), and between **SI decimal** prefixes ($10^3$ powers, standard for network bandwidth and disk capacities) and **IEC binary** prefixes ($2^{10}$ powers, standard for DRAM, pages, and chunk powers of two) (@tbl-fm02-units).
 
@@ -22,7 +23,7 @@ We distinguish strictly between **bits** (`b`) and **bytes** (`B`, where $1\text
 
 : Units, binary/decimal prefixes, and compression rate conventions. {#tbl-fm02-units}
 
-## FM-2.2 Endianness, Bit Numbering, and Memory Strides {#sec-fm02-endian}
+## FM-2.2 Endianness, Bit Numbering, and Memory Strides {#sec-fm02-endian .unnumbered}
 
 1. **Byte Order (Endianness):**
    * **Big-endian (network order):** Most significant byte (`MSB`) at the lowest byte offset (`PNG`, `JPEG`, `JPEG 2000`, `QOI`, `FITS`, `GRIB2`).
@@ -34,7 +35,7 @@ We distinguish strictly between **bits** (`b`) and **bytes** (`B`, where $1\text
    * 3D multi-band rasters distinguish explicitly between **`BSQ`** (`(B, H, W)` Band Sequential / `INTERLEAVE=BAND`), **`BIL`** (`(H, B, W)` Band Interleaved by Line), and **`BIP`** (`(H, W, B)` Band Interleaved by Pixel / `INTERLEAVE=PIXEL`).
    * 4D spatiotemporal volumes follow **`(T, Z, Y, X)`** (time, depth/vertical, latitude/row, longitude/column).
 
-## FM-2.3 Signal, Matrix, and Norm Notation {#sec-fm02-math}
+## FM-2.3 Signal, Matrix, and Norm Notation {#sec-fm02-math .unnumbered}
 
 * **Original vs. Reconstructed Arrays:** $x$ (or bold vector $\mathbf{x} \in \mathbb{R}^N$, tensor $\mathcal{A}$) denotes original data; $\hat{x}$ denotes the decoded/reconstructed approximation; $e = x - \hat{x}$ (or residual $r = x - \tilde{x}$ after prediction $\tilde{x}$) denotes error.
 * **Discrete Signal & Transform Notation:** $x[n]$ or $x[r, c]$ indexes discrete samples; $X[k]$ or $X[u, v]$ denotes frequency/transform coefficients (DFT, DCT, DWT). $\lfloor u \rfloor$, $\lceil u \rceil$, and $\operatorname{round}(u)$ denote floor, ceiling, and round-to-nearest.
@@ -44,7 +45,7 @@ We distinguish strictly between **bits** (`b`) and **bytes** (`B`, where $1\text
 * **Entropy & Information Measures:** Logarithms in information-theoretic formulas use base $2$ ($\log_2$, yielding **bits**) unless $\ln$ (natural logarithm, yielding **nats**) is written explicitly. $H(X)$ denotes discrete Shannon entropy, $h(X)$ differential entropy, $H(Y \mid X)$ conditional entropy, $I(X; Y)$ mutual information, $D_{\mathrm{KL}}(p \| q)$ Kullback-Leibler divergence, $K(x)$ prefix Kolmogorov complexity, and $R(D)$ Shannon's rate-distortion function.
 * **Physical Vector Operators:** For 2D/3D fluid velocity $\mathbf{u} = (u, v)$, $\nabla \cdot \mathbf{u} = \frac{\partial u}{\partial x} + \frac{\partial v}{\partial y}$ denotes horizontal divergence and $\zeta = \frac{\partial v}{\partial x} - \frac{\partial u}{\partial y}$ relative vorticity.
 
-## FM-2.4 IEEE-754 Floating-Point Bit Field Conventions {#sec-fm02-float}
+## FM-2.4 IEEE-754 Floating-Point Bit Field Conventions {#sec-fm02-float .unnumbered}
 
 When dissecting floating-point encodings (`binary16`/`fp16`, `bfloat16`/`bf16`, `binary32`/`fp32`, `binary64`/`fp64`), we write binary layouts MSB-to-LSB grouped as `sign_exponent_mantissa` (e.g., `0_10000000_10010010000111111010000` for `float32(3.14159)` = `0x40490fd0`):
 * **$s \in \{0, 1\}$:** Sign bit ($0$ positive, $1$ negative; note `-0.0` has $s=1, e=0, m=0$).

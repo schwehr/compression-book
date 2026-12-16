@@ -1,11 +1,11 @@
 ---
-title: "Appendix G: Standards, Specifications, and Patent/IPR Directory"
+title: "Standards, Specifications, and Patent/IPR Directory"
 subtitle: "Normative specifications, royalty-free licensing charters, and verified patent expiration records"
 ---
 
 This directory indexes the normative standards, open royalty-free charters, and historical compression patents that shaped modern raster, geospatial, scientific, and media codecs. All filing, grant, and expiration dates follow US Patent Term transition rules: pre-1995-06-08 utility filings expire $\max(\text{grant} + 17\text{ yr}, \text{earliest non-provisional filing} + 20\text{ yr})$; filings on or after 1995-06-08 expire 20 years from earliest filing subject to statutory adjustments.
 
-## G.1 Normative Standards and Specifications Index {#sec-app-g-standards}
+## Normative Standards and Specifications Index {#sec-app-g-standards}
 
 | Standard / Specification | Scope & Codec Family | Primary Reference |
 | :--- | :--- | :--- |
@@ -31,7 +31,7 @@ This directory indexes the normative standards, open royalty-free charters, and 
 
 Note the critical distinction enforced across this book: **`ITU-T T.814` is High-Throughput JPEG 2000 (`HTJ2K`, `ISO/IEC 15444-15`)**, whereas **JPEG XS is standardized exclusively under `ISO/IEC 21122`** [@app_g_t814; @app_g_jpegxs].
 
-## G.2 Historical Patent Families and Expiration Records {#sec-app-g-patents}
+## Historical Patent Families and Expiration Records {#sec-app-g-patents}
 
 | Patent ID | Official Patent Title | Inventors / Assignee | Filing Date | Grant Date | US Expiration | Ecosystem Impact |
 | :--- | :--- | :--- | :---: | :---: | :---: | :--- |
@@ -48,12 +48,11 @@ Note the critical distinction enforced across this book: **`ITU-T T.814` is High
 
 : Verified US compression patent records, exact titles, inventors/assignees, and URAA-computed expirations. {#tbl-app-g-patents}
 
-## G.3 Royalty-Free Licensing Charters and Modern IPR Status {#sec-app-g-royalty-free}
+## Royalty-Free Licensing Charters and Modern IPR Status {#sec-app-g-royalty-free}
 
 - **Alliance for Open Media (`AOMedia` Patent License 1.0):** Binding royalty-free patent cross-license backed by hardware and browser vendors governing `AV1` video and `AVIF` still imagery, explicitly built in response to `HEVC` patent-pool fragmentation [@app_g_aom].
 - **Open Web & IETF Specifications (`PNG`, `DEFLATE`, `Zstd`, `FFV1`, `COG`):** Maintained under IETF/W3C/OGC royalty-free licensing policies alongside permissive open-source reference codebases (`zlib`, `libdeflate`, `zstd`, `OpenJPEG`, `OpenJPH`, `libjxl`, `pcodec`, `lerc`, `zfp`).
 
 ## References {#sec-app-g-references}
 
-::: {#refs}
-:::
+All primary works cited in this appendix are consolidated in the book's [References](../references.qmd) chapter (see also [Appendix J](app-j-bibliography.qmd) for curated further reading).

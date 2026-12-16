@@ -1,9 +1,9 @@
 ---
 title: "Compressed-Domain Computing and Hardware-Software Co-Design"
-subtitle: "Computing answers without decompressing bytes, near-data interconnects, and century-scale archival media"
+subtitle: "Part XI — Computing answers without decompressing bytes, near-data interconnects, and century-scale archival media"
 ---
 
-**In this chapter.** Every traditional analytics pipeline wastes enormous memory bandwidth and energy decoding gigabytes of raster chunks back into raw arrays only to discard 99% of those pixels during filtering, aggregation, or machine inference. We examine how compressed-domain computing eliminates unnecessary decompression by exploiting algebraic transform invariants (such as linear DCT and wavelet inner products), block-level summary metadata (`LERC`, `ZFP`, and `COG` tile headers), and dual-purpose neural latents (`JPEG AI`). Next, we trace how hardware-software co-design pushes decompression and filtering out of host CPUs onto computational storage drives (`SmartSSDs` under the SNIA model) and coherent memory-pool fabrics (`Compute Express Link`, `CXL`). Finally, we show how SIMD- and GPU-first chunk layouts (`Zarr v3`, `Pcodec`, fixed-rate `ZFP`) eliminate serial entropy bottlenecks, and contrast today's magnetic/flash hierarchy against emerging century-scale archival media: DNA Fountain biochemical storage and 3D borosilicate phase-voxel glass (`Project Silica`).
+**In this chapter.** Every traditional analytics pipeline wastes enormous memory bandwidth and energy decoding gigabytes of raster chunks back into raw arrays only to discard 99% of those pixels during filtering, aggregation, or machine inference. We examine how compressed-domain computing eliminates unnecessary decompression by exploiting algebraic transform invariants (such as linear DCT and wavelet inner products), block-level summary metadata (`LERC`, `ZFP`, and `COG` tile headers), and dual-purpose neural latents (`JPEG AI`). Next, we trace how hardware-software co-design pushes decompression and filtering out of host CPUs onto computational storage drives (`SmartSSDs` under the SNIA model) and coherent memory-pool fabrics (`Compute Express Link`, `CXL`). Finally, we show how SIMD- and GPU-first chunk layouts (`Zarr v3`, `Pcodec`, fixed-rate `ZFP`) eliminate serial entropy bottlenecks, and contrast today's magnetic/flash hierarchy against emerging century-scale archival media: DNA Fountain biochemical storage and 3D borosilicate phase-voxel glass (`Project Silica`). Relevant to **Track C (Scientific Computing)** and **Track E (Full Reference)**.
 
 ## Core Intuition {#sec-ch44-intuition}
 
@@ -17,7 +17,7 @@ Under a conventional decode-first pipeline, the query engine issues HTTP range r
 2. **Algebraic transform invariance:** Because orthonormal transforms ($8 \times 8$ DCT-II [@ch44_ahmed1974], Haar/biorthogonal wavelets, or ZFP's block transforms [@ch44_lindstrom2014]) preserve inner products and scale linearly, block means, spatial downsampling, brightness scaling, and cross-correlation filters can be evaluated directly on transform coefficients without running an inverse transform!
 3. **Near-data and memory-coherent offload:** Even when entropy decoding *is* required, moving the LZ77/Zstd/LERC decompressor into the NVMe drive's FPGA (`SmartSSD` [@ch44_snia2023]) or memory controller (`CXL` [@ch44_cxl2025]) avoids saturating PCIe lanes and host DRAM caches with transient raw pixels.
 
-## 44.1 Computing Answers Without Decompressing Bytes {#sec-ch44-analytics}
+## Computing Answers Without Decompressing Bytes {#sec-ch44-analytics}
 
 What operations can legitimately run directly inside compressed representations—and where does exactness break down when entropy coding sits on top? It helps to classify compressed formats by **random-access granularity** and **entropy coupling**.
 
@@ -57,7 +57,7 @@ Because every $4^d$ block sits at deterministic byte offset $\text{block\_id} \t
 The OGC Cloud Optimized GeoTIFF (`COG`) 1.0 standard (`OGC 21-026` [@ch44_ogc_cog2023]) enables HTTP compressed-domain spatial and pyramid pruning by requiring all Image File Directories (`IFDs`) and tile byte-offset/byte-count arrays (`TileOffsets`, `TileByteCounts`) to sit at the **beginning** of the file before pixel payloads, accompanied by prebuilt downsampled overviews. Clients fetch the header once (`1–2` HTTP `Range` GETs) and subsequently request *only* the exact compressed tile byte spans intersecting the user's bounding box and zoom level.
 :::
 
-## 44.2 Computational Storage (`SmartSSDs`) and `CXL` Memory-Pool Compression {#sec-ch44-near-data}
+## Computational Storage (`SmartSSDs`) and `CXL` Memory-Pool Compression {#sec-ch44-near-data}
 
 When an analytical workload cannot skip payloads via header metadata—for instance, running a full-scan `WHERE` predicate or decompressing numeric `Zarr v3` chunks for matrix multiplication—the primary system bottleneck is rarely ALU speed on the host CPU. Instead, it is **data movement**: moving raw bytes from flash storage over PCIe into host DRAM, bouncing them across CPU L1/L2/L3 caches, and evicting useful model weights in the process. Two hardware-software standards attack this bottleneck directly: **Computational Storage (`SNIA`)** and **Compute Express Link (`CXL`)**.
 
@@ -80,7 +80,7 @@ Why does `CXL.mem` matter for multidimensional matrix compression?
 High-ratio adaptive models such as `LZMA` or serial `Zstd` `Huffman+FSE` single streams achieve superior disk density yet bottleneck FPGA and GPU parallel decoders because every decoded symbol depends sequentially on the prior decoder state. Hardware-co-designed formats deliberately partition chunks into small **independent parallel lanes** (`4^d` `ZFP` blocks [@ch44_lindstrom2014], `64 KB` interleaved `rANS` / `Zarr v3` sharded inner chunks [@ch44_zarr3], or `nvCOMP`-friendly batched `LZ4`/`Bitcomp` pages) so dozens of FPGA pipelines or thousands of GPU threads achieve tens to hundreds of $\text{GB/s}$ line rates.
 :::
 
-## 44.3 SIMD/GPU-First Format Co-Design and Century-Scale Archival Horizons {#sec-ch44-co-design-archival}
+## SIMD/GPU-First Format Co-Design and Century-Scale Archival Horizons {#sec-ch44-co-design-archival}
 
 ### Designing Formats for Vector Lanes and Sharded Cloud Stores
 
@@ -207,5 +207,4 @@ Try modifying three parameters in `code/ch44/compressed_domain_demo.py`:
 
 ## References {#sec-ch44-references}
 
-::: {#refs}
-:::
+All primary works cited in this chapter are consolidated in the book's [References](../references.qmd) chapter (see also [Appendix J](../appendices/app-j-bibliography.qmd) for curated further reading).

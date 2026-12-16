@@ -1,11 +1,11 @@
 ---
-title: "Chapter 38: Steganography, Watermarking, and Information Hiding Across Codecs"
+title: "Steganography, Watermarking, and Information Hiding Across Codecs"
 subtitle: "Part IX -- Resilience, Security, Provenance, Information Hiding, and Failures"
 ---
 
 **In this chapter.** You will explore how information can be concealed *inside* compressed rasters and bitstreams, why naive spatial hiding collapses instantly under quantization, and how statistical steganalysis detects subtle embedding footprints. Progressing from the spatial-domain capacity versus transcoding-survival intuition through a reproducible Python comparison of Least Significant Bit (`LSB`) replacement, `LSB` matching, `LERC` scalar quantization, and mid-band `DCT` watermarking, we classify covert channels across pixels, container chunks (`PNG` `tEXt`, `TIFF` private tags), lossless entropy coders (Huffman and `LZ77` tie-breaking), and quantized `JPEG` coefficients (`JSteg`, `F5`, and `J-UNIWARD`). We conclude with robust soft-binding watermarking (`C2PA v2.1`), `RS` and Spatial Rich Model (`SRM`) steganalysis, and the dual operational lesson for data sanitizers. This chapter serves Track D (Systems & Security) and Track E (Full Reference), building on JPEG transforms (Chapter 15) and blind forensics (Chapter 37).
 
-## 38.1 Core Intuition: Hiding Bits Inside Noise vs. Surviving Lossy Recompression {#sec-ch38-intuition}
+## Core Intuition: Hiding Bits Inside Noise vs. Surviving Lossy Recompression {#sec-ch38-intuition}
 
 Every data compressor searches for statistical redundancy and throws away (or efficiently codes) predictable structure, leaving behind residual bits that resemble uncorrelated noise. **Steganography** exploits the exact flip side of that observation: anywhere an image or container contains high-entropy least-significant bits, encoder degrees of freedom, or unparsed slack bytes, an adversary or rights holder can hide secondary messages without disturbing visible structure. Unlike cryptography---which hides the *meaning* of a message behind ciphertext while leaving its existence obvious---steganography hides the very *existence* of communication inside an apparently ordinary cover image, satellite chip, or telemetry file.
 
@@ -23,7 +23,7 @@ No single channel maximizes all three corners simultaneously. Replacing the `1`-
 
 ---
 
-## 38.2 Worked Example: Payload Capacity, Quantization Collapse, and Watermark Survival {#sec-ch38-worked}
+## Worked Example: Payload Capacity, Quantization Collapse, and Watermark Survival {#sec-ch38-worked}
 
 Let us trace a small byte-level example by hand first, and then run a complete `128 x 128` experiment via `code/ch38/stego_capacity_demo.py`.
 
@@ -72,7 +72,7 @@ Look closely at those three rows:
 
 ---
 
-## 38.3 Spatial, Metadata, and Lossless Entropy Covert Channels {#sec-ch38-spatial-entropy}
+## Spatial, Metadata, and Lossless Entropy Covert Channels {#sec-ch38-spatial-entropy}
 
 Steganographic channels naturally divide into four layers mirroring the Chapter 5 pipeline (@tbl-ch38-taxonomy).
 
@@ -85,7 +85,7 @@ Steganographic channels naturally divide into four layers mirroring the Chapter 
 
 : Cross-codec taxonomy of steganographic and watermarking channels. {#tbl-ch38-taxonomy}
 
-### 38.3.1 Container Metadata and Structural Slack Channels
+### Container Metadata and Structural Slack Channels
 
 Every modern container leaves room for covert metadata without changing a single pixel:
 
@@ -93,7 +93,7 @@ Every modern container leaves room for covert metadata without changing a single
 * **TIFF / GeoTIFF Private Tags and IFD Slack**: Unreferenced byte gaps between TIFF strips (created when editors modify an image and append a new IFD without compacting old strips), private IFD tags (`>= 32768`), or unused XML elements inside `GDAL_METADATA` (tag `42112`) are ignored silently by standard `libtiff` readers unless an explicit re-tiling pass rewrites the directory.
 * **Trailing EOF Appendages**: `JPEG` (`FF D9` `EOI`) and `PNG` (`IEND`) parsers normally stop reading at end-of-stream markers, ignoring bytes appended afterward (`JPEG + ZIP` polyglots, Chapter 36).
 
-### 38.3.2 Entropy-Stage Covert Channels (Lossless Yet Ultra-Fragile)
+### Entropy-Stage Covert Channels (Lossless Yet Ultra-Fragile)
 
 Even without changing pixel values *or* adding metadata chunks, an encoder can hide bits inside **deterministic-decoder degrees of freedom**:
 
@@ -102,9 +102,9 @@ Even without changing pixel values *or* adding metadata chunks, an encoder can h
 
 ---
 
-## 38.4 Transform-Domain Embedding, Watermarking, and Steganalysis [*] {#sec-ch38-theory}
+## Transform-Domain Embedding, Watermarking, and Steganalysis [*] {#sec-ch38-theory}
 
-### 38.4.1 From `JSteg` to `F5` and `J-UNIWARD` (`JPEG` DCT Steganography)
+### From `JSteg` to `F5` and `J-UNIWARD` (`JPEG` DCT Steganography)
 
 Hiding secrets *inside* `JPEG` requires modifying quantized non-zero AC `8x8` `DCT` coefficients (`c != 0`, skipping DC to avoid visible block brightness steps and skipping zeros to prevent massive file-size inflation), measured in **bits per non-zero AC DCT coefficient (`bpnzac`)**:
 
@@ -120,7 +120,7 @@ Hiding secrets *inside* `JPEG` requires modifying quantized non-zero AC `8x8` `D
 
    where $x'$ differs from $x$ only at coefficient $i$ and $\sigma > 0$ stabilizes smooth areas. Whenever a coefficient lies inside a complex noisy region ($|W^{(s)}(x)|$ is large), $\rho_i$ shrinks, concentrating edits into unpredictable texture while leaving smooth skies and sharp edges untouched ($\rho_i \to \infty$).
 
-### 38.4.2 $\chi^2$ Pairs-of-Values (`PoV`) and Spatial Rich Models (`SRM`) Steganalysis
+### $\chi^2$ Pairs-of-Values (`PoV`) and Spatial Rich Models (`SRM`) Steganalysis
 
 Before advanced `RS` [@ch38_fridrich2001rs] and rich-model detectors arrived, classical steganalysis targeted the exact even--odd pairing imbalance observed in @sec-ch38-worked via **Pearson's $\chi^2$ Pairs-of-Values (`PoV`) test**. Let $n_{2k}$ and $n_{2k+1}$ denote the histogram frequencies of adjacent intensity pairs $(2k, 2k+1)$ for $k = 0, \dots, 127$ inside a `uint8` channel (or adjacent quantized non-zero AC `DCT` coefficient pairs $(2k, 2k+1)$ for `JSteg`). Under $100\%$ sequential LSB replacement with balanced `0`/`1` payload bits, every pixel inside pair $k$ becomes equally likely to land on $2k$ or $2k+1$, driving the expected frequency of both bins to their average $y_k^* = (n_{2k} + n_{2k+1}) / 2$. Computing Pearson's statistic across occupied pairs:
 
@@ -136,7 +136,7 @@ To defeat `LSBM`, `F5`, and `J-UNIWARD`, modern steganalysis [@ch38_fridrich2012
 * **Quantization, Truncation, and Co-occurrence Symmetry**: Quantize each residual map by step $q \in \{1, 1.5, 2\}$, truncate values to $[-T, +T]$ with $T \in \{2, 3\}$, and tabulate 4th-order co-occurrence histograms across horizontal/vertical `4`-tuples $(r_i, r_{i+1}, r_{i+2}, r_{i+3})$ folded by sign/mirror symmetries (`34,671` total features in classic `SRM` [@ch38_fridrich2012srm]).
 * **Ensemble Classification**: Train an Ensemble of regularized Fisher Linear Discriminants across random feature subspaces to separate clean cover distributions from low-rate `LSBM` or `J-UNIWARD` (`0.05`--`0.40 bpp`) payloads.
 
-### 38.4.3 Step-by-Step `F5` Matrix Embedding Walkthrough
+### Step-by-Step `F5` Matrix Embedding Walkthrough
 
 To make `F5`'s syndrome coding concrete, trace embedding $k = 3$ secret message bits $\mathbf{m} = (1, 0, 1)^T$ into $n = 2^3 - 1 = 7$ non-zero AC `DCT` coefficients `[4, -3, 2, 1, -5, 2, 3]`:
 
@@ -144,14 +144,14 @@ To make `F5`'s syndrome coding concrete, trace embedding $k = 3$ secret message 
 2. **Compute `3`-Bit Hamming Syndrome $\mathbf{H}\mathbf{a}$**: Let column $j \in \{1..7\}$ of $\mathbf{H}$ be the `3`-bit binary representation of $j$ (`[1]=(0,0,1), ..., [7]=(1,1,1)`). XOR-summing the columns where $a_j = 1$ (`j = 2, 4, 5, 7`): `010 ^ 100 ^ 101 ^ 111 = 100` (`4`).
 3. **Locate Single Modification Index**: Compare $\mathbf{s} = \mathbf{m} \oplus (\mathbf{H}\mathbf{a}) = (1, 0, 1) \oplus (1, 0, 0) = (0, 0, 1)$ (`j = 1`). Decrementing *only* the first coefficient `4 -> 3` flips `a_1` from `0` to `1` and puts all `3` message bits into valid syndrome parity simultaneously with just **one** DCT edit! (Had `j = 4` been selected instead, decrementing `1 -> 0` would trigger **shrinkage**: the receiver skips zero coefficients when reading `|c| > 0`, so the sender repeats `(1, 0, 1)` on the next `7`-coefficient group.)
 
-### 38.4.4 Robust Digital Watermarking and `C2PA` Soft Bindings
+### Robust Digital Watermarking and `C2PA` Soft Bindings
 
 Whereas steganography prioritizes *stealth* (undetectable existence), **robust watermarking** prioritizes *survival* against benign recompression, resizing, and social-media metadata stripping:
 
 * **Mid-Frequency Spread-Spectrum / Quantization Index Modulation (`QIM`)**: As shown in @tbl-ch38-survival (`PSNR = 43.07 dB`, `BER = 0.0000` after `JPEG Q=85`), enforcing an explicit margin between mid-band DCT coefficient pairs (`coeff[2,1] - coeff[1,2]`) places the watermark into energy scales that survive standard `Q=85` quantization matrices while staying below objectionable visual artifacts. Under scalar `QIM`, each host coefficient $x$ is quantized to the nearest point on one of two disjoint coset lattices $\Lambda_0 = 2\Delta\mathbb{Z}$ or $\Lambda_1 = 2\Delta\mathbb{Z} + \Delta$ spaced by step size $\Delta$; decoding simply checks which lattice lies closer to the re-compressed observation $\tilde{x}$. Increasing $\Delta$ tolerates stronger downstream JPEG quantization at the expense of higher embedding MSE ($\sigma_w^2 \approx \Delta^2 / 12$), while spreading each payload bit across dozens or thousands of pseudo-random mid-band `DCT`/`DWT` coefficients protected by `BCH` or Reed--Solomon error correction prevents cropping, slight rotation, or mild Gaussian blur from erasing the message.
 * **`C2PA` Soft-Binding Provenance Recovery (`c2pa.soft-binding`)**: In `C2PA` [@ch38_c2pa21], cryptographic SHA-256 hard asset hashes break whenever an image is lossily re-encoded or stripped of `APP11`/`caBX` metadata. Pairing a low-rate (`64`--`256` bit) robust pixel watermark or perceptual fingerprint (`pHash` / neural watermark) inside `c2pa.soft-binding` assertions lets validators scan pixels, extract the identifier, and query a standardized Soft Binding Resolution API (`/matches/byBinding`) to recover the detached signed manifest after social-platform transcoding. Note, however, that passive perceptual hashes suffer collision risks across cropped variants without altering pixels, whereas active invisible pixel watermarks embed higher payload capacity directly into image texture yet require embedding *before* final cryptographic signing so the hard hash remains valid over the watermarked pixel array.
 
-### 38.4.5 Why Covert Capacity Shrinks Under Scientific Error Bounds
+### Why Covert Capacity Shrinks Under Scientific Error Bounds
 
 Unlike natural photographs where `1`-bit pixel noise passes unnoticed, scientific telemetry (`float32` ocean temperature, elevation models, or clinical HU slices) enforces tight analytic constraints that severely restrict invisible embedding:
 
@@ -232,5 +232,4 @@ Try lowering `LERC` `level` to `0.25` vs. `1.0` or adjusting `strength` in `embe
 
 ## References {#sec-ch38-references}
 
-::: {#refs}
-:::
+All primary works cited in this chapter are consolidated in the book's [References](../references.qmd) chapter (see also [Appendix J](../appendices/app-j-bibliography.qmd) for curated further reading).

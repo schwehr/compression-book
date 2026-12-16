@@ -1,11 +1,11 @@
 ---
-title: "Chapter 28: Programming Languages for Compression Libraries — C, C++, Rust, Assembly, and Beyond"
+title: "Programming Languages for Compression Libraries — C, C++, Rust, Assembly, and Beyond"
 subtitle: "Part VI — Empirical Benchmark Design, Evaluation, and Language Impacts"
 ---
 
 **In this chapter.** Algorithms specify *which* symbols and bits live on disk; programming languages decide *how fast* those bits stream through vector ALUs, *how cheaply* Python or browser clients call them across Foreign Function Interfaces (FFIs), and *whether* an adversarial file header triggers remote code execution instead of an error message. Across real raster infrastructure, compression spans thirteen distinct language tiers: C (`zlib`, `libtiff`, `zstd`, `libaec`), C++ (`GDAL`, `OpenJPH`, `SZ3`, `libjxl`), Rust (`zlib-rs`, `zune-jpeg`, `pcodec`, `rav1e`), hand-tuned assembly (`dav1d`, `ISA-L`, `libjpeg-turbo`), proof-carrying Wuffs, Fortran (`ecCodes`), Go (`klauspost/compress`), JVM (`JEP 508` Vector API), .NET (`System.Runtime.Intrinsics`), Python/Julia zero-copy wrappers, WebAssembly (`SIMD128`), GPU kernels (`CUDA`/`HIP`/`WGSL`), and RTL hardware languages (`Verilog`/`VHDL`/`HLS`). This chapter quantifies their throughput, binary footprint, bounds-checking tax, and ABI safety boundaries—backed by a live multi-language `QOI` micro-benchmark (`code/ch28/lang_microbench_demo.py`). Relevant to **Track A (Zero-to-Practitioner)**, **Track D (Systems, Hardware & Security)**, and **Track E (Full Reference)**.
 
-## 28.1 Core Intuition: How Language Semantics Govern SIMD, Safety, and FFI {#sec-ch28-intuition}
+## Core Intuition: How Language Semantics Govern SIMD, Safety, and FFI {#sec-ch28-intuition}
 
 When you call `zarr` or `GDAL` in Python, `geotiff.js` in a web browser, or `image::open` in a Rust cloud microservice, why do so many completely different stacks arrive at the exact same few megabytes per second—or diverge by `100x`? Four low-level language rules govern almost every compression performance and security outcome:
 
@@ -29,7 +29,7 @@ Every codec implementation trades off five engineering dimensions that rarely pe
 
 Notice how compiler flags alone also shift language comparisons dramatically: compiling C without `-O3` (`-O0`) drops tight pixel loops `10x`–`20x` below `-O3`, whereas enabling `-march=native` unlocks `AVX2`/`FMA`/`BMI2` instructions unavailable in generic `x86-64-v1` binary wheels. Any fair cross-language compression benchmark must therefore report exact compiler versions, optimization flags, bounds-checking guarantees, and binary sizes alongside raw megabytes per second.
 
-## 28.2 Worked Example: Cross-Language `QOI` Micro-Benchmarks (`C`, `C++`, `Rust`, `Go`, `Python`) {#sec-ch28-worked}
+## Worked Example: Cross-Language `QOI` Micro-Benchmarks (`C`, `C++`, `Rust`, `Go`, `Python`) {#sec-ch28-worked}
 
 Why is `QOI` (Quite OK Image format) an ideal microscope for comparing programming languages? Because `QOI`'s entire pixel-prediction and 64-entry running-hash state machine fits in `~90`–`110` lines of code with zero external shared libraries, zero floating-point math, and tight per-pixel data dependencies—exposing compiler codegen, bounds checks, and interpreter overhead cleanly without masking them behind `zlib` library calls.
 
@@ -66,7 +66,7 @@ Inspect the exact bit-level output parity test directly:
 Because `test_ch28.py` checks `len({r.sha256_prefix for r in ok_rows}) == 1`, any subtle signed-char vs. unsigned-byte wrap bug in C/C++, Go `int8(r - pr)`, or Rust `wrapping_sub` fails CI immediately!
 :::
 
-## 28.3 Systems & SIMD Heavyweights: `C`, `C++`, `Rust`, Assembly, and `Wuffs` {#sec-ch28-systems}
+## Systems & SIMD Heavyweights: `C`, `C++`, `Rust`, Assembly, and `Wuffs` {#sec-ch28-systems}
 
 Production raster codecs overwhelmingly live inside five systems tiers, each dominating a distinct segment of the performance-versus-safety frontier.
 
@@ -104,7 +104,7 @@ Google's **`Wuffs`** (*Wrangling Untrusted File Formats Safely*) [@ch28_wuffs] i
 * **How `Wuffs` Works:** Every integer variable in Wuffs carries explicit compile-time range refinements (such as `base.u32[0..=32768]` for a `DEFLATE` `32 KiB` sliding-window distance or `base.u8[0..=15]` for Huffman code bit-lengths), and every array/slice index must be **mathematically proven** by the compiler's interval arithmetic before a file compiles! Signed integer overflow, divide-by-zero, and out-of-bounds buffer indexing are compile-time errors—never runtime panics or silent Undefined Behavior.
 * **Zero New Runtime Dependencies:** `Wuffs` transpiles proven `.wuffs` modules straight into self-contained, single-file **C or C++ code** with zero bounds-check branches remaining inside hot loops—delivering `zlib`/`libpng`-beating decode speeds *and* mathematical immunity to heap overflows inside `Chromium`, `Skia`, and `C/C++` applications! Its deliberate limitation is scope: Wuffs restricts control flow and excludes floating-point/arbitrary heap graphs so static verification stays tractable, making it ideal for untrusted decoders rather than general scientific array compressors (`SZ3`/`ZFP`).
 
-## 28.4 Scientific, Managed & Web Ecosystems: `Fortran`, `Go`, `Java`/`.NET`, `Python`/`Julia`, `JS`/`Wasm` {#sec-ch28-managed-web}
+## Scientific, Managed & Web Ecosystems: `Fortran`, `Go`, `Java`/`.NET`, `Python`/`Julia`, `JS`/`Wasm` {#sec-ch28-managed-web}
 
 Outside core C/C++/Rust/Wuffs engines, massive production pipelines run inside scientific, cloud-backend, managed enterprise, and browser languages. Each layer introduces characteristic memory-layout and FFI rules.
 
@@ -137,7 +137,7 @@ Modern cloud-native geospatial viewers (`geotiff.js`) and zero-footprint medical
 * **`WebAssembly 2.0` (`SIMD128`):** Standardizes 128-bit `v128` SIMD instructions (`i8x16`, `i16x8`, `f32x4`) [@ch28_wasm2] inside sandboxed linear memory, enabling Emscripten/Rust-compiled codecs like `Esri/lerc` JS/Wasm [@ch28_lerc] and `openjphjs` (`OpenJPH` compiled to Wasm) to decode `16`-bit DEM tiles and `HTJ2K` radiographs at interactive frame rates inside Chrome, Firefox, and Safari without native browser plugins!
 * **Sandboxing Advantage vs. `4 GiB` `wasm32` Ceiling:** Even if a malformed raster triggers a memory bug inside a C++ Wasm module, the browser's Wasm linear-memory sandbox traps the invalid offset *inside that module* without corrupting host OS memory—though standard `wasm32`'s `4 GiB` address ceiling caps giant whole-volume scientific cubes unless streamed tile by tile across Web Workers.
 
-## 28.5 Hardware-Adjacent Languages (`CUDA`/`HIP`/`WGSL`, `Verilog`/`VHDL`/`HLS`) and ABI/Safety Tradeoffs {#sec-ch28-gpu-hdl}
+## Hardware-Adjacent Languages (`CUDA`/`HIP`/`WGSL`, `Verilog`/`VHDL`/`HLS`) and ABI/Safety Tradeoffs {#sec-ch28-gpu-hdl}
 
 At data-center (`> 1 TB/s` HBM bandwidth) and spacecraft (`< 5 W` power budget) extremes, compression outgrows CPU languages entirely.
 
@@ -251,5 +251,4 @@ If `gcc`, `g++`, `rustc`, or `go` is installed on your machine, the script autom
 
 Primary upstream repositories, language standards, and peer-reviewed hardware implementations cited across all thirteen language tiers:
 
-::: {#refs}
-:::
+All primary works cited in this chapter are consolidated in the book's [References](../references.qmd) chapter (see also [Appendix J](../appendices/app-j-bibliography.qmd) for curated further reading).

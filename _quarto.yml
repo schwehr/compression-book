@@ -6,7 +6,7 @@ book:
   title: "Compression for Raster Images and Multidimensional Matrices"
   subtitle: "From Information Theory and Analog Foundations to Cloud-Native, Scientific, and Hardware-Accelerated Systems"
   author: "Kurt Schwehr"
-  date: "2026-12-13"
+  date: "2026-12-16"
   repo-url: "https://github.com/schwehr/compression-book"
   repo-actions: [edit, issue]
   downloads: [pdf]

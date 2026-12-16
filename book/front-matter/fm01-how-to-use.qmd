@@ -1,11 +1,12 @@
 ---
-title: "How to Use This Book"
 subtitle: "Front Matter (FM-1) — Personas, Reading Tracks, and Reproducibility Guide"
 ---
 
+# How to Use This Book {.unnumbered}
+
 Welcome to *Compression for Raster Images and Multidimensional Matrices*. Whether you are writing your very first Python image script, optimizing Cloud Optimized GeoTIFFs (`COG`) on object storage, tuning error-bounded `ZFP`/`SZ3` checkpoints on supercomputers, or auditing image parsers for security vulnerabilities, this handbook is structured so you can enter at your exact skill level and reach deep operational mastery without drowning in disconnected jargon.
 
-## FM-1.1 Who This Book Is For {#sec-fm01-personas}
+## FM-1.1 Who This Book Is For {#sec-fm01-personas .unnumbered}
 
 Six distinct engineering and scientific communities rely on raster and $N$-dimensional ($N$D) compression every day, yet rarely share a common vocabulary (@tbl-fm01-personas).
 
@@ -20,7 +21,7 @@ Six distinct engineering and scientific communities rely on raster and $N$-dimen
 
 : Target reader personas and primary destination chapters. {#tbl-fm01-personas}
 
-## FM-1.2 Five Curated Reading Tracks {#sec-fm01-tracks}
+## FM-1.2 Five Curated Reading Tracks {#sec-fm01-tracks .unnumbered}
 
 You do not need to read all 44 chapters cover to cover in strict linear order. Choose the reading track that matches your goal:
 
@@ -39,14 +40,14 @@ You do not need to read all 44 chapters cover to cover in strict linear order. C
 5. **Track E — Full Expert / Graduate Reference:**
    *Path:* Sequential Part I through Part XI + Appendices A–J, including all starred `[*]` mathematical derivations, bit-level walkthroughs, and empirical benchmark reproductions.
 
-## FM-1.3 How to Read Four-Layer Chapters, `[*]` Sections, and Callouts {#sec-fm01-pedagogy}
+## FM-1.3 How to Read Four-Layer Chapters, `[*]` Sections, and Callouts {#sec-fm01-pedagogy .unnumbered}
 
 Every chapter follows a consistent **four-layer novice-to-expert arc** so beginners never hit an unexplained wall of equations while experts always find normative precision:
 
 1. **Layer 1 — Core Intuition & Concrete Problem:** Plain-language analogies and visual thought experiments requiring only arithmetic.
 2. **Layer 2 — Worked Example:** A hand-traceable $4 \times 4$ or $8 \times 8$ patch, exact entropy/bitstream trace, IEEE-754 hex dissection, or CLI inspection.
 3. **Layer 3 — Formal Mathematical & Algorithmic Specification (`[*]`):** Subsections marked with `[*]` contain rigorous proofs (Shannon $R(D)$, Kraft-McMillan, Lagrangian KKT conditions, wavelet lifting, HOSVD). Readers on **Track A** may skip `[*]` sections on a first pass without losing narrative flow.
-4. **Layer 4 — Benchmark Spotlight, Media/Hardware & Failure/Security:** Reproducible measurements from `bench/results/`, storage/SIMD/cloud interactions, operational traps, and runnable code in `code/chNN/`.
+4. **Layer 4 — Benchmark Spotlight, Media/Hardware & Failure/Security:** Reproducible measurements from `bench/results/`, storage/SIMD/cloud interactions, operational traps, and runnable code in `code/chNN/`. Technical acronyms and mathematical symbols introduced across Layers 1–4 are indexed alphabetically in [Appendix H](../appendices/app-h-glossary.qmd) (e.g., @sec-app-h-a and @sec-app-h-n).
 
 Throughout every chapter, five standardized callout boxes highlight recurring themes:
 
@@ -70,7 +71,7 @@ Origins, standards battles, and historical milestones linked to **Appendix A** (
 Parser CVEs, decompression bombs, integer overflows, error propagation under bit flips, and defensive hardening patterns.
 :::
 
-## FM-1.4 Running Companion Code (`code/`) and Benchmarks (`bench/`) {#sec-fm01-running}
+## FM-1.4 Running Companion Code (`code/`) and Benchmarks (`bench/`) {#sec-fm01-running .unnumbered}
 
 Every claim about open-source codecs in this book is backed by runnable Python, C, C++, Rust, Go, and WebAssembly code in this repository:
 

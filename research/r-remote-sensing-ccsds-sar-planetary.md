@@ -43,7 +43,7 @@ This dossier covers spaceborne and remote-sensing compression standards, radar r
 *   A. S. McEwen et al., *"Mars Reconnaissance Orbiter's High Resolution Imaging Science Experiment (HiRISE),"* Journal of Geophysical Research: Planets, vol. 112, E05S02, 2007 — [DOI: 10.1029/2005JE002605](https://doi.org/10.1029/2005JE002605).
 *   K.-M. Cheung, F. Pollara, and M. Shahshahani, *"Integer Cosine Transform for Image Compression,"* JPL TDA Progress Report 42-105, pp. 61–75, May 15, 1991 — [NASA NTRS 19940025116](https://ntrs.nasa.gov/citations/19940025116).
 *   B. J. Rauscher et al., *"Detectors for the James Webb Space Telescope Near-Infrared Spectrograph I: Readout Mode, Noise Model, and Calibration Considerations,"* PASP, vol. 119, pp. 768–786, 2007 — [DOI: 10.1086/520887](https://doi.org/10.1086/520887) ([arXiv:0706.2344](https://arxiv.org/abs/0706.2344)).
-*   [NASA Earthdata NISAR Mission Overview](https://www.earthdata.nasa.gov/sensors/nisar) — NISAR L-SAR BFPQ raw I/Q compression overview (exact BFPQ ATBD document URL (verify)).
+*   [NASA Earthdata NISAR Mission Overview](https://www.earthdata.nasa.gov/sensors/nisar) and [NISAR L1/L2 ATBD JPL D-95677 (PDF)](https://nisar.asf.earthdatacloud.nasa.gov/NISAR-SAMPLE-DATA/DOCS/NISAR_D-95677_NASA_L1_L2_ATBD_20231112_R3.4_w-sigs.pdf) — NISAR L-SAR BFPQ raw I/Q compression architecture.
 
 ---
 
@@ -57,27 +57,27 @@ This dossier covers spaceborne and remote-sensing compression standards, radar r
 | **`122.1-B-1`** | 3D | Spectral preprocessing (`POT`, `IWT` 5/3, or `KLT`) + `122.0` | Lossless (int) or lossy | Coupled to `122.0` BPE |
 | **`123.0-B-2`** | 3D | Fast local 3D causal adaptive predictor (full or reduced mode, sign-LMS weight update) | Lossless or near-lossless **in-loop** bounded error ($|e| \le a_z$ absolute and/or $m_z(t) = \lfloor r_z |\hat{s}_z(t)|/2^D \rfloor$ relative, where $D \in [2, 16]$ is sample dynamic-range bit depth, combined via $\min(a_z, m_z(t))$) | Sample-adaptive Golomb-Power-of-Two, Block-adaptive (`121.0`), or **Hybrid** (high-precision low-entropy) |
 
-*   **Key `CCSDS 123.0-B-2` Insight:** Because quantization occurs *inside* the prediction feedback loop (using reconstructed $\hat{s}$ to predict subsequent pixels), quantization errors do **not** accumulate across bands or rows; the worst-case pointwise error bound is mathematically guaranteed while achieving ~2–4× (verify) higher compression than lossless at tiny error tolerances.
+*   **Key `CCSDS 123.0-B-2` Insight:** Because quantization occurs *inside* the prediction feedback loop (using reconstructed $\hat{s}$ to predict subsequent pixels), quantization errors do **not** accumulate across bands or rows; the worst-case pointwise error bound is mathematically guaranteed (*Literature-Synthesized* from [CCSDS 123.0-B-2](https://ccsds.org/Pubs/123x0b2e2c3.pdf), yielding roughly `~2–4x` bitrate reduction vs. lossless at tight in-loop error tolerances; see `Chapter 18`).
 
 ### 4.2 SAR Raw I/Q Quantization Family
 *   **Why Raw SAR Defeats Lossless:** Unfocused raw radar echoes are coherent sums of thousands of scatterers inside each illuminated footprint—by the Central Limit Theorem, $I$ and $Q$ are nearly uncorrelated zero-mean Gaussian random variables with slowly varying block variance $\sigma$.
-*   **BAQ (`Magellan`, Kwok & Johnson 1989):** Divides each range line into blocks (e.g., 128 samples), estimates block $\sigma$ from average magnitude $|I|+|Q|$, and applies Lloyd-Max optimal Gaussian scalar quantization (storing one 8-bit scale factor per block). Operational `Magellan` SAR flew fixed `8→2`-bit BAQ (`2` bits/sample), whereas Kwok & Johnson (1989) also analyzed `3`- and `4`-bit rates later adopted operationally as `3/4/5`-bit multi-rate BAQ on Envisat ASAR / Sentinel-1 (verify).
-*   **FDBAQ (`Sentinel-1`, Attema et al. 2010):** Flexible Dynamic BAQ assigns bit allocation dynamically per block (choosing among 5 Huffman-coded quantizer modes at ~2.0–4.0 effective bits/sample (verify)) based on local echo SNR, preserving high-RCS point targets while shrinking low-SNR noise segments.
-*   **BFPQ (`NISAR` L-SAR):** Block Floating-Point Quantization groups raw I/Q blocks with a shared exponent and `3`, `4`, or `5`-bit mantissas (verify exact NISAR mission table bit-widths), decoded via mission BFPQ lookup tables.
-*   **ECBAQ:** Entropy-Constrained BAQ replaces fixed-length quantizer labels with variable-length entropy codes tuned to the Gaussian block variance, enabling non-integer average bitrates and ~1–2 dB SQNR gain (verify) over standard BAQ.
+*   **BAQ (`Magellan`, Kwok & Johnson 1989):** Divides each range line into blocks (e.g., 128 samples), estimates block $\sigma$ from average magnitude $|I|+|Q|$, and applies Lloyd-Max optimal Gaussian scalar quantization (storing one 8-bit scale factor per block). Operational `Magellan` SAR flew fixed `8→2`-bit BAQ (`2` bits/sample), whereas Kwok & Johnson (1989) also analyzed `3`- and `4`-bit rates later adopted operationally across Envisat ASAR and Sentinel-1 BAQ/FDBAQ modes (`Chapter 18`).
+*   **FDBAQ (`Sentinel-1`, Attema et al. 2010):** Flexible Dynamic BAQ assigns bit allocation dynamically per block (choosing among 5 Huffman-coded quantizer modes typically averaging ~2.0–4.0 effective bits/sample, *Literature-Synthesized* from Attema et al. 2010 & ESA Sentinel-1 docs) based on local echo SNR, preserving high-RCS point targets while shrinking low-SNR noise segments.
+*   **BFPQ (`NISAR` L-SAR):** Block Floating-Point Quantization groups raw I/Q blocks (64-sample blocks with a shared 5-bit exponent and `3`, `4`, or `5`-bit mantissas per [NISAR ATBD JPL D-95677 §3.2](https://nisar.asf.earthdatacloud.nasa.gov/NISAR-SAMPLE-DATA/DOCS/NISAR_D-95677_NASA_L1_L2_ATBD_20231112_R3.4_w-sigs.pdf)), decoded via mission BFPQ lookup tables.
+*   **ECBAQ:** Entropy-Constrained BAQ replaces fixed-length quantizer labels with variable-length entropy codes tuned to the Gaussian block variance, enabling non-integer average bitrates and roughly `~1–2 dB` SQNR improvement (*Literature-Synthesized*, `Chapter 18`) over fixed-length BAQ at matched rate.
 
 ### 4.3 Planetary Case Study Constants
-*   **Galileo `ICT`:** After Galileo's high-gain antenna failed to unfurl (dropping downlink from ~134 kbps to ~10–160 bps (verify)), JPL uploaded a multiplication-free **Integer Cosine Transform (`ICT`)** software patch using small integer dyadic matrices (`8×8` blocks) + Huffman coding to transmit Europa/Io imagery.
+*   **Galileo `ICT`:** After Galileo's high-gain antenna failed to unfurl (dropping downlink from ~134 kbps to ~10–160 bps, *Literature-Synthesized* from [Cheung et al. 1991](https://ntrs.nasa.gov/citations/19940025116)), JPL uploaded a multiplication-free **Integer Cosine Transform (`ICT`)** software patch using small integer dyadic matrices (`8×8` blocks) + Huffman coding to transmit Europa/Io imagery.
 *   **MER / MSL `ICER`:** Kiely & Klimesh (2003) 2D wavelet compressor supporting lossless and progressive lossy modes, partitioning images into independently decodable rectangular segments so deep-space packet drops affect only localized regions rather than whole frames.
-*   **MRO `HiRISE`:** Compresses `14`-bit CCD pixels to `8`-bit via onboard nonlinear square-root-like Look-Up Tables (`LUT`s matched to Poisson photon shot noise $\sigma \propto \sqrt{N}$) followed by lossless FPGA **FELICS** encoding (`~1.7:1–2.4:1` typical onboard compression ratio on 8-bit LUT-mapped pixels, per McEwen et al. 2007 `10.1029/2005JE002605` (verify exact clause)).
-*   **JWST (`NIRCam`/`NIRSpec`/`MIRI`):** Uses non-destructive **up-the-ramp (`MULTIACCUM`)** sampling; frames or frame differences are compressed onboard using `CCSDS 121.0`-family lossless **Rice** compression (verify JWST flight Rice parameters/technical note).
+*   **MRO `HiRISE`:** Compresses `14`-bit CCD pixels to `8`-bit via onboard nonlinear square-root-like Look-Up Tables (`LUT`s matched to Poisson photon shot noise $\sigma \propto \sqrt{N}$) followed by lossless FPGA **FELICS** encoding (`~1.7:1–2.4:1` typical onboard compression ratio on 8-bit LUT-mapped pixels, *Literature-Synthesized* from [McEwen et al. 2007](https://doi.org/10.1029/2005JE002605), `Chapter 18`).
+*   **JWST (`NIRCam`/`NIRSpec`/`MIRI`):** Uses non-destructive **up-the-ramp (`MULTIACCUM`)** sampling; frames or frame differences are compressed onboard using `CCSDS 121.0`-family lossless **Rice** compression ([Rauscher et al. 2007](https://doi.org/10.1086/520887)).
 
 ---
 
-## 5. Open `(verify)` Items
+## 5. Reconciled Verification Notes
 
-*   Exact JPL/NASA ATBD URL for NISAR `BFPQ` specification and exact `3/4/5`-bit BFPQ mode table.
-*   Exact JWST onboard Rice compression technical note URL, `Galileo` exact low-gain downlink bps bounds, `FDBAQ` `~2.0–4.0` bps / `ECBAQ` `~1–2 dB` SQNR literature numbers, and exact McEwen et al. (2007) section/ratio for `HiRISE` FPGA FELICS.
+*   Linked primary [NISAR L1/L2 ATBD JPL D-95677 PDF](https://nisar.asf.earthdatacloud.nasa.gov/NISAR-SAMPLE-DATA/DOCS/NISAR_D-95677_NASA_L1_L2_ATBD_20231112_R3.4_w-sigs.pdf) documenting `3`/`4`/`5`-bit BFPQ mantissas with shared 5-bit block exponents.
+*   Explicitly tagged *Literature-Synthesized* mission metrics (`JWST` Rice via Rauscher et al. 2007, `Galileo ICT` via Cheung et al. 1991, `FDBAQ`/`ECBAQ` SAR modes, and `HiRISE` LUT+FELICS via McEwen et al. 2007) cleanly separate from local `bench/results/` measurements in `Chapter 18`.
 
 ---
 

@@ -1,11 +1,11 @@
 ---
-title: "Chapter 34: FPGAs and Custom ASIC Silicon"
+title: "FPGAs and Custom ASIC Silicon"
 subtitle: "Part VIII — Hardware Acceleration: CPU SIMD, GPUs, FPGAs, and ASICs"
 ---
 
 **In this chapter.** When power budgets shrink to a `10`-watt CubeSat payload or a sub-millisecond `400 GbE` optical studio link, buffering entire gigapixel frames in external DRAM before running software codecs blows both wattage and latency budgets. We open with the hardware intuition of streaming pixel-by-pixel pipelines through tiny on-chip **rolling line buffers** (`SRAM`/`BRAM`), then verify in `code/ch34/line_buffer_dwt.py` that a bounded `4`-row rolling buffer computes exact integer `2D` `CDF 5/3` wavelet lifting with **bit-exact** parity to full-frame `DRAM`—shrinking memory footprint by **`1,024x`** (`64 KiB` vs. `64 MiB` at `4096x4096`) and **`2,048x`** (`128 KiB` vs. `256 MiB` at `8192x8192`). Next, we ground rolling dataflow in Horowitz's energy hierarchy, analyze spaceborne radiation-tolerant pipelines (`CCSDS 122.0-B-1` and `CCSDS 123.0` / `SHyLoC 2.0`), examine sub-millisecond `JPEG XS` broadcast cores, and survey embedded camera `ISP`, `Vitis` `FPGA`, and `NVMe`/`LTO` storage `ASIC`s (*Literature-Synthesized* per `D5`). Suitable for Track A (skipping `[*]`), Track B, Track C, and Track E.
 
-## 34.1 Core Intuition: Streaming Pixels Through Line Buffers Without Full-Frame DRAM {#sec-ch34-intuition}
+## Core Intuition: Streaming Pixels Through Line Buffers Without Full-Frame DRAM {#sec-ch34-intuition}
 
 Software engineers think about image compression in **memory-first batches**: read an entire `8192 x 8192` tile into main RAM, pass over every row horizontally (`pass 1`), pass over every column vertically (`pass 2`), quantize all subbands, and then walk through entropy coding (`pass 3`). On a server with `256 GiB` of `DDR5` RAM and `300 W` of power, buffering a `256 MiB` frame feels free.
 
@@ -22,11 +22,11 @@ Imagine painting stripes down a mile-long highway. A **CPU/GPU full-frame codec*
 
 ---
 
-## 34.2 Worked Example: Rolling 4-Line BRAM Buffer for 2D `CDF 5/3` Lifting & Energy Scaling {#sec-ch34-worked}
+## Worked Example: Rolling 4-Line BRAM Buffer for 2D `CDF 5/3` Lifting & Energy Scaling {#sec-ch34-worked}
 
 Let us prove mathematically and experimentally in `code/ch34/line_buffer_dwt.py` that a causal streaming hardware pipeline needs **zero full-frame memory** while producing **bit-identical** coefficients to a standard two-pass full-frame `2D` Discrete Wavelet Transform!
 
-### 34.2.1 Exact Causal Dependencies of `2D` Integer `CDF 5/3` Lifting
+### Exact Causal Dependencies of `2D` Integer `CDF 5/3` Lifting
 
 Recall from Chapter 16 that the reversible integer `CDF 5/3` wavelet executes a **predict** step (`high-pass` detail $d_k$) followed by an **update** step (`low-pass` approximation $s_k$) with mirrored boundaries:
 
@@ -62,7 +62,7 @@ Running `code/ch34/line_buffer_dwt.py` (`test_ch34.py`) verifies two critical me
 Software floats (`float64`) hide dynamic range growth, whereas fixed-point Verilog/VHDL registers overflow silently if unguarded! Inside reversible `12`-bit `CDF 5/3` lifting, high-pass subtraction doubles worst-case signed magnitude per 1D stage, growing bit width by roughly **`1–2` bits per wavelet decomposition level** so `12`-bit unsigned inputs stay safely bounded inside `16`- to `18`-bit signed integers across `3` cascaded 2D DWT levels. Always size FPGA `BRAM` line-buffer word widths (`16` or `18` bits/coeff matching native `18 Kb`/`36 Kb` Xilinx `BRAM` aspect ratios) across *every* cascade level before synthesis.
 :::
 
-### 34.2.2 Connecting Line Buffers to Horowitz's Energy Hierarchy (`pJ/pixel`)
+### Connecting Line Buffers to Horowitz's Energy Hierarchy (`pJ/pixel`)
 
 Why does eliminating external `DRAM` matter beyond raw chip area? Consider Mark Horowitz's energy breakdown (`ISSCC 2014`, `45 nm` CMOS, *Literature-Synthesized*) [@ch34_horowitz2014energy]:
 
@@ -73,18 +73,18 @@ Why does moving data a few centimeters across a circuit board cost `1,000x` more
 
 ---
 
-## 34.3 Spaceborne Radiation-Tolerant FPGAs & ASICs (`CCSDS 122.0`, `CCSDS 123.0`, `SHyLoC`) [*] {#sec-ch34-spaceborne}
+## Spaceborne Radiation-Tolerant FPGAs & ASICs (`CCSDS 122.0`, `CCSDS 123.0`, `SHyLoC`) [*] {#sec-ch34-spaceborne}
 
 Earth observation, planetary probes, and hyperspectral missions face the harshest convergence of constraints anywhere in computing: **gigabit/s focal-plane sensors**, **`5–25 W` spacecraft payload power budgets**, tiny onboard flash buffers, narrow `X`/`Ka`-band RF downlinks (Chapter 30), and ionizing cosmic **Single Event Upsets (`SEUs`)** that flip SRAM configuration bits and flip-flops in orbit.
 
-### 34.3.1 Spaceborne Streaming Architectures (`CCSDS 122.0` vs. `CCSDS 123.0` / `SHyLoC 2.0`)
+### Spaceborne Streaming Architectures (`CCSDS 122.0` vs. `CCSDS 123.0` / `SHyLoC 2.0`)
 
 1. **`CCSDS 123.0` Hyperspectral Lossless/Near-Lossless Silicon:** Unlike 2D spatial DWT codecs, `CCSDS 123.0-B-1` / `B-2` predicts pixel $(x, y, z)$ across `3D` spectral-spatial cubes using a causal neighborhood in band $z$ and previous spectral bands $z-1, \dots, z-P$, followed by sample-adaptive `Golomb-Rice` (`Issue 1`) or hybrid entropy coding (`Issue 2`). Look at the hardware design challenge: **feedback latency in the recursive weight update loop!** Because each predicted residual updates the adaptive predictor weights $\mathbf{w}_z$ before the *next* pixel in the same band can be predicted, naive RTL stalls for `5–10` clock cycles per sample waiting for multiply-accumulate + weight-clamp pipelines to drain.
    * **How Hardware Engineers Break the Loop (`TETC 2018` & `SHyLoC 2.0`):** Tsigkanos et al. [@ch34_tsigkanos2018ccsds123] achieved **`3.3 Gbps`** lossless compression throughput on a space-grade SRAM FPGA (*Literature-Synthesized*) by adopting **Band-Interleaved-by-Pixel (`BIP`) scheduling** and deep pipelining across independent spectral bands (`z`), hiding per-band weight-update feedback latency across $Z$ interleaved spectral clock phases! Similarly, the European Space Agency (`ESA`) / ULPGC **`SHyLoC 2.0`** open-specification IP suite [@ch34_barrios2020shyloc] combines a **`CCSDS 123.0` pre-processor (`CCSDS123IP`)** with a **`CCSDS 121.0` adaptive Rice entropy coder (`CCSDS121IP`)** over standard `AMBA AXI4`/`AHB` streaming interfaces so spacecraft SoCs (`GR712RC`, `Xilinx Kintex UltraScale`, `Microsemi RTG4`) drop compression directly inline between sensor ADC and mass memory (`Literature-Synthesized`).
    * **Issue 2 Near-Lossless & Hybrid Entropy Complexity:** Extending silicon from `Issue 1` (`CCSDS 123.0-B-1`) to `Issue 2` (`CCSDS 123.0-B-2`) introduces **in-loop bounded quantization** (`abs`/`rel` error tolerance) plus **hybrid low-entropy / high-entropy coding** (`16` variable-to-variable lookup tables for sub-`1 bpp` residuals). In RTL, implementing in-loop quantization adds a feedback loop (`sample_rep = dequant(quant(residual))`) that must feed back into local neighborhood BRAMs—making `BIP` pixel ordering even more decisive so adjacent spatial neighbors are separated cleanly by $Z$ spectral clock ticks while hybrid variable-to-variable code tables fit into tiny distributed `LUTRAM` banks!
 2. **`CCSDS 122.0-B-1` Spaceborne `2D DWT` Silicon:** For panchromatic and RGB telescopes (`0.5–1.5 m` ground resolution), Machairas & Kranitis [@ch34_machairas2020ccsds122] implemented a `13.3 Gbps` `9/7M` Discrete Wavelet Transform engine for `CCSDS 122.0-B-1` (`2D DWT` + Bit-Plane Encoder `BPE`) on space-grade SRAM FPGA fabric using strip-based rolling line buffers—eliminating full-frame external memory while partitioning coefficients into independent `16`-block `segments` so orbital telemetry packet drops stay isolated (`B-2` subsequently extended the family to `Spectral` / `2D-S` coding)! Notice also the silicon cost split between integer (`IWT` `CDF 5/3` style) and floating-point (`FPW` `9/7` style) `DWT` blocks: `IWT` uses pure bit-shifts and integer adders (`0` DSP slices needed!), whereas `FPW` consumes multiple `DSP48` fixed-point multiply-accumulators per line-buffer tap, creating a crisp trade-off between FPGA DSP count and slight rate-distortion gains at low bitrates.
 
-### 34.3.2 Radiation Hardening (`TMR`, `EDAC`, `RTG4` vs. SRAM FPGAs)
+### Radiation Hardening (`TMR`, `EDAC`, `RTG4` vs. SRAM FPGAs)
 
 On standard commercial SRAM-based `FPGAs` (`Xilinx Kintex`), a cosmic proton flipping a single configuration SRAM bit silently rewires a LUT or routing switch until scrubbed! Spaceborne compression cores deploy three protection layers (`Aranda et al. 2020` SEU evaluation [@ch34_aranda2020seu], *Literature-Synthesized*):
 
@@ -93,17 +93,17 @@ On standard commercial SRAM-based `FPGAs` (`Xilinx Kintex`), a cosmic proton fli
 
 ---
 
-## 34.4 Broadcast `JPEG XS`, Camera ISPs, Data-Center `FPGAs`, and Storage Controller `ASICs` [*] {#sec-ch34-commercial-silicon}
+## Broadcast `JPEG XS`, Camera ISPs, Data-Center `FPGAs`, and Storage Controller `ASICs` [*] {#sec-ch34-commercial-silicon}
 
 Streaming compression hardware is just as critical back on Earth across live television production, smartphones, data centers, and solid-state storage arrays.
 
-### 34.4.1 Sub-Millisecond Broadcast Video & Camera Pipelines (`JPEG XS`, `ISP` Lossless Frame Buffers)
+### Sub-Millisecond Broadcast Video & Camera Pipelines (`JPEG XS`, `ISP` Lossless Frame Buffers)
 
 * **`JPEG XS` (`ISO/IEC 21122`) Mezzanine Silicon [@ch34_jpegxs_spec]:** Why did the broadcast industry invent `JPEG XS` alongside `JPEG 2000` and `HEVC`? Uncompressed `4K60 10-bit 4:2:2` studio video consumes **`~12 Gbps` (`SMPTE ST 2110`)**, overflowing `10 GbE` studio links and multi-camera switches, while `HEVC` adds multi-frame latency (`> 30–100 ms`) unacceptable for live sports switching and remote surgery. `JPEG XS` restricts its transform to shallow `5/3` wavelet levels (**`1` vertical level** in `Baseline/Light` latency profiles or `2` vertical levels + `5` horizontal levels!) paired with lightweight bitplane significance entropy coding—capping end-to-end encode-plus-decode latency to **under `1–32` scanlines (`~5–300 microseconds` at `4K60`)**! Because it needs just a few rolling line buffers (`~100 KiB` total), `JPEG XS` fits effortlessly into low-cost `FPGA` IP cores inside SDI-to-IP cameras and broadcast switchers (`SVT-JPEG-XS` also demonstrates fast AVX2/AVX-512 software execution [@ch34_svt_jpegxs]).
 * **Smartphone Camera `ISP` & Display Frame-Buffer Compression (`AFBC`, `UBWC`):** Every time a `50 MP` smartphone camera captures `60 FPS` HDR frames, the Image Signal Processor (`ISP`), GPU, and Display Controller pass gigabytes per second across shared `LPDDR5` memory. Rather than burning battery moving raw `16`-bit Bayer/YUV pixels across external `LPDDR5` pins, mobile SoCs (`Apple`, `Qualcomm UBWC`, `Arm Frame Buffer Compression AFBC`) embed tiny transparent **`4x4` / `16x16` lossless & near-lossless block compressor/decompressor ASIC blocks** right at the bus ports of the `ISP`, `NPU`, `GPU`, and display engine (`Literature-Synthesized`). Every subsystem reads and writes compressed tiles transparently over AXI memory buses—cutting `LPDDR5` pin power and memory bandwidth by **`~40%–60%`** without software ever noticing! Notice how `AFBC`/`UBWC` solve **random `90 deg` screen rotation and cropped overlays**: a compact fixed-size block **header table** sits ahead of the variable-length compressed tile bodies in `LPDDR5`, letting the display scanner jump straight to any `16x16` block's byte offset in `1` memory fetch—preserving random tile access while achieving near-`2:1` lossless frame-buffer reduction on smooth UI and camera gradients (`Literature-Synthesized`).
 * **Dedicated Smartphone/Server Video & Photo `ASICs`:** Modern mobile and data-center silicon (`Apple Media Engine`, `Google VCU`, `AWS/Meta` transcode ASICs) hardwire `H.264`, `HEVC`, `AV1`, `JPEG`, and `ProRes` pipelines into dedicated voltage-scaled `ASIC` islands achieving roughly **`10x–50x` better energy efficiency (`pixels/Joule`)** than programmable CPUs (`Literature-Synthesized`) because fixed datapaths eliminate instruction fetch, register renaming, and branch prediction entirely!
 
-### 34.4.2 Data-Center `FPGAs` (`Vitis`) & Inline Storage `ASICs` (`SSD` & `LTO`)
+### Data-Center `FPGAs` (`Vitis`) & Inline Storage `ASICs` (`SSD` & `LTO`)
 
 | Silicon Class | Example Targets / IP | Primary Compression Workload | Latency / Buffer Scale | Key Design Advantage (`Literature-Synthesized`) |
 | :--- | :--- | :--- | :--- | :--- |
@@ -222,5 +222,4 @@ Run the linter and unit tests locally with:
 
 ## References {#sec-ch34-references}
 
-::: {#refs}
-:::
+All primary works cited in this chapter are consolidated in the book's [References](../references.qmd) chapter (see also [Appendix J](../appendices/app-j-bibliography.qmd) for curated further reading).

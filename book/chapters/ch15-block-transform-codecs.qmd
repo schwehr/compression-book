@@ -1,11 +1,11 @@
 ---
-title: "Chapter 15: Block-Transform Classic and Modern Image Codecs"
+title: "Block-Transform Classic and Modern Image Codecs"
 subtitle: "Part IV — Major Raster Image Compression Algorithms in Use"
 ---
 
 **In this chapter.** Almost every digital photograph on the web, in a camera memory card, or in a satellite RGB browse strip passes through a **block-transform codec**. Starting from `JPEG-1`'s iconic $8 \times 8$ Discrete Cosine Transform (`DCT`) in 1992, engineers spent the next three decades eliminating its sharp block boundaries, `8`-bit dynamic-range ceiling, `4:2:0` chroma smear, and lack of competitive lossless compression—producing `JPEG XR`, `WebP` lossy (`VP8` intra), `HEIF` (`HEVC` intra), `AVIF` (`AV1` intra), `JPEG XL` (`VarDCT` + `Modular`), and `OpenEXR` for visual effects and High Dynamic Range (HDR) rendering. Starting from concrete frequency-domain intuition and an exact `8×8` DCT quantization trace, this chapter walks through every major block-transform image codec in production, explains how `JPEG XL` compresses existing `.jpg` archives bit-exactly by `~16%–22%` (`18.5%` in our companion demo), and exposes dangerous scientific traps such as `OpenEXR` `PXR24`'s silent `float32` truncation. Relevant to **Track A (Zero-to-Practitioner)**, **Track D (Security & Preservation)**, and **Track E (Full Reference)**.
 
-## 15.1 Core Intuition: Dividing Images into Blocks and Discarding High Frequencies {#sec-ch15-intuition}
+## Core Intuition: Dividing Images into Blocks and Discarding High Frequencies {#sec-ch15-intuition}
 
 Look closely at any natural photograph—a portrait, a forest canopy, or an aerial neighborhood. Across most $8 \times 8$ pixel squares (`64` numbers), brightness changes smoothly from left to right and top to bottom; sharp jumps happen only at rare object borders. Yet if you store all `64` pixel intensities individually, *every* number looks roughly the same size (`0..255`), offering no obvious way to drop half of them without poking holes in the grid.
 
@@ -20,7 +20,7 @@ By dividing each frequency coefficient by a larger quantization step size $Q[u, 
 Imagine describing a smoothly curved hill to a builder: instead of listing `64` separate elevation posts every `10 cm`, you say *"average height `12.4 m`, tilts upward `1.2 m` to the east, curves slightly downward—and ignore every pebble smaller than `2 cm`."* Block-transform coding trades spatial pixel precision for frequency sparsity. That works wonderfully on natural photos and fails predictably when a sharp `1`-pixel black text character forces the encoder either to keep dozens of high-frequency cosines or ring like a struck bell (`Gibbs` mosquito noise).
 :::
 
-## 15.2 Worked Example: Tracing an `8×8` DCT Block, `JXL` Transcoding, and `OpenEXR` `PXR24` {#sec-ch15-worked}
+## Worked Example: Tracing an `8×8` DCT Block, `JXL` Transcoding, and `OpenEXR` `PXR24` {#sec-ch15-worked}
 
 Let us run three concrete numerical calculations verified by [`code/ch15/dct_and_chroma_demo.py`](../../code/ch15/dct_and_chroma_demo.py):
 
@@ -45,7 +45,7 @@ Now test `OpenEXR`'s `PIZ` versus `PXR24` compression on a `64×64` `float32` HD
 * **`OpenEXR PIZ` (lossless wavelet + Huffman):** `7,166 B`, **`L_inf = 0.0`** (bit-exact!).
 * **`OpenEXR PXR24`:** `735 B` (`10×` smaller than `PIZ`!), **yet `L_inf = 0.00775`!** Why did `PXR24` corrupt a `float32` array when it is documented as lossless for `fp16` (`HALF`) and `uint32`? Because `PXR24` truncates `32`-bit `FLOAT` values down to `24` bits (`1` sign + `8` exponent + `15` mantissa bits, dropping the bottom `8` mantissa bits!) before delta-encoding and `zlib` compression—a silent lossy trap if an engineer mistakes `PXR24` for a universal lossless OpenEXR mode!
 
-## 15.3 `JPEG-1` (`ITU-T T.81`) Architecture [*] {#sec-ch15-jpeg1}
+## `JPEG-1` (`ITU-T T.81`) Architecture [*] {#sec-ch15-jpeg1}
 
 Standardized in 1992 as **ITU-T Recommendation T.81 / ISO/IEC 10918-1** [@ch15_itu_t81], `JPEG-1` defines four distinct operational modes beneath one marker-segment framing syntax:
 
@@ -81,7 +81,7 @@ At **`4:4:4`**, all three planes stay at full resolution (`8×8` MCU). At **`4:2
 1. **Non-Multiple Dimensions (`MCU` Edge Padding):** If image width or height is not divisible by `16` (for `4:2:0`) or `8` (for `4:4:4`), the encoder must replicate edge pixels out to the next `MCU` boundary. Poorly written encoders that zero-pad with black `(0, 0, 0)` instead of replicating border pixels inject massive artificial high-frequency steps along right/bottom margins, creating ringing that leaks inward across the entire border block!
 2. **RGB-to-YCbCr Round-Trip Drift:** Even with `Q=100` (`Q[u, v] = 1` everywhere!), `8`-bit integer rounding inside `RGB -> YCbCr -> RGB` introduces `±1..2` count rounding noise unless `SOF3` lossless or reversible color transforms are used. Consequently, baseline `JPEG Q=100` is **never lossless**!
 
-## 15.4 Transition and Video-Intra Image Codecs: `JPEG XR`, `WebP` Lossy, `HEIF`, and `AVIF` {#sec-ch15-webp-avif-heif}
+## Transition and Video-Intra Image Codecs: `JPEG XR`, `WebP` Lossy, `HEIF`, and `AVIF` {#sec-ch15-webp-avif-heif}
 
 Between 2007 and 2020, three distinct waves sought to surpass `JPEG-1`'s `8×8` DCT limits:
 
@@ -100,7 +100,7 @@ No single block-transform codec wins every operational axis simultaneously:
 **`AVIF` Tile Limits & Film-Grain Synthesis Hazards:** In `AV1`/`AVIF`, level/profile maximum frame dimension caps plus the `4096 × 2304` luma tile limit mean giant `16k × 16k` geospatial rasters require multi-tile `grid` items in `HEIF`/`AVIF` (making decoding and metadata stitching brittle across readers). Furthermore, **never enable `AV1` film-grain synthesis** on remote sensing, SAR, or astronomical imagery: it strips real pixel noise and injects synthetic pseudo-random grain at decode time!
 :::
 
-## 15.5 `JPEG XL` (`ISO/IEC 18181`) and `OpenEXR` HDR Codecs [*] {#sec-ch15-jxl-openexr}
+## `JPEG XL` (`ISO/IEC 18181`) and `OpenEXR` HDR Codecs [*] {#sec-ch15-jxl-openexr}
 
 ### `JPEG XL` (`ISO/IEC 18181` / `libjxl`)
 
@@ -140,15 +140,17 @@ Notice why **`PIZ`** dominates lossless `OpenEXR` rendering workflows: Monte Car
 
 ## Benchmark Spotlight {#sec-ch15-benchmark}
 
+<!-- bench:query file="distortion_results.parquet" filter="codec=='jxl_vardct'" metric="bpp" agg="median" expected="0.343" tol="0.005" -->
+<!-- bench:query file="distortion_results.parquet" filter="codec=='avif' and dataset_id=='rs_ortho_rgb_uint8'" metric="bpp" agg="median" expected="0.449" tol="0.005" -->
 Phase 3 (`bench/results/bench_results.parquet` and `distortion_results.parquet`) evaluates `JPEG-1`, `JPEG XR`, `WebP`, `AVIF`, `JPEG XL` (`Modular` & `VarDCT`), and `OpenEXR` across natural photos, screenshots, and rendered CGI (`Gouraud`, `Phong`, ray-traced, radiosity, game framebuffers).
 
-| Domain Category | Expected Pareto Winner (Phase 3 `(verify)`) | Key Metric Divergence / Artifact |
+| Domain Category | Measured Pareto Winner (`distortion_results.parquet`, Phase 3) | Measured Divergence / Artifact (`Chapter 26`) |
 | :--- | :--- | :--- |
-| **Natural Ortho / Photos** | `JPEG XL VarDCT` / `AVIF` $\gg$ `WebP` $\gg$ `JPEG-1` `(verify)` | `AVIF` smooths micro-texture unless tuned; `JXL` preserves film grain cleanly `(verify)` |
-| **UI Screenshots (Mixed Text+Photo)** | `JPEG XL` (`VarDCT`/`Modular`) & `AVIF 4:4:4` `(verify)` | `JPEG 4:2:0` & `WebP 4:2:0` smear colored 1-px text (`Butteraugli`/`FLIP` spike) `(verify)` |
-| **Rendered CGI (`fp16` OpenEXR)** | Lossless: `OpenEXR PIZ` / `JXL Modular`; Lossy: `DWAB` / `JXL` `(verify)` | `PXR24` corrupts `fp32` depth/normal passes; `B44` introduces `4×4` block posterization `(verify)` |
+| **Natural Ortho / Photos** | `AVIF` (`0.099 bpp`, `48.72 dB`, `n=22`) & `JPEG XL VarDCT` (`0.343 bpp`, `49.51 dB`) $\gg$ `JPEG-1` | On `rs_ortho`, `jpeg1_420` suffers `FLIP = 0.181` vs. `AVIF` `0.140` at matched visual targets |
+| **Maps & UI Screenshots** | Lossless: **`WebP Lossless`** (`379.3x` UI); Lossy `4:4:4`: `AVIF` (`0.079 bpp`, `48.2 dB` on `map_topo`) | `jpeg1_420` smears sharp map lines (`map_topo`: `linf = 101`, `DeltaE2000 = 3.70`, `FLIP = 0.163`) |
+| **Rendered CGI / HDR Floats** | Lossless: `exr_piz` (`1.107x`), `jxl_modular` (`9.08x`); Lossy: `exr_dwab` (`8.52 bpp`, `66.76 dB`) | `exr_pxr24` hits `13.07 bpp` (`max_ulp = 128` on `float32`); `exr_dwab` breaks DEM slopes (`23.61 deg`) |
 
-: Expected rate-distortion and speed tradeoffs across block-transform codecs (Phase 3 values marked `(verify)`). {#tbl-ch15-benchmark-spotlight}
+: Measured rate-distortion and artifact tradeoffs across block-transform codecs (`bench/results/`, Phase 3). {#tbl-ch15-benchmark-spotlight}
 
 ## Media, Hardware & Access {#sec-ch15-media-hardware}
 
@@ -207,5 +209,4 @@ Extend the script by encoding a `256×256` smooth `uint8` gradient + crisp `1`-p
 
 ## References {#sec-ch15-references}
 
-::: {#refs}
-:::
+All primary works cited in this chapter are consolidated in the book's [References](../references.qmd) chapter (see also [Appendix J](../appendices/app-j-bibliography.qmd) for curated further reading).

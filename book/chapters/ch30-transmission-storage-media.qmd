@@ -1,11 +1,11 @@
 ---
-title: "Chapter 30: Impact of Transmission and Storage Media"
+title: "Impact of Transmission and Storage Media"
 subtitle: "Part VII — Random Access, Storage Media, and Cloud-Native Reading"
 ---
 
 **In this chapter.** Compression does not operate in an abstract vacuum; every physical wire, radio beam, magnetic tape reel, DRAM bus, spinning platter, and NAND flash die rewards specific chunk sizes, compressibility regimes, and sequentiality contracts while punishing others. We open with the physical intuition of matching a codec to the wire or platter underneath it. We then work through two concrete engineering calculations: LTO-9 tape streaming and "shoe-shining" backhitch risk, and the DRAM memory-wall bandwidth crossover comparing local `Blosc2` measurements against multi-core limits. In the advanced sections, we examine deep-space RF link budgets (`DSN 810-005` and `CCSDS 131.0`), `LTO-8`/`LTO-9` tape hardware compression and LTFS staging, `DRAM`/`HBM3`/`zram`/`zswap` in-memory compression, `512e`/`4Kn` HDD sectors and Host-Managed Shingled Magnetic Recording (`SMR` via `ZBC`/`ZAC`), and `NVMe` SSD Flash Translation Layer write amplification vs. Zoned Namespaces (`ZNS`). Throughout, non-local hardware specifications are explicitly tagged *Literature-Synthesized* (`D5`). Suitable for Track A (skipping `[*]`), Track B, Track C, and Track E.
 
-## 30.1 Core Intuition: A Codec Cannot Be Chosen Without Knowing the Wire or Platter {#sec-ch30-intuition}
+## Core Intuition: A Codec Cannot Be Chosen Without Knowing the Wire or Platter {#sec-ch30-intuition}
 
 Beginners often choose a compression algorithm solely by benchmarking file size on a laptop SSD—for instance, picking `ZSTD -22` everywhere because it shrinks a test file the most. Yet once that compressed file moves onto real production media, physical hardware constraints routinely invert the winner:
 
@@ -21,11 +21,11 @@ Think of storage and transmission media like different vehicles moving cargo: a 
 
 ---
 
-## 30.2 Worked Examples: LTO-9 Shoe-Shining Risk & Memory-Wall Crossover {#sec-ch30-worked}
+## Worked Examples: LTO-9 Shoe-Shining Risk & Memory-Wall Crossover {#sec-ch30-worked}
 
 Let us make two counterintuitive media behaviors concrete using `code/ch30/media_models.py`.
 
-### 30.2.1 LTO-9 Shoe-Shining: When Hardware Compression *Causes* Backhitching
+### LTO-9 Shoe-Shining: When Hardware Compression *Causes* Backhitching
 
 According to official LTO Program specifications (*Literature-Synthesized*) [@ch30_lto9_spec], a Full-Height **LTO-9** tape drive streams natively at up to **`400 MB/s`** uncompressed and up to **`1,000 MB/s`** when compressing data at a nominal `2.5:1` ratio inside its built-in hardware compressor. Because a tape drive cannot run indefinitely slowly without losing head-to-tape air bearing stability, LTO drives use **Digital Speed Matching** across discrete motor speed steps down to a drive-model-specific minimum streaming floor (below `~180 MB/s` native in the worked model parameterized in `code/ch30/media_models.py`).
 
@@ -38,7 +38,7 @@ Now suppose you back up imagery from a `250 MB/s` NAS over 10 GbE straight to an
 
 That result flips naive intuition upside down: when host I/O is moderate (`200–350 MB/s`), *hardware tape compression* can starve the write head unless disk staging feeds the drive near its compressed ceiling (`>= 450–1,000 MB/s`)! Conversely, if your NAS only sustains `100 MB/s`, *both* cases fall below the streaming floor and require local NVMe staging (`tar` bundles) before writing to tape. For example, staging a `400 GB` raw satellite pass onto a `3,000 MB/s` local NVMe buffer lets an LTO-9 drive stream continuously at its full `1,000 MB/s` compressed ceiling (`400 MB/s` physical write head speed) for `400 seconds` with zero motor reversals—consuming only `160 GB` of physical tape length while avoiding hundreds of mechanical backhitch stops.
 
-### 30.2.2 DRAM Memory-Wall Crossover (`Blosc2` Measured vs. Multi-Core Limits)
+### DRAM Memory-Wall Crossover (`Blosc2` Measured vs. Multi-Core Limits)
 
 In his seminal paper *"Why Modern CPUs Are Starving and What Can Be Done About It"*, Francesc Alted [@ch30_alted2010blosc] showed that CPU compute grows far faster than DRAM bus bandwidth. Suppose a compute kernel needs to read an uncompressed `float32` array over a DRAM channel delivering $B_{\text{DRAM}} = 50\text{ GB/s}$. If the array stays compressed in RAM at ratio $R = 3.0$ and decompresses inside L1/L2 cache at aggregate speed $B_{\text{dec}}$, the total time per uncompressed gigabyte is the sum of compressed DRAM fetch plus decompression:
 
@@ -55,9 +55,9 @@ At $R = 3.0$ and $B_{\text{DRAM}} = 50\text{ GB/s}$, the threshold is $50 / (1 -
 
 ---
 
-## 30.3 Deep-Space RF Links, Magnetic Tape, and DRAM/HBM Compression [*] {#sec-ch30-links-tape-ram}
+## Deep-Space RF Links, Magnetic Tape, and DRAM/HBM Compression [*] {#sec-ch30-links-tape-ram}
 
-### 30.3.1 Deep-Space RF Links (`DSN 810-005` & `CCSDS 131.0-B-5`)
+### Deep-Space RF Links (`DSN 810-005` & `CCSDS 131.0-B-5`)
 
 Across interplanetary distances (e.g., Earth–Mars $0.5\text{–}2.5\text{ AU}$), the NASA Deep Space Network (`DSN 810-005` [@ch30_dsn_810_005]) and spacecraft telemetry subsystems operate at extreme path losses. As documented in the JPL DESCANSO monograph for the Mars Reconnaissance Orbiter (`MRO`) [@ch30_mro_descanso], telemetry spans from **`34.38 bps`** in low-gain emergency Safe Mode up to multi-Mbps science passes on X-band (`~8.4 GHz`) and Ka-band (`~32 GHz`) via `34-m` BWG and `70-m` ground antennas (*Literature-Synthesized*).
 
@@ -69,7 +69,7 @@ where $(C/N_0)$ is received carrier-to-noise spectral density, $R_b$ is transmit
 
 Consider a concrete orbital pass as Mars moves from `0.52 AU` (opposition) to `2.08 AU` (four times farther away): inverse-square spreading cuts received signal power $(C/N_0)$ by $20\log_{10}(4) = 12.04\text{ dB}$. To stay above $(E_b/N_0)_{\text{req}}$ with positive link margin, flight operations can step down channel code rate (say from Turbo rate `1/2` to rate `1/6`, gaining coding margin at the cost of $3\times$ channel expansion) and slash downlink symbol rate $R_b$ by $4\times$ (`-6.02 dB` raw rate). Pairing `3:1` onboard `CCSDS 122.0`/`123.0` compression with that reduced link restores `+4.77 dB` of scientific return—delivering three times as many science frames during the constrained outer-orbital pass! Furthermore, notice how channel coding and source compression interact on error floors: older concatenated `(7, 1/2)` Convolutional + Reed-Solomon `(255, 223)` codes (used on MRO emergency telemetry [@ch30_mro_descanso]) degrade more steeply at low SNR than long-block `CCSDS 131.0` LDPC/Turbo codes, making explicit codec frame resets (`CCSDS 121.0 RSI` / `ICER` segments) vital whenever residual frame errors leak through.
 
-### 30.3.2 Magnetic Tape Physics (`LTO-8`, `LTO-9`, `ECMA-319`, and `LTFS`)
+### Magnetic Tape Physics (`LTO-8`, `LTO-9`, `ECMA-319`, and `LTFS`)
 
 | LTO Generation | Native Capacity | Compressed Capacity (`2.5:1`) | Full-Height Native Rate | Full-Height Compressed Rate | Media & Compatibility Notes |
 | :--- | :---: | :---: | :---: | :---: | :--- |
@@ -87,7 +87,7 @@ Grounded in the open interchange lineage of `ECMA-319` (`ISO/IEC 22050`) [@ch30_
 Because `LTO-9` packs `8,960` Barium Ferrite (BaFe) data tracks onto a `5.2 um`-thick tape (`> 21,000` tracks per inch), `LTO-9` drives perform a mandatory one-time **media optimization calibration** the very first time an uncalibrated cartridge is loaded—recording cartridge-specific servo/media tolerances into the cartridge memory chip (`LTO-CM`). This initial calibration takes roughly `20–40 minutes` (up to ~`2 hours` in edge conditions, *Literature-Synthesized* [@ch30_lto9_spec]) before normal streaming begins, catching automated ingest pipelines off guard if timeouts are set too tight!
 :::
 
-### 30.3.3 DRAM, HBM3, `zram`, and `zswap`
+### DRAM, HBM3, `zram`, and `zswap`
 
 While socket DDR4/DDR5 DRAM typically delivers tens to a few hundred GB/s per node, high-end GPUs such as the NVIDIA **H100** SXM5 stack `80 GB` of **HBM3** delivering up to **`3.35 TB/s`** (`94 GB` NVL up to `~3.9 TB/s`, *Literature-Synthesized*) [@ch30_nvidia_h100]. Across both CPU and GPU hierarchies, compressed in-memory formats solve two distinct bottlenecks:
 
@@ -96,9 +96,9 @@ While socket DDR4/DDR5 DRAM typically delivers tens to a few hundred GB/s per no
 
 ---
 
-## 30.4 Spinning HDDs, `SMR` Shingled Zones, and `NVMe` Flash Endurance (`FTL` vs. `ZNS`) {#sec-ch30-hdd-ssd}
+## Spinning HDDs, `SMR` Shingled Zones, and `NVMe` Flash Endurance (`FTL` vs. `ZNS`) {#sec-ch30-hdd-ssd}
 
-### 30.4.1 Spinning HDDs (`512e` vs. `4Kn`) and Shingled Magnetic Recording (`SMR`)
+### Spinning HDDs (`512e` vs. `4Kn`) and Shingled Magnetic Recording (`SMR`)
 
 Modern high-capacity enterprise hard drives store data physically in `4,096`-byte (`4 KiB`) sectors (`Advanced Format`). **Native `4Kn`** drives expose `4096 B` logical and physical blocks to the OS, whereas **`512e`** (512-byte emulation) drives advertise legacy `512 B` logical sectors over `4096 B` physical tracks. If a custom raster writer flushes unaligned `512 B` headers or compressed strip offsets not aligned to `4 KiB` boundaries on a `512e` drive, the HDD firmware must execute a **Read-Modify-Write (RMW)** cycle—reading the full `4 KiB` physical sector, waiting one full platter rotation (`~4–8 ms`), and writing back! Always align TIFF/HDF5/Zarr stripe and chunk padding to `4 KiB` (or larger multi-MB blocks) on disk.
 
@@ -108,7 +108,7 @@ Even more disruptive is **Shingled Magnetic Recording (`SMR`)**, detailed by the
 2. **Host-Aware SMR (`HA-SMR`):** Exposes zone layout hints while still permitting legacy random writes at heavy internal penalty.
 3. **Host-Managed SMR (`HM-SMR`):** Standardized via **T10 `ZBC`** (*Zoned Block Commands* for SCSI/SAS) and **T13 `ZAC`** (*Zoned Device ATA Command Set* for SATA)—partitions the disk into large sequential **zones** (`~256 MiB` typically) governed by an append-only **write pointer (`WP`)**. Random overwrites inside a sequential zone fail immediately with an I/O error! Consequently, updating a single compressed tile inside an archival `GeoTIFF` or `HDF5` file residing on `HM-SMR` cannot happen in place; the filesystem (`zonefs`, `F2FS`, or `dm-zoned`) must append new immutable blocks sequentially and reclaim dead zones via background compaction.
 
-### 30.4.2 NVMe SSD Physics: `FTL` Write Amplification (`WAF`), `TBW`, and `ZNS`
+### NVMe SSD Physics: `FTL` Write Amplification (`WAF`), `TBW`, and `ZNS`
 
 Solid-State Drives eliminate mechanical seek delays (`~10–100 us` random read latency, `~3–14 GB/s` PCIe Gen4/Gen5 sequential bandwidth), yet NAND flash obeys an asymmetric physical law: **reads and writes happen per page (`4–16 KiB`), while erases happen only per giant erase block (multiple megabytes), and every erase cycle permanently wears out floating-gate / charge-trap oxide cells** (*Terabytes Written*, `TBW` endurance). Furthermore, high-speed NVMe drives achieve multi-GB/s throughput by striping I/O across `8–16` parallel NAND channels and up to `64,000` NVMe submission queues—meaning tiny `4 KiB` single-threaded compressed reads barely engage internal flash parallelism compared to batched `256 KiB–2 MiB` chunk reads.
 
@@ -123,7 +123,7 @@ Two compression-aware mechanisms directly attack `WAF`:
 The convergence of spinning disk (`SMR ZBC/ZAC`) and flash (`NVMe ZNS`) onto a single Linux Zoned Storage stack (`zonedstorage.io` [@ch30_zonedstorage]) reversed a 50-year storage abstraction: since the IBM 350 RAMAC (`1956`), block devices hid physical media geometry behind uniform random-write 512-byte sectors (`Appendix A`). By exposing sequential zone append boundaries directly to software, modern `ZBC`/`ZAC`/`ZNS` hardware aligns naturally with immutable, compressed, append-only scientific archives (`COG` and sharded `Zarr v3`).
 :::
 
-### 30.4.3 Tier-by-Tier Chunk Size and Compression-Level Engineering
+### Tier-by-Tier Chunk Size and Compression-Level Engineering
 
 Choosing a codec level and tile/chunk size cannot rely solely on compression ratio; it must balance the **physical I/O quantum** of the target medium against CPU budget:
 
@@ -235,5 +235,4 @@ Run the unit tests locally with:
 
 ## References {#sec-ch30-references}
 
-::: {#refs}
-:::
+All primary works cited in this chapter are consolidated in the book's [References](../references.qmd) chapter (see also [Appendix J](../appendices/app-j-bibliography.qmd) for curated further reading).

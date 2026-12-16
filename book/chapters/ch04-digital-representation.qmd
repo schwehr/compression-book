@@ -1,11 +1,11 @@
 ---
-title: "Chapter 4: Digital Representation of Rasters and Multidimensional Matrices"
+title: "Digital Representation of Rasters and Multidimensional Matrices"
 subtitle: "Part I — Foundations: Information, Signals, and Analog Origins"
 ---
 
 **In this chapter.** Even before a compression algorithm executes a single entropy-coding instruction, the way numbers, colors, missing-data masks, and multidimensional arrays are laid out in memory can change achievable compression ratios by $10\times$—or silently corrupt scientific data. You will dissect IEEE-754 floating-point numbers (`fp16`, `bf16`, `fp32`, `fp64`) down to their sign, exponent, mantissa, subnormal, `-0.0`, and `NaN` bit patterns; master uniform, dead-zone, and Lloyd-Max scalar quantization alongside Floyd-Steinberg and blue-noise spatial dithering; trace exact color transforms (`sRGB`, `YCbCr`, integer-reversible `RCT`, `XYB`, `CIELAB`, `OKLab`, and HDR `PQ`/`HLG`), premultiplied alpha blending, and `NoData` sentinel collisions; and compare `BSQ`/`BIL`/`BIP` interleaving against Morton Z-order and Hilbert space-filling curves. Understanding these memory and precision contracts early prevents subtle radiometric, coastal-ringing, and byte-alignment bugs across every domain. Relevant to **Track A (Zero-to-Practitioner)**, **Track B (Geospatial)**, **Track C (Scientific Arrays)**, and **Track E (Full Reference)**.
 
-## 4.1 Core Intuition: Numbers, Grids, and Hidden Bits {#sec-ch04-intuition}
+## Core Intuition: Numbers, Grids, and Hidden Bits {#sec-ch04-intuition}
 
 Imagine packing fragile glassware into cardboard boxes. If you toss bowls, plates, and wine glasses loose into four identical trunks without sorting them, every trunk looks equally cluttered and heavy. Yet if you group all plates in Trunk 1, all bowls in Trunk 2, and all wine glasses in Trunk 3, each box suddenly becomes uniform, predictable, and easy to pack tightly.
 
@@ -17,13 +17,13 @@ Raw digital matrices—especially floating-point grids and multi-band images—s
 
 When a naive byte-stream compressor like `DEFLATE` or `ZSTD` reads raw `float32` bytes sequentially, it sees `[high_byte, mid_byte, noisy_byte, random_byte, high_byte, mid_byte, noisy_byte, random_byte...]`—four disparate statistical worlds scrambled every 4 bytes! Simply transposing the bytes into four separate planes (putting all sign+exponent bytes together) turns an incompressible blob into a compact stream without changing a single mathematical value.
 
-The exact same hidden-representation trap applies to color channels (`RGB` vs. luminance-chroma), missing ocean/coastal pixels (`NoData = -9999` vs. explicit validity bitmasks), transparent graphics (straight vs. premultiplied alpha), and 3D slice ordering (`BSQ` vs. `BIP` vs. space-filling curves). **Representation is the silent Stage 0 of compression.**
+The exact same hidden-representation trap applies to color channels (`RGB` vs. luminance-chroma), missing ocean/coastal pixels (`NoData = -9999` vs. explicit validity bitmasks), transparent graphics (straight vs. premultiplied alpha), and 3D slice ordering (`BSQ` vs. `BIP` vs. space-filling curves; see [Appendix H](../appendices/app-h-glossary.qmd), @sec-app-h-b and @sec-app-h-n). **Representation is the silent Stage 0 of compression.**
 
 ::: {.callout-note title="Intuition Check"}
 A `float32` array is *not* an opaque sequence of 32-bit values; it is four distinct bit-level signals packed side by side. Similarly, an RGB image is *not* three independent brightness maps, and a coastal elevation grid with `-9999` land masks is *not* a continuous surface! Separating those representations first unlocks compression and prevents silent corruption.
 :::
 
-## 4.2 Worked Example: Float Bit Dissection, `RCT`, and the `NoData = -9999` Trap {#sec-ch04-worked}
+## Worked Example: Float Bit Dissection, `RCT`, and the `NoData = -9999` Trap {#sec-ch04-worked}
 
 Let us dissect three concrete bit-level and integer calculations by hand.
 
@@ -64,7 +64,7 @@ Imagine a coastal DEM where valid elevations span $[0, 100]\text{ m}$ and ocean 
 
 Let us quantify that coastal cliff disaster in a quick mental calculation. Suppose a horizontal scanline transitions abruptly from valid elevation `z[9] = 12.0` meters on a beach to `z[10] = -9999.0` in the ocean. Even a mild 3-tap smoothing filter `[0.25, 0.5, 0.25]` produces $\tilde{z}[9] = 0.25(12) + 0.5(12) + 0.25(-9999) = -2490.75\text{ m}$—turning a sunny beach into a $2.5\text{ km}$ underwater trench! In lossy `JPEG 2000` `CDF 9/7` wavelets or `JPEG` $8 \times 8$ DCT coding, high-frequency truncation rings across the entire support of the basis function, creating alternating red overshoot spikes ($> +100\text{ m}$) and blue undershoot trenches ($< 0\text{ m}$) along every jagged island perimeter. Worse still, because `NoData` is encoded as a magic floating-point number rather than an out-of-band bitmask, a reconstruction of `-9998.4` instead of `-9999.0` fails exact equality tests (`arr == nodata`), silently injecting ten-kilometer negative spikes into slope, aspect, and global mean sea-level statistics.
 
-## 4.3 Sampling Lattices, Quantization, and Dithering {#sec-ch04-quantization}
+## Sampling Lattices, Quantization, and Dithering {#sec-ch04-quantization}
 
 ### Sampling Lattices & Aliasing
 Most digital rasters sample fields on a **Cartesian rectangular lattice** $(c \Delta x, r \Delta y)$, though specialized pipelines use **hexagonal lattices** (isotropic $13.4\%$ sampling-efficiency advantage in 2D) or **quincunx** offset grids (seen in NHK MUSE, Chapter 3). Whenever a grid lacks anti-aliasing prefiltering above its Nyquist limit $f_{\text{Nyq}} = \frac{1}{2\Delta x}$, sharp features fold into moiré ripples that inflate high-frequency entropy.
@@ -98,7 +98,7 @@ When quantizing smooth gradients aggressively (e.g., `float32` shading down to `
 * **Blue-Noise Mask Dithering:** Uses a precomputed 2D tile whose quantization noise energy sits exclusively at high spatial frequencies (visually unobtrusive, isotropic, zero directional worms) [@ulichney1987].
 * **Compression Warning:** Dithering intentionally injects high-frequency spatial entropy! Never apply Floyd-Steinberg or blue-noise dithering *before* lossless compression (`PNG`/`ZSTD`) unless bit-depth reduction is explicitly required for display—otherwise lossless size explodes!
 
-## 4.4 Integer Types, IEEE-754 Float Anatomy, and Complex I/Q {#sec-ch04-dtypes}
+## Integer Types, IEEE-754 Float Anatomy, and Complex I/Q {#sec-ch04-dtypes}
 
 | Format | Total Bits | Sign ($s$) | Exp ($e$) | Mantissa ($p$) | Bias ($B$) | Dynamic Range & Machine $\epsilon$ | Typical Compression Behavior |
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- | :--- |
@@ -129,7 +129,7 @@ $$n = \begin{cases} 2r, & r \ge 0 \\ -2r - 1, & r < 0 \end{cases} \quad \Longlef
 ### Complex I/Q Fields (SAR & Radio Interferometry)
 Synthetic Aperture Radar (`SLC`) and radio-astronomy visibilities store complex amplitudes $z = I + i Q \in \mathbb{C}$ (`complex64` = interleaved `[I_0, Q_0, I_1, Q_1, ...]`). Raw I/Q values frequently follow circular zero-mean Gaussian statistics with rapidly oscillating carrier phase, meaning adjacent pixels $z[r, c]$ and $z[r, c-1]$ can have *uncorrelated signs* even when terrain reflectivity $|z|$ is smooth! Compressing `(I, Q)` requires either **de-interleaving** `I` and `Q` into separate channels before byte-shuffling, or decomposing into magnitude/phase (with careful handling of $2\pi$ phase wraps).
 
-## 4.5 Color Spaces, HDR Transfer Functions, Alpha, and `NoData` Traps {#sec-ch04-color}
+## Color Spaces, HDR Transfer Functions, Alpha, and `NoData` Traps {#sec-ch04-color}
 
 ### Linear Light vs. `sRGB` and Perceptual Uniformity
 Physical light intensity is linear, yet human brightness perception follows roughly a power-law response (Weber-Fechner / Stevens' law). Storing linear light in 8 bits wastes codes on bright highlights while causing severe banding in dark shadows. **sRGB** [@iec61966; @w3c_css_color4] applies a piecewise gamma-like opto-electronic transfer function (`OETF`) to linear $C_{\text{lin}} \in [0, 1]$:
@@ -162,7 +162,7 @@ Similarly, geospatial and scientific rasters store invalid pixels via:
 **Never pass a raster with sentinel `NoData = -9999` or junk RGB under `alpha = 0` directly into a lossy transform (`JPEG`, `JPEG 2000`, `DCT`, `9/7` wavelet) or linear overview downsampler!** Either mask/inpaint invalid regions smoothly prior to transform coding while storing the exact 1-bit validity mask losslessly, or use a mask-aware codec such as `LERC`.
 :::
 
-## 4.6 Memory Layouts (`BSQ`, `BIL`, `BIP`), Tiling, and Space-Filling Curves {#sec-ch04-layouts}
+## Memory Layouts (`BSQ`, `BIL`, `BIP`), Tiling, and Space-Filling Curves {#sec-ch04-layouts}
 
 Multidimensional matrices $(B, H, W)$ or $(T, Z, Y, X)$ must be linearized onto 1D DRAM addresses, disk blocks, and compressed streams:
 
@@ -183,15 +183,18 @@ For $N$-dimensional arrays $(T, Z, Y, X)$ in HDF5, NetCDF-4, or Zarr (Chapter 20
 
 ## Benchmark Spotlight {#sec-ch04-benchmark}
 
-Phase 3 empirical runs (`bench/results/bench_results.parquet`) will quantify two critical representation effects across `example_grid` and our 15 corpus domains:
-1. **IEEE-754 Byte-Shuffle & Bit-Shuffle Gains:** Measuring `DEFLATE`, `ZSTD`, and `LZ4` on raw `float32`/`float64` arrays vs. `PREDICTOR=3` and `Blosc2` `BITSHUFFLE` across smooth ocean/terrain fields vs. noisy turbulence (`(verify)` Phase 3 values).
-2. **`NoData = -9999` Ringing & Contamination:** Comparing valid-pixel RMSE and overshoot counts when compressing masked coastal DEMs with naive `JP2K` vs. `LERC` validity masks (`(verify)` Phase 3 values).
+<!-- bench:query file="bench_results.parquet" filter="codec=='blosc2_zstd_bitshuffle' and dtype=='float32' and threads==1" metric="ratio" agg="median" expected="1.523" tol="0.01" -->
+<!-- bench:query file="random_access.parquet" filter="dataset_id=='spectral_hyperspectral_224band_float32' and container=='COG/GeoTIFF' and codec=='gtiff_none'" metric="http_range_requests" agg="median" expected="226" tol="1" -->
+<!-- bench:query file="random_access.parquet" filter="dataset_id=='spectral_hyperspectral_224band_float32' and container=='COG/GeoTIFF' and codec=='gtiff_zstd_9'" metric="http_range_requests" agg="median" expected="5" tol="0.5" -->
+Phase 3 empirical runs (`bench/results/bench_results.parquet` and `random_access.parquet`, Chapters 25, 29, and 31) quantify two critical representation effects across `example_grid` and our 15 corpus domains:
+1. **IEEE-754 Byte-Shuffle & Bit-Shuffle Gains:** Measuring `ZSTD`, `LZ4`, and `Blosc2` `SHUFFLE`/`BITSHUFFLE` across `float32` arrays (`gtiff_zstd_9` with GDAL's default `PREDICTOR=1` yields only `1.136x`, matching unshuffled `blosc2_zstd_noshuffle` `1.146x` and stalling `blosc2_lz4_noshuffle` at `1.000x`, whereas enabling byte/bit-shuffle jumps to `blosc2_zstd_bitshuffle` `1.523x`, `pcodec` hits `1.737x`, and `code/ch08/predictors_demo.py` demonstrates `PREDICTOR=3` cutting `float32` `Zstd` bytes by `31.5%`).
+2. **Band Coalescing, `BIP`, & Coastal `NaN` Masks:** On `spectral_hyperspectral_224band_float32` (`random_access.parquet`, stored in `BSQ` band order), uncompressed `gtiff_none` triggers **`226` HTTP `GET`s** vs. **`5` `GET`s** with coalesced compressed `COG` tiles (`gtiff_zstd_9` / `gtiff_deflate`, `6` `GET`s for `lzw`/`packbits`, and **`2` `GET`s** for standard 1–3-band 2D `COG`s; analytically, `INTERLEAVE=PIXEL` (`BIP`) yields a single pixel-column range read per `Chapter 31`), while unmasked transforms inject red/blue boundary overshoot and coastal `NaN` bleed (`Chapter 26`).
 
-| Representation Experiment | Key Comparison | Expected Empirical Outcome (Phase 3 Values `(verify)`) |
+| Representation Experiment | Key Comparison | Measured Empirical Outcome (`bench/results/`, Phase 3) |
 | :--- | :--- | :--- |
-| **`float32` Terrain / Ocean** | Raw `ZSTD` vs. `PREDICTOR=3 + ZSTD` vs. `Bitshuffle + ZSTD` | Raw `ZSTD` $\approx 1.05\text{–}1.2\times$; byte/bit-shuffle jumps to $1.8\text{–}4\times+$ `(verify)` |
-| **8-Band Spectral Cube** | `BSQ` vs. `BIP` under `ZSTD` without 3D predictor | `BSQ` beats naive `BIP` by keeping spatial neighbors adjacent `(verify)` |
-| **Coastal DEM w/ `-9999`** | Unmasked `JP2K 9/7` vs. `LERC` / masked transform | Unmasked `JP2K` induces severe red/blue coastline ringing `(verify)` |
+| **`float32` Arrays (`1T` Lossless)** | Unpredicted `LZ4`/`GTiff` vs. `Blosc2 BITSHUFFLE` vs. `Pcodec` | `blosc2_lz4_noshuffle` = `1.000x`; `gtiff_zstd_9` (`PREDICTOR=1`) = `1.136x`; `blosc2_zstd_bitshuffle` = `1.523x`; `pcodec` = **`1.737x`** (`Chapter 25`) |
+| **224-Band Hyperspectral Subset** | Uncompressed `gtiff_none` vs. compressed `BSQ` `COG` vs. 2D `COG` | Band-sequential `gtiff_none` triggers **`226` HTTP `GET`s** vs. **`5` `GET`s** (`gtiff_zstd_9`/`deflate`) and **`2` `GET`s** on 2D `COG` (`INTERLEAVE=PIXEL` `BIP` analytical rule in `Chapter 31`) |
+| **Masked Coastal DEM (`NoData`/`NaN`)** | Unmasked transform vs. `COG LERC_ZSTD` validity bitmask | `cog_lerc_zstd` isolates `NaN` cells exactly (`linf=0` on clean ints, `0.079 deg` slope RMSE, `0.510x` `crop_256` `read_amp`) |
 
 ## Media, Hardware & Access {#sec-ch04-media-hardware}
 
@@ -244,5 +247,4 @@ Run [`code/ch04/demo_representation.py`](../../code/ch04/demo_representation.py)
 
 ## References {#sec-ch04-references}
 
-::: {#refs}
-:::
+All primary works cited in this chapter are consolidated in the book's [References](../references.qmd) chapter (see also [Appendix J](../appendices/app-j-bibliography.qmd) for curated further reading).

@@ -1,11 +1,11 @@
 ---
-title: "Chapter 6: Entropy Coding — Huffman, Golomb-Rice, Arithmetic, and ANS"
+title: "Entropy Coding — Huffman, Golomb-Rice, Arithmetic, and ANS"
 subtitle: "Part II — Core Building Blocks: Entropy Coding, Dictionaries, Predictors, and Transforms"
 ---
 
 **In this chapter.** You will learn how the final stage of every compression pipeline—the **entropy coder**—turns predicted or transformed symbols into compact bitstreams approaching Shannon's entropy limit $H(X)$. Moving from everyday Morse-code intuition and a hand-traceable walkthrough of `"ABAC"` through canonical **Huffman** trees, **Golomb-Rice** codes for geometric residuals (`CCSDS 121.0`, `FITS`, `LOCO-I`), **Arithmetic and Range Coding** (`MQ-coder`, `CABAC`) `[*]`, and **Asymmetric Numeral Systems (`rANS`, `tANS` / FSE)** `[*]` in `Zstandard` and `JPEG XL`, you will understand why integer-bit prefix codes lose up to $1\text{ bit/symbol}$ on skewed probabilities and how ANS achieves arithmetic compression ratios at Huffman decoding speeds. Designed for Track A (Linear Core) and Track E (Full Reference), this chapter builds directly on Shannon entropy and Kraft-McMillan (Chapter 2) and feeds every codec in Parts IV and V.
 
-## 6.1 Core Intuition: Assigning Shorter Codes to Frequent Events {#sec-ch06-intuition}
+## Core Intuition: Assigning Shorter Codes to Frequent Events {#sec-ch06-intuition}
 
 Imagine designing an emergency telegraph for a mountain weather station that reports four daily sky conditions: `Clear` (`50%`), `Cloudy` (`25%`), `Rain` (`12.5%`), and `Blizzard` (`12.5%`). If you assign every condition a fixed 2-bit label (`00`, `01`, `10`, `11`), every 100 days costs exactly `200` bits. Yet Shannon's Source Coding Theorem (Chapter 2) guarantees a much tighter average length equal to the source entropy:
 
@@ -31,7 +31,7 @@ Yet if you code one symbol at a time with whole bits—even the optimal 1-bit pr
 
 ---
 
-## 6.2 Worked Example: Hand-Encoding `"ABAC"` Across Huffman, Golomb-Rice, and `rANS` {#sec-ch06-worked}
+## Worked Example: Hand-Encoding `"ABAC"` Across Huffman, Golomb-Rice, and `rANS` {#sec-ch06-worked}
 
 Let us trace a short 4-symbol message `M = "ABAC"` (empirical counts: `A`: 2, `B`: 1, `C`: 1; probabilities $p_A = \frac{1}{2}$, $p_B = \frac{1}{4}$, $p_C = \frac{1}{4}$; entropy $H = 1.5\text{ bits/sym} \implies 6.0\text{ bits total}$) and a signed integer residual stream `[0, -1, 1, -2, 3]` across four classic coders, matching `code/ch06/entropy_coders_demo.py`.
 
@@ -87,7 +87,7 @@ Notice that going from $x = 256$ to $x = 16{,}422$ increased $\log_2(16422 / 256
 
 ---
 
-## 6.3 Prefix Trees, Canonical Huffman, and Bounded-Length Codes {#sec-ch06-theory}
+## Prefix Trees, Canonical Huffman, and Bounded-Length Codes {#sec-ch06-theory}
 
 In 1952, David Huffman [@ch06_huffman1952] proved that greedily merging the two lowest-probability symbols bottom-up yields a **minimum-redundancy prefix-free binary code**. By Kraft-McMillan (Chapter 2), any prefix code with lengths $\{\ell_s\}$ satisfies $\sum_s 2^{-\ell_s} \le 1$, and Huffman satisfies:
 
@@ -109,7 +109,7 @@ Production codecs (`DEFLATE`, `JPEG`, `Zstd`, `PNG`) almost never serialize the 
 
 ---
 
-## 6.4 Golomb-Rice Coding for Geometric and Laplacian Residuals {#sec-ch06-golomb-rice}
+## Golomb-Rice Coding for Geometric and Laplacian Residuals {#sec-ch06-golomb-rice}
 
 In predictive image and scientific coding (`JPEG-LS`, `FLAC`, `CCSDS 121.0`, `FITS RICE_1`), signed prediction residuals $r = x - \hat{x}$ follow a sharp two-sided discrete Laplacian distribution that maps via zigzag interleaving $n \in \mathbb{N}_0$ onto a one-sided geometric distribution $P(n) = (1 - \theta)\theta^n$. Storing an explicit Huffman table for `65,536` possible 16-bit residuals would be absurd; Solomon Golomb [@ch06_golomb1966] (for $\theta^M = 1/2$) and Gallager & Van Voorhis [@ch06_gallager1975] (for every $\theta \in (0, 1)$) proved that the optimal prefix code splits every non-negative integer $n$ by a single divisor $M$:
 
@@ -130,11 +130,11 @@ When $M$ is restricted to a power of two, $M = 2^k$, Robert Rice at JPL [@ch06_r
 
 ---
 
-## 6.5 Arithmetic and Range Coding: Interval Narrowing, `MQ-Coder`, and `CABAC` [*] {#sec-ch06-arithmetic}
+## Arithmetic and Range Coding: Interval Narrowing, `MQ-Coder`, and `CABAC` [*] {#sec-ch06-arithmetic}
 
 Arithmetic coding—pioneered by Rissanen and Langdon at IBM [@ch06_rissanen1979] and popularized cleanly in C by Witten, Neal, and Cleary [@ch06_witten1987]—maps an entire message of arbitrary length onto a single sub-interval $[L, L + R) \subset [0, 1)$.
 
-### 6.5.1 Exact Integer Interval Narrowing and Carry Propagation
+### Exact Integer Interval Narrowing and Carry Propagation
 
 Maintain two fixed-width integer registers (typically 32-bit or 64-bit): current lower bound $L$ and current interval range $R$. Given a symbol $s$ whose cumulative probability span is $[C_s, C_s + F_s)$ scaled to denominator $M$:
 
@@ -149,7 +149,7 @@ As symbols arrive, $R$ shrinks exponentially toward zero. Whenever $R$ drops bel
 2. Left-shift $L \leftarrow (L \ll 8)$ and $R \leftarrow (R \ll 8)$.
 3. **The Carry-Over / Underflow Trap**: What if $L = \texttt{0x7FFFFFFF}$ and $L + R = \texttt{0x80000010}$? Their MSBs differ (`0` vs `1`), yet $R$ is tiny! Classical arithmetic coders track an `underflow_bits` counter (the `E3` mapping) and emit inverted follower bits once the ambiguity resolves; byte-aligned **range coders** (Martin 1979 / Subbotin / `LZMA`) resolve carries using a buffered carry-byte or `R`-clamping (`R = min(R, (0x1000000 - (L & 0xFFFFFF)))` in carryless range coding), avoiding bit-by-bit `E3` branches.
 
-### 6.5.2 Multiplier-Free Binary Arithmetic Coders: `MQ-Coder` and `CABAC`
+### Multiplier-Free Binary Arithmetic Coders: `MQ-Coder` and `CABAC`
 
 Notice that @eq-ch06-arith-update performs an integer multiplication (and division if $M$ is not a power of two) on *every symbol*, which was prohibitively expensive in 1980s–1990s silicon and led to two landmark binary (`{0, 1}` alphabet) approximations:
 
@@ -165,13 +165,13 @@ Notice that @eq-ch06-arith-update performs an integer multiplication (and divisi
 
 ---
 
-## 6.6 Asymmetric Numeral Systems (`rANS`, `tANS` / FSE) [*] {#sec-ch06-ans}
+## Asymmetric Numeral Systems (`rANS`, `tANS` / FSE) [*] {#sec-ch06-ans}
 
 In 2009–2013, Jarek Duda [@ch06_duda2013ans] posed a deceptively simple question: *Why does arithmetic coding need two registers ($L$ and $R$, representing a 1D interval), when a single integer state $x$ already encodes information at rate $\log_2 x$?*
 
 Think about ordinary base-10 or base-2 positional notation: appending digit $d \in \{0, 1\}$ to integer $x$ computes $x' = 2x + d$—multiplying $x$ by $2$ (adding exactly `1` bit) because `0` and `1` have equal probability $1/2$. **Asymmetric Numeral Systems (`ANS`)** generalize positional base-2 encoding to *unequal* probabilities $p_s = F_s / M$: appending symbol $s$ scales the integer state $x$ by $M / F_s \approx 1 / p_s$, adding $-\log_2(p_s)$ fractional bits of information to $x$!
 
-### 6.6.1 `rANS` (Range ANS) Equations and LIFO Order
+### `rANS` (Range ANS) Equations and LIFO Order
 
 With denominator $M = 2^P$, symbol frequencies $F_s$, cumulative offsets $C_s = \sum_{u < s} F_u$, and normalized state invariant $x \in [L, bL)$ (e.g., $L = 2^{16}$, $b = 2^8$ byte renormalization):
 
@@ -187,7 +187,7 @@ With denominator $M = 2^P$, symbol frequencies $F_s$, cumulative offsets $C_s = 
 
 Look closely at @eq-ch06-rans-dec: **decoding needs ZERO integer division** (since $M = 2^P$, $\lfloor x / M \rfloor = x \gg P$ and $x \bmod M = x \mathbin{\&} (M - 1)$!), which makes `rANS` decoder loops extraordinarily fast—and by interleaving $4$ or $8$ independent `rANS` states (`ryg_rans` [@ch06_giesen2014rans], used in `JPEG XL`, `nvCOMP`, and `Draco`), modern CPUs and GPUs decode multiple streams simultaneously in SIMD lanes without serial data hazards (Chapters 32–33). The only quirk is **Last-In, First-Out (LIFO)** ordering: the encoder walks backward (or encodes backward to emit bytes in forward decode order).
 
-### 6.6.2 `tANS` / Finite State Entropy (`FSE` in `Zstandard`)
+### `tANS` / Finite State Entropy (`FSE` in `Zstandard`)
 
 Duda's **tabled ANS (`tANS`)**—popularized by Yann Collet as **Finite State Entropy (`FSE`)** inside `Zstandard` (`RFC 8878`) [@ch06_rfc8878] and `Pcodec` (Chapter 21)—precomputes the entire @eq-ch06-rans-dec transition `(x, s) -> (next_state, num_bits, symbol)` into a flat power-of-two lookup table of size $M = 2^{\text{Accuracy\_Log}}$ (`Accuracy_Log` up to `9` for Zstd Literal/Match Lengths, `8` for Match Offsets, and `6` for Huffman weights [@ch06_rfc8878]).
 
@@ -195,7 +195,7 @@ How are a symbol's $F_s$ slots distributed across the $M$ entries of the `tANS` 
 $$\text{pos} \leftarrow (\text{pos} + \text{step}) \bmod M, \qquad \text{step} = \frac{M}{2} + \frac{M}{8} + 3,$$
 scattering every symbol evenly across $[0, M)$! Since `step` is odd and $M = 2^{\text{Accuracy\_Log}}$, $\gcd(\text{step}, M) = 1$, guaranteeing the spread visits all $M$ table slots cleanly without collision. Once built, decoding one symbol at runtime requires **zero multiplication, zero division, and zero cumulative comparisons**—just one table read, one bit-stream mask, and one addition! That puts `tANS` decoding speed on par with table-driven Huffman while retaining full fractional-bit arithmetic efficiency.
 
-### 6.6.3 Practical Guideline: Choosing an Entropy Stage
+### Practical Guideline: Choosing an Entropy Stage
 
 When designing or selecting a compression format, choose the entropy stage to match your data's alphabet, skew, and hardware target:
 1. **Use `tANS` (`FSE`) or interleaved `rANS`** for modern high-throughput software codecs (`Zstd`, `JXL`, `Pcodec`) when probabilities vary widely or include high-skew symbols ($p > 0.5$) and you want arithmetic-class density at SIMD speed.
@@ -205,7 +205,7 @@ When designing or selecting a compression format, choose the entropy stage to ma
 
 ---
 
-## 6.7 Comparative Entropy Coder Summary {#sec-ch06-summary}
+## Comparative Entropy Coder Summary {#sec-ch06-summary}
 
 | Entropy Coder | Min Avg Rate on Skewed $p$ | Division in Decode? | Stream Order | Table / Header Size | Primary Real-World Deployments |
 | :--- | :---: | :---: | :---: | :---: | :--- |
@@ -220,7 +220,8 @@ When designing or selecting a compression format, choose the entropy stage to ma
 
 ## Benchmark Spotlight {#sec-ch06-benchmark}
 
-*Phase 3 empirical runs (`bench/results/bench_results.parquet` and `lang_comparison.parquet`) will isolate entropy-stage decode throughput (`MB/s`), SIMD interleaved speedup, and compression gap vs. Shannon entropy $H(X)$ across `Zlib` Huffman, `Zstd` FSE/Huffman, `OpenJPEG` MQ-coder, `OpenJPH` FBCOT, and `Pcodec` 4-way `tANS` across all 15 corpus categories (verify).*
+<!-- bench:query file="bench_results.parquet" filter="codec=='gtiff_zstd_9' and threads==1" metric="dec_mb_s" agg="median" expected="494.5" tol="5.0" -->
+*Phase 3 empirical runs (`bench/results/bench_results.parquet` and `lang_comparison.parquet`, Chapters 25 and 28) measure these exact entropy-stage bottlenecks directly: `OpenJPH` (`HTJ2K` `FBCOT`) decodes lossless tiles at **`247.7 MB/s`** (`6.6x` faster than stateful `OpenJPEG` MQ-coding at `37.7 MB/s`), while `Pcodec`'s 4-way interleaved `tANS` reaches **`976.5 MB/s`** decode overall (**`1,124.3 MB/s`** on `float32` at `1.737x`) and vectorized C/Rust entropy/RLE decoders hit **`1.20–2.37 GB/s`** vs. **`10.1 MB/s`** in pure Python.*
 
 From our deterministic hand-worked and Python checks (`code/ch06/entropy_coders_demo.py`), observe the core mathematical separation: on `"ABAC"` ($H = 1.5\text{ bits/sym}$), canonical Huffman hits `6` bits exact (`1.50` b/sym) and `rANS` scales state `256 -> 16,422` (`6.003` bits), whereas on a `99%/1%` binary flag stream (`H = 0.081` bits/sym), single-symbol Huffman and Golomb-Rice ($k=0$) hit the `1.000` bit/sym floor while `rANS` / `tANS` / `CABAC` approach `0.081` bits/sym directly.
 
@@ -285,5 +286,4 @@ Try modifying `freq = {"A": 7, "B": 1}` (`m_pow=3`) in `code/ch06/entropy_coders
 
 ## References {#sec-ch06-references}
 
-::: {#refs}
-:::
+All primary works cited in this chapter are consolidated in the book's [References](../references.qmd) chapter (see also [Appendix J](../appendices/app-j-bibliography.qmd) for curated further reading).

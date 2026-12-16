@@ -1,11 +1,11 @@
 ---
-title: "Chapter 21: Lossless Scientific Array and Floating-Point Compressors"
+title: "Lossless Scientific Array and Floating-Point Compressors"
 subtitle: "Part V — Multidimensional Matrices, Scientific Arrays, and Tensor Compression"
 ---
 
 **In this chapter.** You will learn why general-purpose byte-stream compressors such as `zlib` and `Zstandard` frequently deliver modest $1.1\times\text{--}1.5\times$ ratios on continuous IEEE-754 floating-point arrays, and how specialized scientific lossless compressors overcome that barrier while preserving every `-0.0`, subnormal, and `NaN` bit pattern identically. Progressing from byte-interleaving intuition and bit-plane Shannon entropy calculations through formal predictor and numerical-binning algorithms, we dissect **Blosc** and **Blosc2** (`SHUFFLE`, `BITSHUFFLE`, L1/L2 cache blocking), **Bitshuffle**, **FPZIP**, **FPC**, **Pcodec (`pco`)**, **Gorilla**, **Chimp**, **ALP**, and **SZIP / `libaec`**. Primarily serving Track C (Scientific Computing & Multidimensional Arrays) and Track E (Full Reference), this chapter builds directly on IEEE-754 anatomy (Chapter 4), spatial predictors (Chapter 8), and ANS/Golomb-Rice entropy coding (Chapter 6), setting the bit-exact baseline before Chapter 22 introduces error-bounded lossy reduction.
 
-## 21.1 Core Intuition: Why Generic Byte-Stream LZ Fails on `float32` and `float64` {#sec-ch21-intuition}
+## Core Intuition: Why Generic Byte-Stream LZ Fails on `float32` and `float64` {#sec-ch21-intuition}
 
 Imagine recording hourly sea-surface temperatures across an ocean basin as 32-bit IEEE-754 single-precision floats (`float32`): `14.5021 °C`, `14.5089 °C`, `14.5143 °C`, `14.5207 °C`. To a human physicist, those numbers barely change—they hover smoothly near `14.5 °C` with predictable slopes. You pass the raw array into `gzip` or `zstd` expecting a crisp $10\times$ reduction, and get back **`1.27×`**. What happened?
 
@@ -34,7 +34,7 @@ Even when every temperature in your array lies between `14.0` and `15.0`—meani
 
 ---
 
-## 21.2 Worked Example: Dissecting Mantissa Entropy and Comparing Lossless Float Codecs {#sec-ch21-worked}
+## Worked Example: Dissecting Mantissa Entropy and Comparing Lossless Float Codecs {#sec-ch21-worked}
 
 Let us inspect the actual bit-plane Shannon entropy of a smooth continuous `float32` physical field (`14.5 + 0.4 * sin(...)`, `32,768` samples = `131,072` bytes) versus a 2-decimal-rounded version (`np.round(..., 2)`) and pure `N(0, 1)` Gaussian noise, using `code/ch21/lossless_float_demo.py`.
 
@@ -76,11 +76,11 @@ Look closely at three critical lessons hidden inside @tbl-ch21-demo:
 
 ---
 
-## 21.3 Blosc / Blosc2 and Bitshuffle: Cache-Blocked Transposition {#sec-ch21-blosc-bitshuffle}
+## Blosc / Blosc2 and Bitshuffle: Cache-Blocked Transposition {#sec-ch21-blosc-bitshuffle}
 
 **Blosc** and its successor **Blosc2** [@blosc2repo] are meta-compressors explicitly engineered around CPU cache hierarchies rather than disk I/O alone. Their core insight is simple: modern RAM bandwidth ($\sim 25\text{--}100\text{ GB/s}$ per socket) is frequently slower than an L1/L2-resident SIMD shuffle + `LZ4` loop running across multiple CPU cores! If decompression fits inside the per-core L1 or L2 cache (`32 KiB`–`512 KiB`), compressed arrays can move *faster* from RAM into compute kernels than uncompressed arrays.
 
-### 21.3.1 How `SHUFFLE` and `BITSHUFFLE` Work
+### How `SHUFFLE` and `BITSHUFFLE` Work
 
 Given $N$ elements of `typesize` $= T$ bytes (e.g., $T=4$ for `float32`, $T=8$ for `float64`), Blosc2 partitions a chunk into cache-sized blocks and optionally applies a filter stack before invoking an inner codec (`BLOSCLZ`, `LZ4`, `LZ4HC`, `ZLIB`, `ZSTD`, or `NDLZ`):
 
@@ -88,7 +88,7 @@ Given $N$ elements of `typesize` $= T$ bytes (e.g., $T=4$ for `float32`, $T=8$ f
 * **`BLOSC_BITSHUFFLE` (`filter=2`)** [@bitshufflerepo]: Generalizes transposition down to single **bits**, converting $N$ elements of $8T$ bits into $8T$ contiguous bit-planes of length $N/8$ bytes (in blocks, typically `8192` bytes). Why go from byte-level to bit-level? Because IEEE-754 exponents span bits `30..23` in `float32` and bits `62..52` (straddling bytes 7 and 6!) in `float64`. `BITSHUFFLE` isolates exact exponent and high-mantissa bit-planes even when fields cross byte boundaries, at roughly $2\times\text{--}3\times$ higher CPU transposition cost than byte `SHUFFLE`.
 * **`BLOSC_DELTA` (`filter=3`) and `BLOSC_TRUNC_PREC` (`filter=4`)**: `DELTA` stores elementwise bitwise XOR-deltas (`src[i] ^ dref[i]`) against a reference block (best on monotonic integers/timestamps); `TRUNC_PREC` zeroes trailing mantissa bits (lossy preconditioning).
 
-### 21.3.2 Why Block Size Governs Cache Residency and Throughput
+### Why Block Size Governs Cache Residency and Throughput
 
 Blosc2 divides every input chunk into fixed-size **blocks within each chunk** sized to fit comfortably inside a single CPU core's L1/L2 cache (typically `16 KiB`–`256 KiB` uncompressed). Because every worker thread runs both the `SHUFFLE`/`BITSHUFFLE` pass and the inner `LZ4` or `Zstd` pass [@ch21_rfc8878] over the same cache-hot block before touching main DRAM again, Blosc2 avoids writing intermediate shuffled arrays out to RAM and reading them back. On multi-core CPUs, parallelizing across independent blocks scales near-linearly up to DRAM bandwidth saturation.
 
@@ -103,11 +103,11 @@ When tuning Blosc2 in production scientific pipelines:
 
 ---
 
-## 21.4 Predictive and Numerical-Binning Float Codecs: FPZIP, FPC, and Pcodec [*] {#sec-ch21-theory}
+## Predictive and Numerical-Binning Float Codecs: FPZIP, FPC, and Pcodec [*] {#sec-ch21-theory}
 
 Byte/bit transposition clusters correlated high-order bits, but it ignores *arithmetic continuity* across neighboring grid cells. Predictive and numerical codecs exploit spatial or sequential smoothness directly.
 
-### 21.4.1 `FPZIP`: Order-Preserving Mapping + Lorenzo Prediction
+### `FPZIP`: Order-Preserving Mapping + Lorenzo Prediction
 
 Developed by Lindstrom and Isenburg [@lindstrom2006fpzip], **FPZIP** operates on 1D, 2D, and 3D `float32` and `float64` grids through a clean three-step pipeline:
 
@@ -127,7 +127,7 @@ Developed by Lindstrom and Isenburg [@lindstrom2006fpzip], **FPZIP** operates on
    Because this mixed difference $\Delta_i \Delta_j \Delta_k u$ cancels any degree-$\le 2$ quadratic polynomial and any pairwise sum $g_{12}(i,j) + g_{13}(i,k) + g_{23}(j,k)$ identically to zero (leaving a constant residual $a_7$ only on the trilinear cross-term $a_7 ijk$), smooth fields yield tiny integer residuals clustered around zero.
 3. **Leading-Zero Bit-Plane Entropy Coding**: Instead of coding raw integer residuals, FPZIP encodes the number of leading matching bits (common prefix length) between predicted $\hat{u}$ and actual $u$ via fast range coding, followed verbatim by the differing trailing bits. Zeroing lower mantissa bits before mapping turns FPZIP seamlessly into a precision-bounded lossy codec.
 
-### 21.4.2 `FPC` / `pFPC`: Dual Hash-Table Prediction for 1D `float64` Streams
+### `FPC` / `pFPC`: Dual Hash-Table Prediction for 1D `float64` Streams
 
 Designed by Burtscher and Ratanaworabhan [@burtscher2009fpc] for extreme single-thread speed on 1D `float64` streams (e.g., checkpointing HPC memory dumps where multidimensional geometry is unknown), **FPC** runs two hash-table value predictors in parallel:
 
@@ -136,7 +136,7 @@ Designed by Burtscher and Ratanaworabhan [@burtscher2009fpc] for extreme single-
 
 For each `float64`, FPC selects whichever predictor agrees on more leading bits (1 bit flag), XORs predicted $\hat{x}_t$ with true $x_t$, counts the number of leading **zero bytes** $z \in \{0..8\}$ (encoded in a 3-bit code by disallowing $z = 4$---any 4-zero residual is encoded as $z = 3$ so `bcode` covers residual lengths `{0, 1, 2, 3, 5, 6, 7, 8}` bytes alongside the 1-bit predictor flag in a 4-bit nibble), and emits the remaining $8 - z$ non-zero residual bytes verbatim. Parallel **pFPC** tiles the stream across threads for multi-GB/s throughput. Because FPC emits nibbles and raw residual bytes with zero arithmetic coding, it trades compression ratio (lower than `FPZIP` and `Pcodec` on smooth 2D/3D fields) for predictable multi-gigabyte-per-second throughput.
 
-### 21.4.3 `Pcodec` (`pco`): Numerical Latent Binning + 4-Way Interleaved `tANS`
+### `Pcodec` (`pco`): Numerical Latent Binning + 4-Way Interleaved `tANS`
 
 **Pcodec** (`pco`) [@pcodecrepo; @pcodecformat] represents a generational leap for lossless numerical columns and multidimensional scientific arrays (available directly inside Zarr v3 and `imagecodecs`). Rather than transposing IEEE-754 bits or XORing bit patterns, `Pcodec` treats floats and integers as *numbers* through three stages:
 
@@ -153,7 +153,7 @@ Let us trace a tiny concrete `Pcodec` (`FloatMult`) example by hand. Suppose a c
 
 Because `Pcodec` separates coarse probability structure (in `tANS`-coded bins) from uniform fine-scale entropy (in exact `offset_bits`), it achieves near-optimal compression ratios on smooth arrays while decoding at hundreds of megabytes to gigabytes per second!
 
-### 21.4.4 Automated Pipeline Search (`SPDP`) and `Zarr` / `HDF5` Deployment
+### Automated Pipeline Search (`SPDP`) and `Zarr` / `HDF5` Deployment
 
 When datasets mix `float32`, `float64`, and noisy or discontinuous columns without known spatial geometry, automated meta-compressors such as **SPDP** [@ch21_claggett2018spdp] (a configurable byte-level pipeline combining delta coding, bit/byte transposition, and LZ/entropy stages) evaluate lightweight candidate pipelines on a small prefix before committing to a full-stream encoder. In practice, however, modern container ecosystems standardize on a smaller, interoperable set of plugins:
 * **Inside `HDF5` / `NetCDF-4`**: Use `hdf5plugin` (`Blosc2` `BITSHUFFLE+ZSTD`, `Bitshuffle+LZ4`, or `SZIP`/`libaec` for `int16`/`int32`). Note that `Pcodec` is emerging in custom HDF5 plugins but enjoys first-class native support in **Zarr v3** (`numcodecs` / `zarr` codecs) and **Vortex** analytical pipelines.
@@ -162,9 +162,9 @@ When datasets mix `float32`, `float64`, and noisy or discontinuous columns witho
 
 ---
 
-## 21.5 Streaming XOR Codecs (`Gorilla`, `Chimp`, `ALP`) and `SZIP` / `libaec` {#sec-ch21-xor-szip}
+## Streaming XOR Codecs (`Gorilla`, `Chimp`, `ALP`) and `SZIP` / `libaec` {#sec-ch21-xor-szip}
 
-### 21.5.1 `Gorilla`, `Chimp`, and `ALP`
+### `Gorilla`, `Chimp`, and `ALP`
 
 Time-series monitoring databases and columnar scientific engines (Parquet, DuckDB, Vortex) rely on ultra-low-latency streaming float codecs:
 
@@ -180,7 +180,7 @@ Time-series monitoring databases and columnar scientific engines (Parquet, DuckD
   3. Any rare value (such as `NaN`, `-0.0`, or an irrational floating-point output like `14.520000123`) that fails the bit-exact roundtrip check is flagged by position and stored verbatim in a small **exception list**.
   For general smooth non-decimal floats (e.g., PDE outputs where every mantissa bit carries physical precision), **ALP_RD** automatically falls back to splitting the high bits (exponent + top mantissa bits, compressed via a compact dictionary) from the low mantissa bits (bit-packed), enabling fully SIMD-vectorized decoding at multi-GB/s speeds [@afroozeh2024alp]. When choosing between `ALP` and `Pcodec`: `ALP` leads on SQL/Parquet analytical query scans requiring extreme single-thread SIMD decode speed on 1D columns, whereas `Pcodec` leads on compression ratio across smooth multidimensional scientific arrays.
 
-### 21.5.2 `SZIP` and `libaec` (CCSDS 121.0) in HDF5 and GRIB2
+### `SZIP` and `libaec` (CCSDS 121.0) in HDF5 and GRIB2
 
 **`SZIP`**—implemented cleanly as open-source BSD-licensed **`libaec`** [@libaecrepo]—implements the **CCSDS 121.0-B-3** lossless spaceborne adaptive entropy coder [@ccsds121] (Chapter 18). Unlike `Blosc2` or `Pcodec`, `libaec` is a **prediction-plus-Rice coder** designed for integer and quantized sensor arrays (`8`, `16`, or `32`-bit integers):
 
@@ -191,7 +191,7 @@ Time-series monitoring databases and columnar scientific engines (Parquet, DuckD
 
 ---
 
-## 21.6 Comparative Decision Table: Lossless Scientific Array Codecs {#sec-ch21-summary}
+## Comparative Decision Table: Lossless Scientific Array Codecs {#sec-ch21-summary}
 
 | Codec / Filter Stack | Supported Dtypes | Algorithmic Core | Best Input Regime | Weakness / Avoid When |
 | :--- | :--- | :--- | :--- | :--- |
@@ -208,7 +208,9 @@ Time-series monitoring databases and columnar scientific engines (Parquet, DuckD
 
 ## Benchmark Spotlight {#sec-ch21-benchmark}
 
-*Phase 3 benchmark runs (`bench/results/bench_results.parquet`) will quantify lossless compression ratio (`bpv`), 1-thread and 4-thread encode/decode `MB/s`, and peak RSS across `Blosc2`, `Bitshuffle`, `FPZIP`, `FPC`, `Pcodec`, `SZIP`/`libaec`, `ZSTD`, and `LZ4` on all 15 domain categories and extended `example_grid` dtypes (verify).*
+<!-- bench:query file="bench_results.parquet" filter="codec=='blosc2_zstd_shuffle' and dtype=='float32' and threads==1" metric="ratio" agg="median" expected="1.521" tol="0.01" -->
+<!-- bench:query file="bench_results.parquet" filter="codec=='blosc2_zstd_shuffle' and dtype=='float32' and threads==1" metric="dec_mb_s" agg="median" expected="1809.4" tol="20.0" -->
+*Phase 3 benchmark runs (`bench/results/bench_results.parquet`, Chapters 25 and 28) quantify lossless `1T` `float32` throughput and compression across `50` corpus datasets: unshuffled `blosc2_lz4_noshuffle` stalls at **`1.000x`**, adding byte-shuffling (`blosc2_lz4_shuffle`) jumps decode speed to **`2,413.9 MB/s`** at `1.368x`, `blosc2_zstd_bitshuffle` raises ratio to **`1.523x`** (`1,492.6 MB/s` dec overall), and **`Pcodec`** (`pco`, 4-way `tANS`) leads lossless `float32` density at **`1.737x`** (`1,124.3 MB/s` dec).*
 
 As shown earlier in our executed companion check (@tbl-ch21-demo), even on a tiny 1D smooth `float32` wave, **algorithmic mismatch costs $15\times$ in file size**: raw `Zstd` consumes `25.14 bpv` (`1.27×`), `Blosc2 BITSHUFFLE+ZSTD` drops to `8.34 bpv` (`3.84×`), and `Pcodec` reaches **`1.59 bpv` (`20.17×`)** while maintaining 100% bit-exact reversibility. On pure Gaussian noise $\mathcal{N}(0, 1)$, all compressors hit the fundamental entropy wall (`26.58–29.63 bpv`), proving why Chapter 22's controlled lossy reduction is mandatory when $10\times\text{--}100\times$ reduction is required on turbulent or noisy scientific fields.
 
@@ -274,5 +276,4 @@ Verify specifically how changing `filters=[blosc2.Filter.SHUFFLE]` to `filters=[
 
 ## References {#sec-ch21-references}
 
-::: {#refs}
-:::
+All primary works cited in this chapter are consolidated in the book's [References](../references.qmd) chapter (see also [Appendix J](../appendices/app-j-bibliography.qmd) for curated further reading).

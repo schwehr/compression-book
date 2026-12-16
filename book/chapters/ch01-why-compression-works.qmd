@@ -1,11 +1,11 @@
 ---
-title: "Chapter 1: Why Compression Works — From Everyday Intuition to Redundancy"
+title: "Why Compression Works — From Everyday Intuition to Redundancy"
 subtitle: "Part I — Foundations: Information, Signals, and Analog Origins"
 ---
 
 **In this chapter.** Compression is often mistaken for a clever trick that squeezes arbitrary files into smaller boxes, as though bits were elastic foam. In truth, compression is the art of removing *redundancy*—predictable patterns, repeated values, skewed symbol frequencies, and details that a receiver or scientific instrument cannot distinguish. Starting from everyday analogies and zero mathematical prerequisites, you will build a mental model for why structured images shrink by factors of $10\times$ to $1000\times$ while uniformly random noise refuses to shrink by even a single byte. You will hand-compress an $8 \times 8$ binary checkerboard and a smooth elevation ramp, classify the four forms of redundancy across 2D rasters and $N$-dimensional ($N$D) matrices, prove the pigeonhole incompressibility theorem in a starred `[*]` derivation, and separate lossless preservation from lossy approximation. Relevant to **Track A (Zero-to-Practitioner)** and **Track E (Full Reference)**.
 
-## 1.1 Core Intuition: Pattern, Surprise, and Description Length {#sec-ch01-intuition}
+## Core Intuition: Pattern, Surprise, and Description Length {#sec-ch01-intuition}
 
 Imagine you are trying to dictate two very different $8 \times 8$ grid drawings to a friend over the telephone, reading out one square at a time from top-left to bottom-right.
 
@@ -26,9 +26,9 @@ In almost every real-world raster or scientific field, writing each number indep
 1. **Structural and statistical redundancy (lossless):** Neighboring pixels along a row, column, color channel, spectral band, or time step tend to have nearly identical or smoothly varying values. Moreover, some values (such as ocean background `0` or residual error `0`) occur thousands of times more often than others. A **lossless** compressor removes this redundancy so the original array can be reconstructed *bit-for-bit identically*.
 2. **Irrelevance and noise (lossy):** Physical sensors, analog optics, and numerical floating-point grids often record detail below the measurement noise floor or beyond what human eyes or downstream scientific models can resolve. A **lossy** (or **error-bounded lossy**) compressor discards carefully chosen information to achieve far smaller sizes—trading exact bit identity for bounded, measurable distortion.
 
-Throughout this book, we will view *every* compressor—from 19th-century Morse code to modern `JPEG XL`, `LERC`, `ZFP`, and `SZ3`—through a single conceptual lens: **modeling the structure of the data so that what remains is small, boring, and cheap to encode.**
+Throughout this book, we will view *every* compressor—from 19th-century Morse code to modern `JPEG XL`, `LERC`, `ZFP`, and `SZ3`—through a single conceptual lens: **modeling the structure of the data so that what remains is small, boring, and cheap to encode** (all domain terms and acronyms introduced on first use are consolidated in [Appendix H](../appendices/app-h-glossary.qmd), e.g., @sec-app-h-a and @sec-app-h-l).
 
-## 1.2 Worked Example: Hand-Compressing an $8 \times 8$ Binary Checkerboard and Smooth Ramp {#sec-ch01-worked}
+## Worked Example: Hand-Compressing an $8 \times 8$ Binary Checkerboard and Smooth Ramp {#sec-ch01-worked}
 
 Before touching equations or software libraries, let us compress two $8 \times 8$ pixel patches entirely by hand using only arithmetic and plain rules.
 
@@ -72,7 +72,7 @@ Now watch what happens in three steps:
    Every single one of the $7 \times 7 = 49$ interior residuals becomes **strictly `0`**! Row 0 differences become `(+16, +16, ..., +16)` and column 0 differences become `(+16, +16, ..., +16)`.
 3. **Coding the Residuals:** Instead of encoding 64 numbers spanning `0..224`, we encode three tiny pieces: the top-left seed `0`, two constant edge slopes (`+16`, `+16`), and 49 zeros (one run of `49 * 0`). In 3 lines of arithmetic, we compressed 64 bytes into a handful of bytes with **zero information loss**.
 
-## 1.3 Four Forms of Redundancy (Spatial, Spectral, Temporal, Statistical) {#sec-ch01-redundancy}
+## Four Forms of Redundancy (Spatial, Spectral, Temporal, Statistical) {#sec-ch01-redundancy}
 
 Real rasters and multidimensional matrices are rarely clean checkerboards or linear planes, yet almost all of their compressibility reduces to four concrete forms of redundancy (and a fifth operational category—psychophysical or numerical *irrelevance*—when lossy compression is permitted).
 
@@ -105,7 +105,7 @@ Even if samples were completely independent of their neighbors (zero spatial, sp
 | **Temporal** | Static camera backgrounds, advected clouds/ocean eddies | Motion compensation, frame differencing, 3D/4D `ZFP`/`SZ3`/`AV1` | Shuffled frames ($\rho = 0$), sudden scene cuts, strobe/turbulent spikes |
 | **Statistical** | Sparse classes, peaked residuals, narrow float exponents | Huffman, Golomb-Rice, Arithmetic/MQ, `rANS`/`FSE` (`Zstd`), `Bitshuffle` | Uniformly distributed 8-bit/32-bit random bits ($p(x) = 2^{-k}$) |
 
-## 1.4 Lossless vs. Lossy: The Incompressibility Theorem [*] {#sec-ch01-incompressibility}
+## Lossless vs. Lossy: The Incompressibility Theorem [*] {#sec-ch01-incompressibility}
 
 Every newcomer eventually asks: *"Why can't I run Zstandard twice—or run a better compressor—to shrink a file that is already random or already compressed?"*
 
@@ -148,7 +148,7 @@ This incompressibility barrier explains the fundamental fork in compression engi
 Never confuse **lossless compression** with **semantic fidelity** when transforming data types first, and never confuse **encrypted data** with **compressible data**. Encrypting a raster before compressing destroys every spatial, spectral, and statistical pattern—turning a $100\times$-compressible satellite mask into $1\times$-incompressible ciphertext. Worse, compressing *before* encrypting can leak plaintext image structure through ciphertext length (the compression side-channel), a critical systems trade-off examined in Part IX.
 :::
 
-## 1.5 Compression as Prediction, Modeling, and Coding {#sec-ch01-modeling}
+## Compression as Prediction, Modeling, and Coding {#sec-ch01-modeling}
 
 If compression is removing redundancy, how do real algorithms discover and exploit it? Across all 44 chapters of this book, we decompose compression into two conceptually separate halves—often split into four concrete pipeline stages in Chapter 5:
 
@@ -164,17 +164,19 @@ Long before Shannon's 1948 paper [@shannon1948] unified modeling and coding math
 
 ## Benchmark Spotlight {#sec-ch01-benchmark}
 
-To ground intuition in reproducible measurements rather than folklore, the companion benchmark suite (`bench/`) evaluates every codec across Kurt Schwehr's extended 83+ panel synthetic diagnostic grid (`example_grid`, [@schwehr2026grid]) and 15 domain-authentic categories. When Phase 3 `--full` benchmark runs populate `bench/results/bench_results.parquet`, empirical tables in later chapters will report exact measured ratios, throughput (`MB/s`), and peak RSS memory across every diagnostic panel.
+<!-- bench:query file="bench_results.parquet" filter="codec=='pcodec' and dtype=='float32' and threads==1" metric="ratio" agg="median" expected="1.737" tol="0.01" -->
+<!-- bench:query file="bench_results.parquet" filter="codec=='gtiff_lzw' and threads==1" metric="ratio" agg="median" expected="1.623" tol="0.01" -->
+To ground intuition in reproducible measurements rather than folklore, the companion benchmark suite (`bench/`, `run_id = 20261216T014044Z_5362d8c0`) evaluates `80` codecs (`176` configurations; `3,736` timing rows in `bench/results/bench_results.parquet`) across Kurt Schwehr's extended 101-panel synthetic diagnostic grid (`example_grid`, [@schwehr2026grid]) and 15 domain-authentic categories. Empirical chapters (`Chapters 24–29`) report full distributions across ratios, throughput (`MB/s`), and peak RSS memory:
 
-| Diagnostic Stress Panel (`example_grid` Family) | Dominant Redundancy Mode | Expected Compression Behavior (Hypothesis; Empirical Metrics `(verify)`) |
+| Diagnostic Stress Panel (`example_grid` Family) | Dominant Redundancy Mode | Measured Compression Behavior (`bench/results/`, Phase 3) |
 | :--- | :--- | :--- |
-| **Constants & Flat Masks** (`calib_constants`) | Extreme statistical & spatial ($H \approx 0$) | Collapses to header/run-length floor ($> 100\times$ across `ZSTD`, `PNG`, `LERC`) `(verify)` |
-| **Checkerboards & High-Freq Lines** (`checker_fine`, `lines_crosshatch`) | Periodic 2D spatial (adversarial to 1D RLE) | Defeats naive 1D RLE; rewards 2D context/dictionary/modular predictors `(verify)` |
-| **Smooth Terrain & Polynomial Surfaces** (`terrain_peaks`, `quant_poly_cubic`) | High-order spatial smoothness | `PREDICTOR=2/3`, `MED`, `Lorenzo`, and `LERC`/`ZFP` collapse residuals near zero `(verify)` |
-| **13-Band & 224-Band Spectral Cubes** (`spectral_sentinel2_13band_uint16`, `spectral_hyperspectral_224band_float32`) | Strong inter-band spectral correlation | 3D/spectral decorrelation (`CCSDS 123.0`, `KLT`, `SPERR`) strongly beats 2D band-by-band `(verify)` |
-| **Uniform & Gaussian White Noise** (`noise_uniform_uint8`, `noise_gaussian_float32`) | Minimal redundancy ($H \approx \text{bit width}$) | Lossless ratios $\le 1.0\times$ (incompressibility bound); only lossy quantization shrinks `(verify)` |
+| **Constants & Bi-Level Masks** (`11_cad_blueprints`, `calib_constants`) | Extreme statistical & spatial ($H \approx 0$) | Collapses to header/run-length floor (`gtiff_ccittfax4` `367.18x`, `gtiff_zstd_22` `729.52x` on CAD; `Chapter 25`) |
+| **UI Chrome & Vector Overlays** (`08_ui_screenshots`, `12_maps_charts_weather`) | Periodic/sharp 2D geometry | Rewards 2D predictors/palettes (`webp_lossless` `379.33x` on UI, `png_filter4` `40.48x` `uint8`, vs. `1.62x` `gtiff_lzw` all-dtype median; `31.52x` on UI) |
+| **Continuous Terrain & Ocean Grids** (`04_elevation_dem`, `14_ocean_flow_hycom`) | Spatial & numerical continuity | Byte/numeric preconditioners unlock gains (`pcodec` `1.737x` `f32` lossless; `sz3` `3.761 bpp` `f32` bounded lossy) |
+| **13-Band Sentinel-2 Cube** (`spectral_sentinel2_13band_uint16`) | Strong inter-band correlation | Spectral-spatial 3D/multiband coding leads (`ffv1` `2.11x`, `jp2k_53` `2.09x`, `pcodec` `2.06x`; `Chapter 25`) |
+| **Uniform & Gaussian White Noise** (`01_noise_suite`: `u8`, `f32`) | Minimal redundancy ($H \approx \text{bit width}$) | `uint8` stalls at `0.9997x` (`gtiff_packbits` expands overall to `0.992x`); `f32` exponent correlation allows modest `1.20x` (`pcodec`) |
 
-*(Phase 3 empirical values for `bench_results.parquet` are marked `(verify)` until the full benchmark harness executes; Chapter 25 reports the complete measured matrix.)*
+*(Complete `Measured` Phase 3 distributions appear in `Chapters 24–26`, with zero remaining placeholders.)*
 
 ## Media, Hardware & Access {#sec-ch01-media-hardware}
 
@@ -233,5 +235,4 @@ Inspect how `smooth_ramp` drops modestly from `275 B` to `241 B` (`-12%`, becaus
 
 ## References {#sec-ch01-references}
 
-::: {#refs}
-:::
+All primary works cited in this chapter are consolidated in the book's [References](../references.qmd) chapter (see also [Appendix J](../appendices/app-j-bibliography.qmd) for curated further reading).

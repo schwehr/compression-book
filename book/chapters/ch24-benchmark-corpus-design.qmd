@@ -1,11 +1,11 @@
 ---
-title: "Chapter 24: Designing a Comprehensive Benchmark Corpus"
+title: "Designing a Comprehensive Benchmark Corpus"
 subtitle: "Part VI — Empirical Benchmark Design, Evaluation, and Language Impacts"
 ---
 
 **In this chapter.** Most codec evaluations in textbooks and vendor marketing rest on a handful of 8-bit sRGB photographs—historically the 24-image Kodak suite or single portraits—and extrapolate those scores across terrain elevations, floating-point ocean models, complex radar echoes, crisp desktop screenshots, and multi-hundred-band hyperspectral cubes. That single-domain bias hides catastrophic failure modes: subsampling traps that destroy colored CAD lines, byte-ordering artifacts that blind dictionary compressors on `float64` arrays, `NaN` coastlines that inject ringing across whole tiles, and L2 cache edge effects that reverse speed winners between tiny crops and multi-megabyte production tiles. This chapter presents the mathematical and engineering blueprint behind this book's deterministic benchmark corpus (`bench/corpus/`): extending Kurt Schwehr's 83-panel `example_grid` to 101 panels across 7 data types plus a 3D cube, partitioning 15 real-world imaging and scientific domains into 63 reproducible datasets (`71` total entries, `5.61 GiB` uncompressed in `--profile=full`), enforcing order-independent `PCG64` seeding and SHA-256 manifest verification, and controlling tile-size warm-up biases. Relevant to **Track B (Geospatial & Remote Sensing)**, **Track C (Scientific HPC & Arrays)**, and **Track E (Full Reference)**.
 
-## 24.1 Core Intuition: Why Testing Only on Lena and Kodak Misleads Everyone {#sec-ch24-intuition}
+## Core Intuition: Why Testing Only on Lena and Kodak Misleads Everyone {#sec-ch24-intuition}
 
 For over three decades, image-compression papers compared codecs on a narrow canon of `8`-bit continuous-tone RGB photographs: the 24 Kodak True Color frames [@ch24_kodak] ($768 \times 512$ Film scans), `USC-SIPI` portraits, or perceptual distortion databases derived from them such as `TID2013` [@ch24_ponomarenko2015]. Natural camera scenes share four forgiving statistical assumptions:
 1. Smooth spatial autocorrelation driven by defocused optics and finite sensor point-spread functions;
@@ -35,7 +35,7 @@ Every codec family encodes implicit priors about the data generating process. Le
 
 Any benchmark missing one of those axes yields a blind leaderboard. Worse, because compression ratios across codecs invert depending on data structure—`LZ4` loses on `float64` polynomials without bitshuffle, `JPEG 4:2:0` fails on UI subpixel fonts, `SZ3` overshoots if unmasked `NaN`s infect neighbors, and `WebP` lossless excels on synthetic UI gradients yet cannot natively store `float32`—a scientific benchmark corpus must separate **isolated diagnostic probes** (one variable changed per panel) from **realistic domain composites** (realistic mixtures of geometry, noise, bit depth, and masking).
 
-## 24.2 Worked Example: Walkthrough of the Extended `example_grid` and 15 Domain Thumbnails {#sec-ch24-worked}
+## Worked Example: Walkthrough of the Extended `example_grid` and 15 Domain Thumbnails {#sec-ch24-worked}
 
 Let us verify these failure modes empirically using our self-contained, deterministic Python script [`code/ch24/corpus_audit_demo.py`](../../code/ch24/corpus_audit_demo.py) and its unit tests [`code/ch24/test_ch24.py`](../../code/ch24/test_ch24.py), which call directly into `bench.corpus.make_synthetic_grid`.
 
@@ -94,7 +94,7 @@ To verify these numbers directly from the repository root, run the demo script a
 Notice how both `--profile=small` and `--profile=full` preserve identical `panel_id -> CRC32` random streams while cleanly isolating per-panel edge effects behind `100`-pixel guard bands.
 :::
 
-## 24.3 Extending Kurt Schwehr's 83-Panel `example_grid` to Multi-Dtype, Multi-Band, and 3D Cubes {#sec-ch24-extended-grid}
+## Extending Kurt Schwehr's 83-Panel `example_grid` to Multi-Dtype, Multi-Band, and 3D Cubes {#sec-ch24-extended-grid}
 
 Kurt Schwehr originally created `example_grid` in `schwehr/gdal-autotest2` [@ch24_schwehr_blog; @ch24_schwehr_repo] to audit **raster resampling kernels** (nearest neighbor, bilinear, cubic spline, Lanczos, mode, average) inside `GDAL`. An ideal resampling test image packs **83 orthogonal failure modes** into a single GeoTIFF across `14` rows (`0`..`13`) and `6` columns (leaving `(12, 5)` empty), bounded in $[-1000, +1000]$ with `NoData` isolated strictly to Row `13` so guard bands (`100` px) prevent kernel bleed across neighboring probes.
 
@@ -148,7 +148,7 @@ Every GeoTIFF in `00_synthetic_grid` is written with `TILED=YES`, `ZSTD_LEVEL=9`
 Notice an important detail when reading `corpus_manifest.json`: never mistake *on-disk GeoTIFF compressed size* for *raw uncompressed array bytes*! Because `example_grid_*.tif` files are stored on disk with `COMPRESS=ZSTD`, their on-disk bytes (`674.12 MiB`) already reflect `7.92x` lossless Zstd+Predictor compression, whereas `.npy` domain datasets are stored raw (`raw_bytes` matches payload size minus the `128`-byte NumPy `.npy` header). Always normalize compression ratio and MB/s throughput strictly against **`raw_bytes`** (`prod(shape) * itemsize`), never `stat().st_size`!
 :::
 
-## 24.4 Taxonomy of All 15 Domain Categories {#sec-ch24-domains}
+## Taxonomy of All 15 Domain Categories {#sec-ch24-domains}
 
 While `00_synthetic_grid` isolates individual mathematical phenomena one panel at a time, real production archives combine textures, geometry, noise models, bit depths, and masks simultaneously. To prevent blind spots across engineering fields, `bench/corpus/make_domain_datasets.py` pairs the synthetic grid with **`63` domain datasets spanning all `15` domain categories** (`01_noise_suite` through `15_medical_imaging`), bringing the full corpus manifest to **`71` datasets** totaling **`6,023,481,344` raw bytes (`5,744.44 MiB` / `5.61 GiB`)** and `1,131,819,894` bytes on disk (`1,079.39 MiB`), complemented by `10` open/CC0 redistributable reference samples (`2.19 MiB` in `data/PROVENANCE.md`).
 
@@ -187,7 +187,7 @@ Notice an unavoidable tension in open-access benchmark engineering: redistributi
 Never benchmark proprietary datasets you cannot legally commit a hash or reproduction script for. Mixing closed-license scenes into an academic or open-source benchmark breaks reproducibility the day a URL rots. Pairing `< 10 MiB` CC0/Public-Domain anchors in Git with deterministic seeded generators guarantees any contributor on a plane or air-gapped HPC cluster can regenerate bit-identical arrays—and identical SHA-256 checksums—with zero external downloads.
 :::
 
-## 24.5 Determinism, Seeding, SHA-256 Manifests, and Size-Sweep Methodology {#sec-ch24-methodology}
+## Determinism, Seeding, SHA-256 Manifests, and Size-Sweep Methodology {#sec-ch24-methodology}
 
 A benchmark result is scientific evidence only if another machine reproduces the exact same input bits, detects silent truncation or dtype coercion, and separates *algorithmic* scaling from *memory-hierarchy* artifacts. `bench/corpus/` enforces four methodological invariants across `make_synthetic_grid.py`, `make_domain_datasets.py`, and `manifest.py`.
 
@@ -309,5 +309,4 @@ Inspect `/tmp/corpus_smoke/corpus_manifest.json` afterward to compare every data
 
 Primary historical, algorithmic, and open-data corpus sources cited in this chapter—spanning Kurt Schwehr's original `example_grid` announcement [@ch24_schwehr_blog] and `gdal-autotest2` implementation [@ch24_schwehr_repo], photographic suites [@ch24_kodak; @ch24_ponomarenko2015], open scientific collections [@ch24_skimage; @ch24_shepp1974; @ch24_usgs_landsat; @ch24_esa_sentinel2; @ch24_cop_dem; @ch24_hycom; @ch24_fits_samples; @ch24_tcia], and PRNG/hashing standards [@ch24_oneill2014; @ch24_rfc6234]—are listed below:
 
-::: {#refs}
-:::
+All primary works cited in this chapter are consolidated in the book's [References](../references.qmd) chapter (see also [Appendix J](../appendices/app-j-bibliography.qmd) for curated further reading).

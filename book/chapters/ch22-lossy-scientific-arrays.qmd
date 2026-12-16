@@ -1,11 +1,11 @@
 ---
-title: "Chapter 22: Error-Bounded Lossy Scientific Compressors"
+title: "Error-Bounded Lossy Scientific Compressors"
 subtitle: "Part V — Multidimensional Matrices, Scientific Arrays, and Tensor Compression"
 ---
 
 **In this chapter.** You will learn why lossless compression often hits an incompressible mantissa-noise ceiling around $1.5\times\text{--}3\times$ on real climate, seismic, and fluid-dynamics simulations, and how **error-bounded lossy scientific compressors** safely unlock $10\times\text{--}100\times$ reductions without corrupting physics or numerical invariants. Moving from concrete intuition and hand-verified strict $L_\infty$ error audits through formal transform and prediction theory (`[*]`), we examine **ZFP** (4×4×4 lifted near-orthogonal / non-orthogonal block transform and fixed-rate direct memory access), **SZ2 / SZ3 / cuSZ** (modular Lorenzo, spline, and regression prediction with exact outlier bypass), **MGARD** (multilevel finite-element decomposition with Quantity-of-Interest `QoI` bounds), **SPERR** (3D SPECK wavelet coding), **TTHRESH** (HOSVD Tucker tensor compression), **BitRound** (IEEE-754 mutual-information mantissa pruning), and **ISABELA**. Designed for Track C (Scientific Computing & Multidimensional Arrays) and Track E (Full Reference), this chapter bridges lossless scientific coding (Chapter 21) with masked/non-Euclidean grids (Chapter 23) and scientific task evaluation (Chapter 12).
 
-## 22.1 Core Intuition: Trading Bounded Mantissa Noise for 10×–100× Array Reduction {#sec-ch22-intuition}
+## Core Intuition: Trading Bounded Mantissa Noise for 10×–100× Array Reduction {#sec-ch22-intuition}
 
 In Chapter 21, we observed a hard information-theoretic wall: when a 3D turbulent ocean or atmospheric simulation stores `float32` temperatures (`32` bits/value) or `float64` momenta (`64` bits/value), the lowest 10–15 mantissa bits frequently carry chaotic round-off or turbulent microscale noise indistinguishable from coin flips. By Shannon's Source Coding Theorem (Chapter 2), **no lossless compressor on earth** can shrink 15 incompressible random bits below 15 bits per value—capping lossless compression around $2\times$ (`float32`) or $4\times$ (`float64`).
 
@@ -24,7 +24,7 @@ This raises an obvious question: why not just use JPEG, WebP, or AV1? Because mu
 
 ---
 
-## 22.2 Worked Example: Strict $L_\infty \le \epsilon$ Verification Across `ZFP`, `SZ3`, `SPERR`, and `BitRound` {#sec-ch22-worked}
+## Worked Example: Strict $L_\infty \le \epsilon$ Verification Across `ZFP`, `SZ3`, `SPERR`, and `BitRound` {#sec-ch22-worked}
 
 Let us run four distinct error-bounded paradigms side-by-side on the exact same 3D `float32` **advected Gaussian vortex** cube of shape $(32, 32, 32)$ (`32,768` floats = `131,072` bytes), where a warm vortex orbits in $(x, y)$ over time $t$ against a smooth cosine-sine background (`code/ch22/error_bounded_demo.py`). Set a strict target absolute error bound of $\epsilon = 10^{-3}$ (roughly $10^{-4}$ of the `~10.9` peak-to-peak dynamic range).
 
@@ -57,11 +57,11 @@ Look carefully at @tbl-ch22-demo—four foundational lessons jump off the page:
 
 ---
 
-## 22.3 `ZFP`: Lifted Block Transform and Fixed-Rate Random Access [*] {#sec-ch22-theory}
+## `ZFP`: Lifted Block Transform and Fixed-Rate Random Access [*] {#sec-ch22-theory}
 
 Created by Peter Lindstrom at Lawrence Livermore National Laboratory [@lindstrom2014zfp; @zfprepo], **ZFP** is inspired by hardware-friendly texture compression (`BCn`/`ASTC`, Chapter 19) adapted to high-dynamic-range `float32`/`float64` tensors in 1D, 2D, 3D, and 4D. Rather than running global transforms or variable-length entropy coders across large chunks, ZFP partitions an array into independent **$4^d$ blocks** (4 elements in 1D, $4\times 4 = 16$ in 2D, $4\times 4\times 4 = 64$ in 3D, $4^4 = 256$ in 4D).
 
-### 22.3.1 Five-Stage Per-Block Pipeline
+### Five-Stage Per-Block Pipeline
 
 Inside each $4^d$ block (say $4\times 4\times 4 = 64$ floats):
 
@@ -74,7 +74,7 @@ Inside each $4^d$ block (say $4\times 4\times 4 = 64$ floats):
 4. **Negabinary Conversion**: Convert signed two's-complement coefficients into **base $-2$ (negabinary)** representation (`u = (x + mask) ^ mask` where `mask = 0xAAAAAAAA` for `uint32`). Why base $-2$? Because ordinary signed-magnitude or two's-complement integers require an explicit sign bit for every non-zero coefficient; negabinary encodes both positive and negative values uniformly with zero separate sign bits!
 5. **Embedded Bit-Plane Group Testing**: Emit bit-planes from MSB to LSB across the 64 ordered coefficients. Within each bit-plane, ZFP tracks how many coefficients have already become significant (`1`) and tests remaining zero-groups with single `0`/`1` bits (run-length zero-tree coding in 1D frequency order). Truncating this embedded bitstream at *any* bit offset yields a valid reconstruction!
 
-### 22.3.2 Four Operating Modes and `ZFP` Error Caveats
+### Four Operating Modes and `ZFP` Error Caveats
 
 Because ZFP's per-block bit-plane stream is embedded, one codebase supports four modes:
 
@@ -94,11 +94,11 @@ Small-magnitude positive *and* negative transform residuals both have all leadin
 
 ---
 
-## 22.4 `SZ2`, `SZ3`, and `cuSZ`: Modular Prediction + Quantization + Outlier Bypass [*] {#sec-ch22-sz3}
+## `SZ2`, `SZ3`, and `cuSZ`: Modular Prediction + Quantization + Outlier Bypass [*] {#sec-ch22-sz3}
 
 Developed by Di, Cappello, Liang, Tian, and collaborators at Argonne National Laboratory [@liang2018sz2; @ch22_liang2023sz3; @tian2020cusz], the **SZ** family takes the opposite architectural philosophy from ZFP: rather than transforming small independent $4^d$ blocks, SZ predicts each grid point sequentially or hierarchically in space, quantizes the prediction residual into an integer bin, and compresses the integer bins globally with Huffman + Zstandard.
 
-### 22.4.1 The SZ Core Guarantee: Linear-Scale Quantization + Exact Outlier Bypass
+### The SZ Core Guarantee: Linear-Scale Quantization + Exact Outlier Bypass
 
 Given a strict pointwise absolute tolerance $\epsilon > 0$, SZ maps each prediction error $e_i = x_i - \hat{x}_i$ onto a uniform quantizer of bin width $2\epsilon$:
 
@@ -110,7 +110,7 @@ Notice how **causal feedback** works in predictive coding: when computing the pr
 
 What happens when $|q_i|$ exceeds the Huffman codebook range (say $|q_i| \ge M/2$, e.g., across a sharp shock wave or boundary discontinuity)? Rather than clipping and violating the $\epsilon$ guarantee, SZ writes an escape code `0` in the quantization bin stream and stores the **unpredictable raw outlier** (compressed or truncated to safe IEEE-754 bits within $\epsilon$) in a separate **unpredictable-data bypass buffer**! Thus, every point in the array is *mathematically guaranteed* to satisfy $|x_i - \hat{x}_i^{\text{rec}}| \le \epsilon$, assuming IEEE-754 reproducibility between encoder and decoder.
 
-### 22.4.2 Evolution from `SZ2` to `SZ3` and `cuSZ`
+### Evolution from `SZ2` to `SZ3` and `cuSZ`
 
 * **`SZ2`** [@liang2018sz2] dynamically selects per small block ($6\times 6\times 6$) between the **Lorenzo predictor** (@eq-ch21-lorenzo) and a **multidimensional linear regression hyperplane** $\hat{x}(i,j,k) = \alpha_0 + \alpha_1 i + \alpha_2 j + \alpha_3 k$, cutting overshoot on linear gradients and noisy fields.
 * **`SZ3`** [@ch22_liang2023sz3] generalizes SZ into a composable modular C++ framework separating *Frontend* (predictor/decomposition), *Quantizer*, *Encoder* (Huffman), and *Lossless Post-Processor* (`Zstd`). Critically, `SZ3` introduced **multi-level cubic spline interpolation** alongside Lorenzo: it partitions a 3D grid into dyadic stride hierarchies ($2^k, 2^{k-1}, \dots, 1$), predicting odd-indexed points along each axis via 1D 4-point cubic (Lagrange) interpolation (or linear interpolation near boundaries) computed strictly from already-reconstructed even-indexed anchor points:
@@ -120,11 +120,11 @@ What happens when $|q_i|$ exceeds the Huffman codebook range (say $|q_i| \ge M/2
 
 ---
 
-## 22.5 `MGARD`, `SPERR`, `TTHRESH`, `BitRound`, and `ISABELA` {#sec-ch22-mgard-sperr-tthresh}
+## `MGARD`, `SPERR`, `TTHRESH`, `BitRound`, and `ISABELA` {#sec-ch22-mgard-sperr-tthresh}
 
 While `ZFP` and `SZ3` dominate general scientific workflows, specialized applications demand hierarchical error control on derived physics (`MGARD`), maximum smooth-field ratio (`SPERR`, `TTHRESH`), or zero-dependency bitwise filtering (`BitRound`).
 
-### 22.5.1 `MGARD`: Multilevel Finite-Element Decomposition and `QoI` Bounds
+### `MGARD`: Multilevel Finite-Element Decomposition and `QoI` Bounds
 
 Developed by Ainsworth, Tugluk, Whitney, and Klasky [@ainsworth2019mgard; @ainsworth2019qoi], **MGARD** (*MultiGrid Adaptive Reduction of Data*) interprets a multidimensional grid $u$ as a piecewise-multilinear finite-element function defined on a nested hierarchy of grids $\mathcal{N}_0 \subset \mathcal{N}_1 \subset \dots \subset \mathcal{N}_L$.
 
@@ -135,7 +135,7 @@ At each level $\ell$ from fine $L$ down to coarse $0$:
    $$|Q(u) - Q(\hat{u})| \le \|Q\|_{H^{-s}} \|u - \hat{u}\|_{H^s} \le \sum_{\ell=0}^L w_{\ell}(Q, s)\, \| \delta_\ell \|_\infty \le \tau,$$
    where $w_\ell(Q, s)$ scales each level's quantization bin width $\delta_\ell$ automatically [@ainsworth2019qoi]. This lets domain scientists prescribe an explicit physical tolerance on a *derived* calculation (for example, guaranteeing regional ocean heat-content error stays below `0.01%`) rather than guessing a pointwise temperature bound.
 
-### 22.5.2 `SPERR`: 3D CDF 9/7 Wavelets + SPECK Outlier Coding
+### `SPERR`: 3D CDF 9/7 Wavelets + SPECK Outlier Coding
 
 Created by Shaomeng Li, Peter Lindstrom, and John Clyne (NCAR and LLNL) [@li2023sperr], **SPERR** adapts the classic image-coding **SPECK** (*Set Partitioning Embedded Block*) wavelet tree algorithm to 2D and 3D scientific `float32`/`float64` volumes:
 
@@ -143,7 +143,7 @@ Created by Shaomeng Li, Peter Lindstrom, and John Clyne (NCAR and LLNL) [@li2023
 2. Encodes wavelet subband coefficients progressively from MSB to LSB via **SPECK octree/quadtree set partitioning**: rather than testing every zero voxel individually, SPECK tracks sets of insignificant coefficients (`LIS`) and splits a 3D block into octants only when at least one coefficient inside exceeds the current bit-plane threshold $2^n$. Significant coefficients move into refinement lists (`LSP`) where subsequent passes emit one precision bit per pass.
 3. Supports three modes: fixed bitrate (`bpp`), target `PSNR`, or strict pointwise error (`pwe`). In `pwe` mode, SPERR performs a fast inverse-transform check of reconstruction residuals against $\pm \epsilon$ and encodes sparse quantized outlier corrections so strict $L_\infty \le \epsilon$ holds—frequently delivering the **highest compression ratios** of any error-bounded compressor on smooth 3D geophysical and CFD fields (consistent with `SPERR` winning @tbl-ch22-demo at `10.89×`!). Notice the operational tradeoff: SPECK's global 3D octree and CDF 9/7 DWT require holding the full chunk in memory during transform and bit-plane sorting, making `SPERR` slightly slower and more memory-intensive than `ZFP` or `SZ3` while winning on compression ratio.
 
-### 22.5.3 `TTHRESH`: Higher-Order Singular Value Decomposition (HOSVD)
+### `TTHRESH`: Higher-Order Singular Value Decomposition (HOSVD)
 
 Proposed by Ballester-Ripoll, Lindstrom, and Pajarola [@ballester2019tthresh], **TTHRESH** treats a 3D or 4D volume $\mathcal{A} \in \mathbb{R}^{I_1 \times I_2 \times \dots \times I_d}$ as a multi-way **tensor** and computes its **Tucker / Higher-Order SVD (HOSVD)** decomposition:
 
@@ -153,14 +153,14 @@ $$ {#eq-ch22-hosvd}
 
 where $U^{(n)}$ are orthonormal factor matrices along each axis (computed via SVD of mode-$n$ matrix unfoldings) and $\mathcal{G}$ is the core coefficient tensor. How does TTHRESH achieve extreme ratios without hard-truncating tensor ranks upfront? Rather than discarding entire singular vectors purely by rank, TTHRESH keeps the orthonormal bases $U^{(n)}$ compactly and encodes the core tensor $\mathcal{G}$ bit-plane by bit-plane, terminating as soon as the squared sum of discarded core coefficients satisfies the requested global `RMSE`, `PSNR`, or relative $L_2$ budget (via orthogonality of the Tucker factors, Parseval's identity guarantees $\|\mathcal{A} - \hat{\mathcal{A}}\|_F^2 = \|\mathcal{G} - \hat{\mathcal{G}}\|_F^2$!). Because HOSVD captures *global* low-rank correlations across entire axes—not just local $4\times 4\times 4$ blocks or neighbor stencils—TTHRESH compresses smooth 3D/4D simulation cubes to $100\times\text{--}1000\times$. Its tradeoff is computational cost: mode-$n$ SVD unfoldings require substantial RAM and compute time during compression, and TTHRESH controls global $L_2$/RMSE rather than strict pointwise $L_\infty$.
 
-### 22.5.4 `BitRound` (`Xbitinfo`) and `ISABELA`
+### `BitRound` (`Xbitinfo`) and `ISABELA`
 
 * **`BitRound` (`Xbitinfo`)** [@klower2021bitround]: Rather than inventing a new binary format, Klöwer et al. measure the **bitwise mutual information** $I(b_k; b_k^{\text{adj}})$ between each IEEE-754 mantissa bit-plane $b_k$ and adjacent spatial grid cells. Once $I$ drops into the thermal/numerical noise floor (typically keeping $k = 7\text{--}14$ of 23 `float32` mantissa bits), `BitRound` rounds values to nearest-even keeping $k$ mantissa bits (zeroing bits $23-k-1 \dots 0$). The resulting array remains standard IEEE-754 `float32`/`float64` that compresses cleanly with `Zstd`, `Blosc2`, or `Pcodec` inside ordinary `NetCDF-4` or `Zarr` pipelines—just like GDAL's `DISCARD_LSB` for integers and IEEE-754 floats (Chapters 14 and 17)!
 * **`ISABELA`** [@lakshminarasimhan2011isabela]: Designed for **highly noisy/incompressible spatiotemporal blocks** where spatial predictors fail, ISABELA sorts elements within a window into monotonic order, fits smooth B-splines to the sorted curve, and stores the spline coefficients alongside a permutation index map (requiring roughly $\log_2 W$ bits per sample, which dominates storage overhead).
 
 ---
 
-## 22.6 Comparative Specification Matrix: Lossy Scientific Array Codecs {#sec-ch22-summary}
+## Comparative Specification Matrix: Lossy Scientific Array Codecs {#sec-ch22-summary}
 
 | Codec | Mathematical Core | Error Guarantees | Random Access | GPU Version? | Best Use Case |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -175,7 +175,9 @@ where $U^{(n)}$ are orthonormal factor matrices along each axis (computed via SV
 
 ## Benchmark Spotlight {#sec-ch22-benchmark}
 
-*Phase 3 benchmark runs (`bench/results/bench_results.parquet` and `distortion_results.parquet`) will evaluate `ZFP`, `SZ3`, `MGARD`, `SPERR`, `TTHRESH`, and `BitRound` across all 15 corpus domains—measuring compression ratio, encode/decode `MB/s`, peak RSS, strict $L_\infty$ adherence, ULP error, and downstream scientific task fidelity (DEM watershed agreement, spectral angle SAM, and HYCOM vorticity/divergence conservation) (verify).*
+<!-- bench:query file="distortion_results.parquet" filter="codec=='sz3'" metric="bpp" agg="median" expected="3.735" tol="0.01" -->
+<!-- bench:query file="distortion_results.parquet" filter="codec=='sperr'" metric="bpp" agg="median" expected="4.850" tol="0.01" -->
+*Phase 3 benchmark runs (`bench/results/distortion_results.parquet`, Chapters 26 and 40) evaluate error-bounded scientific compressors across `48` datasets: `SZ3` achieves the tightest overall median bitrate (**`3.735 bpp`** all / `3.761 bpp` `float32`, `77.68 dB`, `linf = 0.01`), `SPERR` follows at **`4.850 bpp`** (`72.03 dB`), `ZFP fixed-accuracy` yields **`9.359 bpp`** (`linf = 0.0027`, **`0` violations** on finite fields), `ZFP fixed-rate` locks $O(1)$ access at **`4.000 bpp`**, `gtiff_lerc_zstd` leads masked 2D grids (**`2.452 bpp`** all / `5.558 bpp` `f32`, `0.079 deg` slope RMSE), and `BitRound + Zstd` (`10.348 bpp`, `90.18 dB`) preserves `0.0110 deg` `SAM`.*
 
 From our executed `code/ch22/error_bounded_demo.py` illustration (@tbl-ch22-demo) on the `32×32×32` advected vortex cube at $\epsilon = 10^{-3}$:
 * `SPERR` (`pwe=1e-3`) achieved the highest ratio (`10.89×`, `max_err = 0.000997`).
@@ -245,5 +247,4 @@ Inspect `bitround_ieee754()` in `code/ch22/error_bounded_demo.py` to see the exa
 
 ## References {#sec-ch22-references}
 
-::: {#refs}
-:::
+All primary works cited in this chapter are consolidated in the book's [References](../references.qmd) chapter (see also [Appendix J](../appendices/app-j-bibliography.qmd) for curated further reading).

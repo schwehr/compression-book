@@ -1,11 +1,11 @@
 ---
-title: "Chapter 12: Scientific, Engineering, and Downstream-Task Fidelity Metrics"
+title: "Scientific, Engineering, and Downstream-Task Fidelity Metrics"
 subtitle: "Part III — Measuring Distortion: Comparing Original and Lossy Results"
 ---
 
-**In this chapter.** Imagine compressing a coastal LiDAR digital elevation model (DEM) with a photographic codec and checking it visually: the hillshade looks crisp, `SSIM` reads `0.996`, and `PSNR` exceeds `48 dB`. Yet when a hydrologist runs a watershed drainage solver over the decompressed elevation grid, every river on the coastal plain breaks into disconnected puddles! Visual resemblance and physical invariance are fundamentally different criteria. This chapter defines the exact mathematical and physical fidelity metrics used across scientific, geospatial, and engineering domains: terrain geomorphometry and D8 hydrology (`Horn` slope/aspect, `O'Callaghan-Mark` flow direction), multispectral and hyperspectral spectroscopy (`SAM`, `SID`, `NDVI` drift), Synthetic Aperture Radar (`ENL`, `RCS`, `InSAR` phase coherence), ocean/atmosphere conservation (`HYCOM` kinetic energy, divergence $\nabla \cdot \mathbf{u}$, vorticity $\zeta$), astronomical photometry (`DAOPHOT`, `Pence-White-Seaman` noise floor), medical Hounsfield Units and segmentation (`Dice`, `ROC AUC`), CAD geometry (`Hausdorff` distance), and machine-learning drift—culminating in a formal **Human vs. Scientific Fidelity Reconciliation Framework**. Relevant to **Track B (Geospatial & Remote Sensing)**, **Track C (Scientific Computing)**, and **Track E (Full Reference)**.
+**In this chapter.** Imagine compressing a coastal lidar digital elevation model (DEM) with a photographic codec and checking it visually: the hillshade looks crisp, `SSIM` reads `0.996`, and `PSNR` exceeds `48 dB`. Yet when a hydrologist runs a watershed drainage solver over the decompressed elevation grid, every river on the coastal plain breaks into disconnected puddles! Visual resemblance and physical invariance are fundamentally different criteria. This chapter defines the exact mathematical and physical fidelity metrics used across scientific, geospatial, and engineering domains: terrain geomorphometry and D8 hydrology (`Horn` slope/aspect, `O'Callaghan-Mark` flow direction), multispectral and hyperspectral spectroscopy (`SAM`, `SID`, `NDVI` drift), Synthetic Aperture Radar (`ENL`, `RCS`, `InSAR` phase coherence), ocean/atmosphere conservation (`HYCOM` kinetic energy, divergence $\nabla \cdot \mathbf{u}$, vorticity $\zeta$), astronomical photometry (`DAOPHOT`, `Pence-White-Seaman` noise floor), medical Hounsfield Units and segmentation (`Dice`, `ROC AUC`), CAD geometry (`Hausdorff` distance), and machine-learning drift—culminating in a formal **Human vs. Scientific Fidelity Reconciliation Framework**. Relevant to **Track B (Geospatial & Remote Sensing)**, **Track C (Scientific Computing)**, and **Track E (Full Reference)**.
 
-## 12.1 Core Intuition: Why "Visually Identical" Can Mean Scientifically Broken {#sec-ch12-intuition}
+## Core Intuition: Why "Visually Identical" Can Mean Scientifically Broken {#sec-ch12-intuition}
 
 When you compress a vacation photograph, the final judge is a human retina looking at reflected light. Everything in the Human Visual System—brightness adaptation, high-frequency roll-off, texture masking, and lower chroma acuity—invites the compressor to throw away subtle differences that eyes cannot resolve.
 
@@ -17,10 +17,10 @@ Scientific and engineering rasters violate *every single premise* of human perce
 * **Discrete Topology & Class Codes:** A single `1`-unit elevation quantization step across a flat floodplain reverses drainage direction; a single `1`-unit interpolation between land-cover codes `41` (deciduous forest) and `43` (mixed forest) invents class `42` where none exists in reality.
 
 ::: {.callout-note title="Intuition Check"}
-Never ask *"Does this compressed scientific array look identical?"* Ask instead: **"Does every downstream algorithm—slope, watershed, spectral angle, interferometric phase, mass divergence, star brightness, Hounsfield thresholding, or CAD edge distance—agree with the uncompressed reference within operational tolerance?"** Notice how liberating this rule is once internalized: instead of debating abstract `dB` thresholds, an engineering team can translate physical tolerance directly into codec settings—choosing `LERC` `MAX_Z_ERROR=0.01 m` for `1 m` LiDAR floodplains, `CCSDS 123.0-B-2` relative bounds for shadowed hyperspectral scenes, `FITS q=4` subtractive dithering for `float32` sky exposures, and strictly lossless `DEFLATE`/`ZSTD`/`JXL Modular` for categorical maps and CAD geometry.
+Never ask *"Does this compressed scientific array look identical?"* Ask instead: **"Does every downstream algorithm—slope, watershed, spectral angle, interferometric phase, mass divergence, star brightness, Hounsfield thresholding, or CAD edge distance—agree with the uncompressed reference within operational tolerance?"** Notice how liberating this rule is once internalized: instead of debating abstract `dB` thresholds, an engineering team can translate physical tolerance directly into codec settings—choosing `LERC` `MAX_Z_ERROR=0.01 m` for `1 m` lidar floodplains, `CCSDS 123.0-B-2` relative bounds for shadowed hyperspectral scenes, `FITS q=4` subtractive dithering for `float32` sky exposures, and strictly lossless `DEFLATE`/`ZSTD`/`JXL Modular` for categorical maps and CAD geometry.
 :::
 
-## 12.2 Worked Example: Breaking a D8 Watershed and Corrupting Shadowed `NDVI` {#sec-ch12-worked}
+## Worked Example: Breaking a D8 Watershed and Corrupting Shadowed `NDVI` {#sec-ch12-worked}
 
 Let us prove with exact arithmetic how tiny, "visually invisible" errors break real scientific workflows.
 
@@ -50,7 +50,7 @@ Compare a sunlit pixel $\mathbf{s}_{\text{sun}} = (40, 240)$ and a terrain-shado
 
 The exact same `2`-count absolute error (`RMSE = 2.0`) caused **10× larger `NDVI` drift** and **10.6× larger Spectral Angle (`SAM`) error** in the shadowed pixel—turning healthy forest into apparent stressed shrubland! This explains why constant-step absolute quantization (`LERC` with fixed `MAX_Z_ERROR`) must be calibrated against the *darkest* scientifically meaningful pixel or paired with relative error bounds (`CCSDS 123.0-B-2` relative mode).
 
-## 12.3 Digital Elevation Models (DEMs) and Hydrology {#sec-ch12-dem}
+## Digital Elevation Models (DEMs) and Hydrology {#sec-ch12-dem}
 
 Digital elevation models and multibeam bathymetry grids are evaluated in [`gdaldem`](https://gdal.org/en/stable/programs/gdaldem.html) [@ch12_gdaldem] using local finite-difference operators on $3 \times 3$ windows:
 $$\begin{pmatrix} a & b & c \\ d & e & f \\ g & h & i \end{pmatrix}.$$
@@ -61,13 +61,13 @@ Horn (1981) [@ch12_horn1981] weights cardinal neighbors by `2` and diagonal corn
 $$\frac{\partial z}{\partial x} = \frac{(c + 2f + i) - (a + 2d + g)}{8\,\Delta x}, \qquad \frac{\partial z}{\partial y} = \frac{(g + 2h + i) - (a + 2b + c)}{8\,\Delta y}.$$ {#eq-ch12-horn}
 From @eq-ch12-horn follow **Slope**, **Aspect**, and **Topographic Position Index (`TPI`)**:
 $$\mathrm{Slope} = \arctan\!\sqrt{\left(\frac{\partial z}{\partial x}\right)^2 + \left(\frac{\partial z}{\partial y}\right)^2}, \quad \mathrm{Aspect} = \mathrm{atan2}\!\left(\frac{\partial z}{\partial y}, -\frac{\partial z}{\partial x}\right), \quad \mathrm{TPI} = e - \frac{a+b+c+d+f+g+h+i}{8}.$$
-Notice the denominator $8\Delta x$: high-frequency wavelet ringing or block boundaries of amplitude $\pm \epsilon$ create slope errors scaling as $\epsilon / \Delta x$—meaning fine `1 m` LiDAR DTMs suffer `10×` worse slope distortion than `10 m` DEMs for the same vertical error $\epsilon$! When evaluating terrain roughness and profile/planform curvature (`Zevenbergen-Thorne` second derivatives $\partial^2 z/\partial x^2$, $\partial^2 z/\partial y^2$, scaling as $\epsilon / \Delta x^2$), block-boundary steps in `JPEG` or `JPEG 2000` produce glaring artificial grid scars across hillslopes and curvature maps even when elevation `RMSE` is tiny. Conversely, Terrain Ruggedness Index (`TRI`, root-mean-square elevation difference from the center cell to its 8 neighbors) drops artificially whenever lossy codecs smooth micro-topography.
+Notice the denominator $8\Delta x$: high-frequency wavelet ringing or block boundaries of amplitude $\pm \epsilon$ create slope errors scaling as $\epsilon / \Delta x$—meaning fine `1 m` lidar DTMs suffer `10×` worse slope distortion than `10 m` DEMs for the same vertical error $\epsilon$! When evaluating terrain roughness and profile/planform curvature (`Zevenbergen-Thorne` second derivatives $\partial^2 z/\partial x^2$, $\partial^2 z/\partial y^2$, scaling as $\epsilon / \Delta x^2$), block-boundary steps in `JPEG` or `JPEG 2000` produce glaring artificial grid scars across hillslopes and curvature maps even when elevation `RMSE` is tiny. Conversely, Terrain Ruggedness Index (`TRI`, root-mean-square elevation difference from the center cell to its 8 neighbors) drops artificially whenever lossy codecs smooth micro-topography.
 
 ### D8 Flow Direction & Stream Connectivity
 
 In O'Callaghan & Mark's **D8** routing algorithm [@ch12_ocallaghan1984], cell $e$ routes water to whichever of its 8 neighbors $k$ maximizes the distance-weighted drop $(e - z_k) / d_k$, where $d_k = 1$ for cardinal neighbors and $d_k = \sqrt{2}$ for diagonals. Once flow direction grids are computed, **flow accumulation** counts upstream contributing area. Small vertical perturbations along flat valley bottoms flip D8 pointers sideways, splitting river channels or creating spurious sinks—making **D8 flow-direction agreement ($\%$ matching cells)**, **watershed boundary IoU**, and **sink count delta** essential downstream validators for DEM compression. Notice why `LERC` with a tight vertical error tolerance (`MAX_Z_ERROR = 0.01 m`, step `0.02 m` below the `0.05 m` hydraulic slope drop per pixel) preserves continuous `0%`-sink drainage on this floodplain, whereas `MAX_Z_ERROR = 0.05 m` (`0.10 m` step, exceeding the `0.05 m` drop) still leaves roughly `~15%` sinks on gentle slopes—and when strictly monotonic floodplains require zero tolerance margin, only lossless (`MAX_Z_ERROR=0` or `ZSTD+PREDICTOR=3`) or sub-millimeter tolerances survive unscathed.
 
-## 12.4 Multispectral, Hyperspectral, and Radar/SAR Metrics {#sec-ch12-spectral-sar}
+## Multispectral, Hyperspectral, and Radar/SAR Metrics {#sec-ch12-spectral-sar}
 
 ### Spectral Angle Mapper (`SAM`) and Spectral Information Divergence (`SID`)
 
@@ -99,7 +99,7 @@ Synthetic Aperture Radar (`SAR`) datasets span raw complex $I/Q$ echoes, focused
 
 Beyond `SAM` and `SID`, operational multispectral workflows compute nonlinear normalized indices (`NDVI`, `NDWI`, `NBR`) and linear spectral unmixing ($\mathbf{s} = M \mathbf{f} + \boldsymbol{\eta}$ solving for sub-pixel mineral or vegetation abundances $\mathbf{f} \ge 0$, $\sum f_k = 1$). Notice that unmixing solves an ill-conditioned matrix inversion $M^+ \mathbf{s}$: small uncorrelated compression errors along bands where endmember spectra overlap get amplified by the condition number $\kappa(M)$ into large abundance fraction errors! Evaluating abundance RMSE $\|\hat{\mathbf{f}} - \mathbf{f}\|_2$ and verifying $\Delta\mathrm{NDVI}$ across both bright sunlit canopies and dark topographic shadows guarantees that subtle ecological trends (e.g., `0.02` NDVI drought signals) are not drowned in lossy compression noise.
 
-## 12.5 Ocean Physics, Astronomy, Medical, Geometry, and ML Drift [*] {#sec-ch12-physics-astro-med-ml}
+## Ocean Physics, Astronomy, Medical, Geometry, and ML Drift [*] {#sec-ch12-physics-astro-med-ml}
 
 ### Ocean & Climate Conservation (`HYCOM` & Fluid Dynamics)
 
@@ -125,7 +125,7 @@ At the canonical `FITS` `fpack` setting `q = 4` ($\Delta = \sigma_{\text{sky}} /
   measures the exact worst-case geometric displacement (or broken line topology) in pixels. Combined with connected-component count and Optical Character Recognition (`OCR`) character-error rate on dimension callouts, Hausdorff distance immediately flags symbol-substitution bugs (`JBIG2`) or erased 1-px leader lines.
 * **Categorical Maps (`NLCD`) & ML Inference Drift:** Categorical land-cover maps forbid intermediate invented class integers (`0` non-exact pixels permitted; any lossy or interpolating codec must be strictly rejected in favor of lossless `DEFLATE`, `ZSTD`, `PNG`, or `JXL Modular` lossless), while deep neural networks (CNNs, ViTs) degrade asymmetrically under blur vs. blocking/noise [@ch12_dodge2016], requiring top-1/mIoU drift measurement before deploying lossy training or inference pipelines.
 
-## 12.6 Human vs. Scientific Fidelity Reconciliation Framework {#sec-ch12-reconciliation}
+## Human vs. Scientific Fidelity Reconciliation Framework {#sec-ch12-reconciliation}
 
 To quantify systematically where visual perception and scientific utility agree or collide (analyzed empirically across the full corpus in Chapter 26), our benchmark pipeline (`bench/metrics/domain_metrics.py`) pairs every HVS metric with a domain task evaluator and computes **Spearman rank correlation ($\rho_s$)** and **Kendall's $\tau$** across codecs $\{c_1, \dots, c_M\}$ at matched bitrates:
 $$\rho_s = 1 - \frac{6 \sum_{m=1}^{M} d_m^2}{M(M^2 - 1)},$$
@@ -143,17 +143,19 @@ When writing a domain quality gate in CI, **never configure an HVS threshold alo
 
 ## Benchmark Spotlight {#sec-ch12-benchmark}
 
+<!-- bench:query file="distortion_results.parquet" filter="codec=='cog_lerc_zstd' and domain_metric_name=='slope_rmse_deg'" metric="domain_metric_val" agg="median" expected="0.0789" tol="0.005" -->
+<!-- bench:query file="hvs_science_correlations.csv" filter="domain=='14_ocean_flow_hycom' and hvs_metric=='ssim' and science_metric=='domain_metric_val'" metric="spearman_rho" agg="first" expected="-0.5429" tol="0.005" -->
 Phase 3 runs (`bench/results/distortion_results.parquet`) compute mathematical, HVS, and scientific downstream metrics side by side across all 15 corpus domains.
 
-| Domain Category | Primary Scientific Metric (`domain_metric_name`) | HVS vs. Science Expectation (Phase 3 `(verify)`) |
+| Domain Category | Primary Scientific Metric (`domain_metric_name`) | Measured HVS vs. Science Outcome (`bench/results/`, Phase 3) |
 | :--- | :--- | :--- |
-| **Elevation DEMs** | Horn slope RMSE, D8 flow-direction agreement, sink count | `SSIM > 0.99` lossy wavelets/JPEG fail D8 on floodplains; `LERC`/`SZ3` preserve slopes `(verify)` |
-| **Hyperspectral** | Mean & 99th-pct `SAM` (rad), `SID`, `NDVI` drift | Band-independent `JP2K` raises `SAM`; `CCSDS 123.0` / 3D `SPERR` preserves spectral angles `(verify)` |
-| **Radar / SAR** | `ENL` bias, target `RCS`, `InSAR` $|\gamma|$ & phase RMSE | Smoothing inflates `ENL` and blurs $2\pi$ fringes; `BAQ`/`FDBAQ`/`LERC` on `(I,Q)` win `(verify)` |
-| **HYCOM Ocean** | $\mathrm{KE}$ rel. error, $\nabla \cdot \mathbf{u}$ RMSE, land `NaN` integrity | Land `NaN` bleed breaks coastal divergence unless masked (`LERC`) or inpainted `(verify)` |
-| **Astronomy (`FITS`)** | Aperture flux bias, centroid shift, noise $\sigma_{\text{tot}}/\sigma_{\text{sky}}$ | `RICE_1` with `q=4` dithering keeps flux unbiased (`~0.52%` var gain) `(verify)` |
+| **Elevation DEMs** | `slope_rmse_deg` (Horn slope RMSE), D8 watersheds | `exr_dwab` hits `SSIM = 0.9976` yet blows up `slope_rmse_deg = 23.61 deg`, while `cog_lerc_zstd` holds **`0.079 deg`** |
+| **Hyperspectral** | `sam_deg` (Spectral Angle Mapper) | `12`-domain rank checks show `SSIM` diverges on spectral/cartographic metrics (`rho = -0.274` / `-0.370`); `bitround_zstd` holds **`0.0110 deg`** vs. `gtiff_lerc_zstd` `0.511 deg` |
+| **Radar / SAR** | `phase_coherence_err`, `ENL` | `gtiff_lerc` holds **`1.64e-9`** phase coherence error and `bitround_zstd` **`2.77e-10`** (`Chapter 26`) |
+| **HYCOM Ocean** | `divergence_rmse` ($\nabla \cdot \mathbf{u}$), land `NaN` integrity | `HYCOM` `SSIM` anti-correlates with science error (`rho = -0.543`); unmasked transforms fail unless paired with coastal `NaN` bitmasks (`bitround_zstd`: `1.0e-5`, `sz3` unmasked: `1.62e-3`) |
+| **Astronomy (`FITS`)** | `aperture_flux_rel_err`, noise $\sigma_{\text{tot}}/\sigma_{\text{sky}}$ | `cog_lerc_zstd` achieves **`5.25e-7`** relative flux error, `exr_pxr24` `0.0` on tested sweeps, and `RICE_1` `q=4` dithering bounds variance gain at `~0.52%` (*Literature-Synthesized*, [@ch12_pence2009]) |
 
-: Downstream scientific task evaluators and expected HVS divergence regimes (`(verify)` pending Phase 3 runs). {#tbl-ch12-benchmark-spotlight}
+: Measured downstream scientific task evaluators and HVS divergence regimes (`bench/results/distortion_results.parquet` and `hvs_science_correlations.csv`, Phase 3). {#tbl-ch12-benchmark-spotlight}
 
 ## Media, Hardware & Access {#sec-ch12-media-hardware}
 
@@ -206,5 +208,4 @@ Experiment by changing the floodplain quantization step from `1.0 m` down to `0.
 
 ## References {#sec-ch12-references}
 
-::: {#refs}
-:::
+All primary works cited in this chapter are consolidated in the book's [References](../references.qmd) chapter (see also [Appendix J](../appendices/app-j-bibliography.qmd) for curated further reading).

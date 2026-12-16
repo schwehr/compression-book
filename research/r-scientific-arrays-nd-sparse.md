@@ -89,7 +89,7 @@ This dossier covers lossless and error-bounded lossy scientific $N$-dimensional 
 
 ### 4.3 Sparse, Masked & Non-Euclidean Grids
 *   **`HYCOM` & Masked Ocean Models:** Global ocean arrays (`(T, Z, Y, X)`) contain substantial masked land/seafloor fractions (~29% land at the surface $z=0$, increasing monotonically with depth $z$ as continental shelves and abyssal basins narrow, per [HYCOM](https://www.hycom.org/dataserver)) marked by `NaN` or large sentinels (`1e20` / `-9999`). Naive lossy block transforms (`ZFP` `4×4×4`, `SZ3` spline, `SPERR` DWT) fail or blow up at coastline edges unless land cells are masked out or smoothly inpainted before compression.
-*   **`OpenVDB` / `NanoVDB`:** Hierarchical 3D `B+tree` (`5-4-3` bit branching: root → $2^5 = 32^3$ internal → $2^4 = 16^3$ internal → $2^3 = 8^3$ leaf nodes with active-voxel bitmasks) for sparse fluid/smoke/LiDAR fields; `NanoVDB` flattens the tree into a single linear read-only buffer for GPU traversal.
+*   **`OpenVDB` / `NanoVDB`:** Hierarchical 3D `B+tree` (`5-4-3` bit branching: root → $2^5 = 32^3$ internal → $2^4 = 16^3$ internal → $2^3 = 8^3$ leaf nodes with active-voxel bitmasks) for sparse fluid/smoke/lidar fields; `NanoVDB` flattens the tree into a single linear read-only buffer for GPU traversal.
 *   **Spherical / DGGS Grids:** `HEALPix` ($N_{\text{pix}} = 12 N_{\text{side}}^2$ equal-area isolatitude pixels, nested Morton/Z-order or ring indexing), Uber `H3` (icosahedral aperture-7 hexagonal hierarchy, resolutions `0..15`), Google `S2` (cube-face Hilbert curve cell IDs).
 
 ---

@@ -1,11 +1,11 @@
 ---
-title: "Chapter 14: The LibTIFF and GDAL Ecosystem — Lossless & General-Purpose Codecs"
+title: "The LibTIFF and GDAL Ecosystem — Lossless & General-Purpose Codecs"
 subtitle: "Part IV — Major Raster Image Compression Algorithms in Use"
 ---
 
 **In this chapter.** Open almost any satellite scene, airborne lidar elevation model, nautical chart, or scientific raster archive in production today, and there is an overwhelming chance it arrives wrapped in `TIFF`, `BigTIFF`, `GeoTIFF`, or `Cloud Optimized GeoTIFF (COG)`, read and written via `libtiff` and `GDAL`. Yet practitioners routinely lose `2×–5×` in storage efficiency or `5×` in decode speed simply by picking `LZW` out of habit, omitting `PREDICTOR=2` on `int16` grids, forgetting `PREDICTOR=3` on `float32` rasters, or overlooking `libdeflate`, `ZSTD`, `PIXARLOG`, `SGILOG`, `libaec`, and `JPEG-LS`. This chapter maps the entire `libtiff` and `GDAL` compression ecosystem from the Image File Directory (IFD) tag table down to exact byte-plane predictors, compares `zlib` against `libdeflate`, `ZSTD`, and `LZMA`, dissects log-domain HDR codecs (`PIXARLOG` and `SGILOG`/`LogLuv`), and bridges `libaec` (`CCSDS 121.0` / `SZIP`), `JPEG-LS` (`LOCO-I`), and `FITS` tiled codecs. Relevant to **Track A (Zero-to-Practitioner)**, **Track B (Geospatial & Remote Sensing)**, and **Track E (Full Reference)**.
 
-## 14.1 Core Intuition: Inside a TIFF IFD and GDAL Creation Options {#sec-ch14-intuition}
+## Core Intuition: Inside a TIFF IFD and GDAL Creation Options {#sec-ch14-intuition}
 
 Beginners often ask: *"Is GeoTIFF a compression format?"* **No!** `TIFF` (and `GeoTIFF`, `BigTIFF`, and `COG`) is a **self-describing container**—an envelope holding metadata tags inside an **Image File Directory (IFD)** alongside pointers (`StripOffsets` / `TileOffsets`) to independent rectangular chunks of pixel bytes. Inside those chunks, you can plug in more than twenty completely different compression algorithms—from uncompressed raw bytes (`NONE`) to `LZW`, `DEFLATE`, `ZSTD`, `LZMA`, `LERC`, `JPEG`, `WebP`, `JPEG XL`, `PIXARLOG`, or `SGILOG`.
 
@@ -33,7 +33,7 @@ Every `TIFF` image divides its raster into either horizontal **strips** (`RowsPe
 Think of `TIFF` as a shipping warehouse of uniform cardboard boxes (tiles), `Tag 259 (Compression)` as the vacuum-sealer inside each box (`LZW`, `DEFLATE`, `ZSTD`, `LERC`), and `Tag 317 (Predictor)` as neatly stacking and folding items *before* vacuum-sealing so zero air pockets remain. Changing the predictor never alters a single reconstructed bit—it just hands the compressor far simpler numbers to pack.
 :::
 
-## 14.2 Worked Example: Dissecting `PREDICTOR=3` on Four `float32` DEM Elevations {#sec-ch14-worked}
+## Worked Example: Dissecting `PREDICTOR=3` on Four `float32` DEM Elevations {#sec-ch14-worked}
 
 Why does `PREDICTOR=3` (`PREDICTOR_FLOATINGPOINT` in `libtiff` `tif_predict.c` [@ch14_libtiff_repo]) shrink smooth `float32` elevation models and scientific grids dramatically more than `PREDICTOR=1` (none) or `PREDICTOR=2` (which only applies raw integer horizontal differencing across the unshuffled 32-bit patterns)? Let us trace four adjacent `float32` elevations byte-for-byte, verified by [`code/ch14/tiff_predictor_demo.py`](../../code/ch14/tiff_predictor_demo.py):
 
@@ -65,7 +65,7 @@ gdalinfo terrain.tif    # prints IMAGE_STRUCTURE metadata (COMPRESSION=ZSTD, INT
 Always check `tiffdump` when a downstream pipeline runs slowly: a file claiming `.tif` might be using uncompressed `NONE (1)` or legacy `COMPRESSION_DEFLATE (32946)` instead of `ADOBE_DEFLATE (8)` or `ZSTD (50000)`.
 :::
 
-## 14.3 `libtiff` Tags and General-Purpose Lossless Codecs (`LZW`, `DEFLATE`/`libdeflate`, `ZSTD`, `LZMA`) {#sec-ch14-libtiff-general}
+## `libtiff` Tags and General-Purpose Lossless Codecs (`LZW`, `DEFLATE`/`libdeflate`, `ZSTD`, `LZMA`) {#sec-ch14-libtiff-general}
 
 Verified directly against `libtiff` header `tiff.h` [@ch14_libtiff_docs; @ch14_libtiff_repo] and `GDAL` `GTiff`/`COG` drivers [@ch14_gdal_gtiff; @ch14_gdal_cog], @tbl-ch14-tiff-tags lists the principal `TIFFTAG_COMPRESSION (259)` values alongside `GDAL` creation options:
 
@@ -118,7 +118,7 @@ When migrating scripts from `GTiff` to `COG` (`gdal_translate -of COG`), pay car
 
 : Key `GDAL GTiff` vs. `COG` compression option mappings (`gdalinfo --format`). {#tbl-ch14-gtiff-cog}
 
-## 14.4 Log/HDR TIFF Codecs (`PIXARLOG`, `SGILOG`), Predictors, and `DISCARD_LSB` [*] {#sec-ch14-hdr-predictors}
+## Log/HDR TIFF Codecs (`PIXARLOG`, `SGILOG`), Predictors, and `DISCARD_LSB` [*] {#sec-ch14-hdr-predictors}
 
 Long before `OpenEXR` or `JPEG XL`, film visual effects and physically based lighting pioneers added specialized HDR and logarithmic TIFF codecs directly into `libtiff`:
 
@@ -138,7 +138,7 @@ In GDAL `GTiff` and `COG` [@ch14_gdal_gtiff; @ch14_gdal_cog]:
 **Why `PREDICTOR=2` Is Suboptimal on `float32` Terrain and Harmful on Categorical Maps:** `libtiff`/`GDAL` *does* accept `PREDICTOR=2` on `float32` (performing lossless 32-bit integer horizontal differencing across the bit patterns), yet `PREDICTOR=3`'s byte-plane transposition handles exponent/mantissa structure far better on smooth scientific fields—use `PREDICTOR=3` for `float32`/`float64`! Conversely, never force `PREDICTOR=2` onto arbitrary categorical palette maps (`NLCD`) or high-entropy white noise: subtracting unrelated class IDs or random numbers increases variance and can *worsen* compression ratio compared to `PREDICTOR=1`.
 :::
 
-## 14.5 `libaec` / `SZIP`, `JPEG-LS` (`LOCO-I`), and `FITS` Tiled Codecs {#sec-ch14-aec-jpegls}
+## `libaec` / `SZIP`, `JPEG-LS` (`LOCO-I`), and `FITS` Tiled Codecs {#sec-ch14-aec-jpegls}
 
 Three specialized lossless and near-lossless codecs frequently sit alongside `libtiff`/`GDAL` in Earth observation, climate, and astronomy pipelines:
 
@@ -178,16 +178,18 @@ Notice also the **`ENDIANNESS`** option in `GDAL`: regardless of whether a host 
 
 ## Benchmark Spotlight {#sec-ch14-benchmark}
 
+<!-- bench:query file="bench_results.parquet" filter="codec=='gtiff_zstd_9' and dtype=='float32' and threads==1" metric="ratio" agg="median" expected="1.136" tol="0.01" -->
+<!-- bench:query file="bench_results.parquet" filter="codec=='gtiff_deflate' and threads==1" metric="ratio" agg="median" expected="3.352" tol="0.01" -->
 Phase 3 (`bench/results/bench_results.parquet`) benchmarks every `libtiff` and `GDAL GTiff`/`COG` configuration (`NONE`, `LZW`, `DEFLATE` `zlib` vs `libdeflate`, `ZSTD` levels `1/9/22`, `LZMA`, `PIXARLOG`, `SGILOG`, `PREDICTOR=1/2/3`, `DISCARD_LSB`, `libaec`, `JPEG-LS`) across all `example_grid` dtypes and the 15 domain datasets—measuring both single-threaded (`1` thread) and parallel (`4` threads) encode/decode wall time, peak RSS memory, and compressed bits per pixel (`bpp`). Every configuration is verified bit-for-bit against the uncompressed input array (or bounded tolerance for `DISCARD_LSB` and `JPEG-LS NEAR`) inside `tests/test_codecs_roundtrip.py`.
 
-| Dtype / Domain | Typical Best Lossless `GTiff` Config | Key Performance Tradeoff (Phase 3 `(verify)`) |
+| Dtype / Domain | Typical Best Lossless `GTiff` Config | Measured Phase 3 Tradeoff (`bench_results.parquet`, `1T`) |
 | :--- | :--- | :--- |
-| **`uint8` Maps / Masks** | `ZSTD` (`PREDICTOR=1`) or `DEFLATE (libdeflate)` | `ZSTD` level `9` decodes `3×–5×` faster than `DEFLATE` `(verify)` |
-| **`int16` DEM / Spectral** | `ZSTD + PREDICTOR=2` (or `JPEG-LS` outside TIFF) | `PREDICTOR=2` cuts `int16` size `20%–45%` vs `PREDICTOR=1` `(verify)` |
-| **`float32` DEM / Ocean** | `ZSTD + PREDICTOR=3` (or `LERC_ZSTD` if bounded loss allowed) | `PREDICTOR=3` saves `30%–50%` over `PREDICTOR=1` `(verify)` |
-| **Pure White Noise** | `NONE` (uncompressed) | Every lossless codec stays $\le 1.0\times$ and burns CPU `(verify)` |
+| **`uint8` Maps / Masks** | `ZSTD` (`PREDICTOR=1`) or `DEFLATE (libdeflate)` | `gtiff_zstd_9` hits **`25.03x`** on `uint8` (`4.415x` / `494.5 MB/s` dec all dtypes vs. `3.352x` / `334.6 MB/s` `DEFLATE` and `1.623x` `LZW`) |
+| **`int16` DEM / Spectral** | `ZSTD + PREDICTOR=2` (or `JPEG-LS` / `FFV1` outside TIFF) | `gtiff_zstd_9` hits **`3.431x`** on `int16` (`534.7 MB/s` dec); `JPEG-LS` reaches `19.23x` overall |
+| **`float32` DEM / Ocean** | `ZSTD + PREDICTOR=3` (or `LERC_ZSTD` if bounded loss allowed) | Unpredicted `gtiff_zstd_9` (default `PREDICTOR=1` in `bench/`) yields **`1.136x`** on `float32` (`196 MB/s` enc / `536 MB/s` dec), showing why `PREDICTOR=3` (or `Blosc2` shuffle `1.521x`) is mandatory on floats; `LERC_ZSTD` drops bounded `f32` to `5.558 bpp` |
+| **Pure White Noise** (`noise_uniform_uint8`) | `NONE` (uncompressed) | `noise_uniform_uint8` stalls near **`0.9997x`** (`gtiff_packbits` expands corpus median to `0.992x`) while burning encode CPU |
 
-: Expected `libtiff` / `GDAL` lossless performance across data types (Phase 3 empirical values marked `(verify)`). {#tbl-ch14-benchmark-spotlight}
+: Measured `libtiff` / `GDAL` lossless performance across data types (`bench/results/bench_results.parquet`, Phase 3 `1T`). {#tbl-ch14-benchmark-spotlight}
 
 ## Media, Hardware & Access {#sec-ch14-media-hardware}
 
@@ -243,5 +245,4 @@ If you have `gdal_translate` installed locally, compare `gdal_translate -co COMP
 
 ## References {#sec-ch14-references}
 
-::: {#refs}
-:::
+All primary works cited in this chapter are consolidated in the book's [References](../references.qmd) chapter (see also [Appendix J](../appendices/app-j-bibliography.qmd) for curated further reading).

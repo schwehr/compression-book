@@ -1,5 +1,5 @@
 ---
-title: "Appendix I: Command-Line and Python Engineering Cookbook"
+title: "Command-Line and Python Engineering Cookbook"
 subtitle: "Part XII — Engineering References and Appendices"
 ---
 
@@ -19,7 +19,7 @@ Running `.venv/bin/python code/app_i/cookbook_recipes.py` produced these exact l
 
 ---
 
-## I.1 Lossless Geospatial `float32` TIFF (`PREDICTOR=3` + `ZSTD`) & `COG` Overviews {#sec-app-i-geotiff-cog}
+## Lossless Geospatial `float32` TIFF (`PREDICTOR=3` + `ZSTD`) & `COG` Overviews {#sec-app-i-geotiff-cog}
 
 Never write floating-point GeoTIFFs with default `PREDICTOR=1` (no byte shuffle) or uncompressed strips. Combining `PREDICTOR=3` (IEEE-754 byte-plane transpose + horizontal differencing) with `ZSTD` or `DEFLATE` shrinks elevation and radiance rasters dramatically while remaining 100% lossless.
 
@@ -76,7 +76,7 @@ ds = None
 
 ---
 
-## I.2 Error-Bounded Scientific Arrays: `COG` `LERC_ZSTD` & `ZFP` Fixed-Accuracy {#sec-app-i-bounded}
+## Error-Bounded Scientific Arrays: `COG` `LERC_ZSTD` & `ZFP` Fixed-Accuracy {#sec-app-i-bounded}
 
 When physical measurements contain sensor noise below `0.05` meters or millikelvin precision, bounded-error `LERC_ZSTD` [@app_i_lerc; @app_i_gdal_cog] or `ZFP` [@app_i_zfp] compresses `3x–10x` smaller than lossless `PREDICTOR=3` while strictly bounding maximum pointwise distortion. Note carefully that `GDAL`'s `COG` driver applies `MAX_Z_ERROR` to full-resolution pixels and defaults `MAX_Z_ERROR_OVERVIEW` appropriately; set `MAX_Z_ERROR_OVERVIEW` explicitly if overviews require tighter bounds.
 
@@ -114,7 +114,7 @@ assert np.max(np.abs(cube - restored)) <= 1e-3
 
 ---
 
-## I.3 Cloud-Native `Zarr v3` Sharded Cubes & `HDF5` `Blosc2`/`Bitshuffle` {#sec-app-i-zarr-hdf5}
+## Cloud-Native `Zarr v3` Sharded Cubes & `HDF5` `Blosc2`/`Bitshuffle` {#sec-app-i-zarr-hdf5}
 
 On object storage (`S3`/`GCS`), thousands of tiny `16x16x16` chunks trigger catastrophic small-file `LIST`/`GET` overhead unless packed inside **`Zarr v3` shards** [@app_i_zarr_py] with per-chunk `Crc32c` integrity checksums. On POSIX HPC filesystems (`HDF5`), `hdf5plugin` [@app_i_hdf5plugin] registers high-throughput `Blosc2` [@app_i_blosc2] and `Bitshuffle` filters seamlessly alongside standard tools (`h5dump -pH`).
 
@@ -171,7 +171,7 @@ h5dump -pH scientific_filters.h5
 
 ---
 
-## I.4 Bit-Exact `JPEG -> JPEG XL` Transcode & `HTJ2K` Streaming Overviews {#sec-app-i-jxl-htj2k}
+## Bit-Exact `JPEG -> JPEG XL` Transcode & `HTJ2K` Streaming Overviews {#sec-app-i-jxl-htj2k}
 
 Archives holding millions of legacy `JPEG-1` files can shrink storage footprint by roughly `15%–35%` *with zero re-quantization loss* by re-coding DCT coefficients and Huffman bitstreams into `JPEG XL` [@app_i_libjxl]—allowing exact byte-for-byte restoration of the original `.jpg` whenever legacy clients require it! Similarly, `OpenJPH` (`HTJ2K`, ISO/IEC 15444-15) [@app_i_openjph] and `OpenJPEG` (`opj_compress`) [@app_i_openjpeg] deliver progressive resolution overviews via `imagecodecs` [@app_i_imagecodecs] or upstream CLI tools.
 
@@ -204,7 +204,7 @@ decoded_raster = imagecodecs.htj2k_decode(htj2k_stream)
 
 ---
 
-## I.5 Hardened Untrusted-Input Decoding (`GDAL` Allowlists & Bomb Caps) {#sec-app-i-security}
+## Hardened Untrusted-Input Decoding (`GDAL` Allowlists & Bomb Caps) {#sec-app-i-security}
 
 Never pass untrusted uploads straight into `gdal.Open()` or `Image.open()` without pinning driver allowlists, disabling sibling directory probes (`GDAL_DISABLE_READDIR_ON_OPEN=EMPTY_DIR` [@app_i_gdal_config]), blocking `VRT` Python pixel functions, and validating header dimensions under `Pillow` `MAX_IMAGE_PIXELS` [@app_i_pillow] and 64-bit byte-budget bounds *before* reading pixel payloads.
 
@@ -236,7 +236,7 @@ if total_pixels > 4_000_000 or total_bytes > 32 * 1024 * 1024:
 
 ---
 
-## I.6 Astronomical `FITS` (`RICE_1`) Cubes & Medical `DICOM` Access {#sec-app-i-fits-dicom}
+## Astronomical `FITS` (`RICE_1`) Cubes & Medical `DICOM` Access {#sec-app-i-fits-dicom}
 
 Observatories compress multi-gigabyte `FITS` detector frames tile-by-tile inside `ZIMAGE` binary table HDUs via NASA `fpack`/`funpack` [@app_i_fpack] or `astropy.io.fits.CompImageHDU` [@app_i_astropy], preserving WCS metadata headers while supporting $O(1)$ slice/tile extraction. In medical imaging, `pydicom` [@app_i_pydicom] pairs with `imagecodecs`/`gdcm`/`OpenJPH` to inspect Transfer Syntax UIDs (`JPEG-LS`, `JPEG 2000`, `HTJ2K`) before reading pixel frames.
 
@@ -272,7 +272,7 @@ with fits.open("cube_rice1.fits") as hdul:
 
 ---
 
-## I.7 Running the Complete Appendix I Test Suite {#sec-app-i-verify}
+## Running the Complete Appendix I Test Suite {#sec-app-i-verify}
 
 Verify all seven executable recipes in your local virtual environment:
 
@@ -286,5 +286,4 @@ Verify all seven executable recipes in your local virtual environment:
 
 ## References {#sec-app-i-references}
 
-::: {#refs}
-:::
+All primary works cited in this appendix are consolidated in the book's [References](../references.qmd) chapter (see also [Appendix J](app-j-bibliography.qmd) for curated further reading).

@@ -1,11 +1,11 @@
 ---
-title: "Chapter 18: Remote Sensing, Spaceborne, and Planetary Compression Platforms"
+title: "Remote Sensing, Spaceborne, and Planetary Compression Platforms"
 subtitle: "Part IV — Major Raster Image Compression Algorithms in Use"
 ---
 
 **In this chapter.** Compressing pixels inside a planetary orbiter, hyperspectral Earth-observation satellite, or Synthetic Aperture Radar (SAR) payload operates under rules completely alien to terrestrial cloud servers: memory is measured in megabytes of radiation-hardened SRAM rather than gigabytes of DRAM, downlink bandwidth shrinks to kilobits or megabits per second over millions of kilometers, and a single cosmic-ray bit flip can corrupt an entire unframed entropy stream. We begin with the physics of deep-space link budgets and why onboard compression multiplies science return far more cheaply than building larger ground antennas. We then trace a worked 3D `CCSDS 123.0` prediction + Rice/AEC compression step and simulate SAR `BAQ` vs. `FDBAQ` quantization on synthetic complex $I/Q$ echoes. Next, we dissect the full CCSDS compression suite (`121.0`, `122.0`, `122.1`, and `123.0` Issues 1 and 2), explain why raw SAR telemetry defeats lossless compression (`BAQ`, Sentinel-1 `FDBAQ`, NISAR `BFPQ`, `ECBAQ`), and examine iconic planetary engineering solutions from Voyager, Galileo `ICT`, Mars `HiRISE`, Mars rovers `ICER`, and `JWST`. Suitable for Track A (skipping `[*]`), Track B, and Track E.
 
-## 18.1 Core Intuition: Compressing Under Radiation, Power, and Kilobit Budgets {#sec-ch18-intuition}
+## Core Intuition: Compressing Under Radiation, Power, and Kilobit Budgets {#sec-ch18-intuition}
 
 When a commercial cloud service runs `Zstandard` level 19 or `AVIF` on a data-center server, it assumes abundant DRAM (gigabytes for sliding-window dictionaries or multi-frame motion buffers), ample CPU/GPU wattage, and reliable TCP retransmissions over fiber optics. None of those assumptions hold aboard a spacecraft:
 
@@ -22,11 +22,11 @@ To meet these constraints, space agencies standardized the **CCSDS** (*Consultat
 
 ---
 
-## 18.2 Worked Example: Closed-Loop `CCSDS 123.0` Prediction & SAR `BAQ` vs. `FDBAQ` {#sec-ch18-worked}
+## Worked Example: Closed-Loop `CCSDS 123.0` Prediction & SAR `BAQ` vs. `FDBAQ` {#sec-ch18-worked}
 
 Let us make both halves of spaceborne compression concrete with two small runnable calculations from `code/ch18/ccsds123_and_baq.py`.
 
-### 18.2.1 Why In-Loop Quantization Prevents Error Drift in `CCSDS 123.0-B-2`
+### Why In-Loop Quantization Prevents Error Drift in `CCSDS 123.0-B-2`
 
 Suppose a hyperspectral imager scans a single ground pixel across four adjacent spectral bands (`z = 0, 1, 2, 3`) with `uint16` digital numbers $s = [1000,\; 1150,\; 1320,\; 1100]$ (crossing an atmospheric absorption dip at band 3). Suppose we want a guaranteed absolute error bound $a_z = 2$ counts ($|\hat{s}_z - s_z| \le 2$) using a causal band-to-band predictor $\tilde{s}_z = \lfloor w_{z-1} \cdot \hat{s}_{z-1} \rfloor$.
 
@@ -54,7 +54,7 @@ Running our companion script `code/ch18/ccsds123_and_baq.py` on a synthetic `8 �
 * **Strictly lossless (`abs_err_limit = 0`):** Compresses to `6,227 B` ($2.63\times$, $L_\infty = 0$).
 * **Near-lossless (`abs_err_limit = 2`):** Compresses to `4,041 B` ($4.05\times$, $L_\infty = 2$ strictly bounded)—cutting downlink volume by an extra $35.1\%$ at a 2-count tolerance! (Both runs pass `flags=0` to `imagecodecs.aec_encode` so `libaec` acts purely as an entropy coder on the already-predicted residuals without double preprocessing.)
 
-### 18.2.2 Simulating `BAQ` vs. `FDBAQ` on Synthetic SAR $I/Q$ Echoes
+### Simulating `BAQ` vs. `FDBAQ` on Synthetic SAR $I/Q$ Echoes
 
 Raw unfocused SAR echoes consist of complex in-phase ($I$) and quadrature ($Q$) voltage samples collected before range/azimuth matched-filter focusing. Because each radar pulse illuminates thousands of independent ground scatterers simultaneously, the Central Limit Theorem ensures $I$ and $Q$ behave like uncorrelated zero-mean Gaussian random variables $\mathcal{N}(0, \sigma_b^2)$ whose variance $\sigma_b^2$ rises sharply over bright urban corner reflectors and falls over calm ocean or radar shadows.
 
@@ -67,7 +67,7 @@ That simple simulation explains why modern SAR missions abandoned fixed-rate `BA
 
 ---
 
-## 18.3 The CCSDS Optical & General Data Compression Standards (`121.0`, `122.0`, `122.1`) {#sec-ch18-ccsds-early}
+## The CCSDS Optical & General Data Compression Standards (`121.0`, `122.0`, `122.1`) {#sec-ch18-ccsds-early}
 
 The Consultative Committee for Space Data Systems (CCSDS) maintains four core data-compression Blue Books spanning 1D science telemetry, 2D panchromatic/multispectral imagery, and 3D hyperspectral cubes:
 
@@ -80,7 +80,7 @@ The Consultative Committee for Space Data Systems (CCSDS) maintains four core da
 
 : Comparison of the four CCSDS data compression Blue Books. {#tbl-ch18-ccsds}
 
-### 18.3.1 `CCSDS 121.0-B-3` (Adaptive Extended-Rice) and `libaec`
+### `CCSDS 121.0-B-3` (Adaptive Extended-Rice) and `libaec`
 
 Born out of Rice & Plaunt's pioneering work for early planetary missions, `CCSDS 121.0-B-3` [@ch18_ccsds_121_0_b3] (implemented in open source by DKRZ's **`libaec`** [@ch18_libaec_repo] as a patent-free replacement for `SZIP`) breaks a stream of `1..32`-bit integer samples into tiny blocks of $J \in \{8, 16, 32, 64\}$ samples (most commonly $J = 16$). Each sample is mapped from signed prediction residual $\delta_i$ into a non-negative integer (`0, -1, +1, -2, +2, ...` $\to$ `0, 1, 2, 3, 4, ...`, i.e., $2\delta_i$ for $\delta_i \ge 0$ and $2|\delta_i|-1$ for $\delta_i < 0$, folding to contiguous integers via $\theta$ when $|\delta_i|$ nears dynamic-range limits).
 
@@ -92,7 +92,7 @@ For every $J$-sample block, the encoder evaluates candidate split parameters $k 
 
 Because every packet of $r$ blocks (`RSI`, Reference Sample Interval) resets the unit-delay predictor with an explicit unpredicted reference sample, losing one telemetry packet never corrupts subsequent packets. When the input stream comes from an external decorrelator—such as an onboard linear predictor (`CCSDS 123.0`) or `HDF5`/`GRIB2` array filter—`libaec` disables its internal preprocessor (`flags = AEC_DATA_PREPROCESS` off) and acts purely as a high-speed adaptive Extended-Rice entropy stage.
 
-### 18.3.2 `CCSDS 122.0-B-2` and `122.1-B-1` (Spaceborne 2D/3D Wavelets)
+### `CCSDS 122.0-B-2` and `122.1-B-1` (Spaceborne 2D/3D Wavelets)
 
 Why did CCSDS create `122.0` instead of adopting `JPEG 2000` directly? Part 1 JPEG 2000 requires complex MQ arithmetic state tables, multi-pass `EBCOT` code-block buffering, and global `PCRD-opt` Lagrange sorting—too heavy in rad-hard FPGA SRAM and power for many flight payloads. `CCSDS 122.0-B-2` [@ch18_ccsds_122_0_b2] restricts the transform to a fixed **3-level 2D DWT** (`9/7` integer reversible for lossless/lossy, or `9/7` floating-point for pure lossy) and replaces EBCOT with a streamlined **Bit-Plane Encoder (`BPE`)** over $8\times 8$ blocks (one DC + three `3-level` parent-child subband trees). Crucially, blocks are grouped into **independent segments** (typically `S` blocks long) with an optional `SegByteLimit`: each segment fits inside a fixed spacecraft telemetry buffer, encodes independently for fault containment, and truncates smoothly at any byte boundary without waiting for the end of the image.
 
@@ -100,18 +100,18 @@ Inside each segment, `BPE` codes the quantized DC coefficients first, followed b
 
 ---
 
-## 18.4 `CCSDS 123.0` Issues 1 and 2: Low-Complexity 3D Hyperspectral Compression [*] {#sec-ch18-ccsds123}
+## `CCSDS 123.0` Issues 1 and 2: Low-Complexity 3D Hyperspectral Compression [*] {#sec-ch18-ccsds123}
 
 Modern imaging spectrometers (AVIRIS-NG, EnMAP, PRISMA, EMIT, SBG/CHIME) capture 200–400 narrow spectral bands simultaneously, generating tens of gigabytes per orbit. Running a full 3D wavelet + KLT (`122.1`) demands buffering large 3D cubes in radiation-hardened memory. **`CCSDS 123.0`** [@ch18_ccsds_123_0_b2] takes a completely different, hardware-streaming route: **causal 3D local linear prediction**.
 
-### 18.4.1 Issue 1 (`123.0-B-1`, 2012) vs. Issue 2 (`123.0-B-2`, 2019)
+### Issue 1 (`123.0-B-1`, 2012) vs. Issue 2 (`123.0-B-2`, 2019)
 
 * **Issue 1 (`123.0-B-1`):** Strictly **lossless** (`int`/`uint` up to 16 bits in Issue 1, extended to 32 bits in Issue 2), pairing a causal adaptive 3D predictor with either the `121.0` block-adaptive Rice coder or a sample-adaptive Golomb-Power-of-Two (GPO2) accumulator.
 * **Issue 2 (`123.0-B-2`, Feb 2019 + Cor. 1–3):** Introduced two game-changing upgrades [@ch18_ccsds_123_0_b2]:
   1. **In-loop near-lossless error bounds:** Supports both **absolute** error limits $|s_z(y,x) - \hat{s}_z(y,x)| \le a_z$ and **relative** error limits $|s_z(y,x) - \hat{s}_z(y,x)| \le \lfloor r_z |\tilde{s}_z(y,x)| / 2^D \rfloor$ computed from the causal **predicted** sample $\tilde{s}_z(y,x)$ (denoted $\hat{s}_z$ in the standard's notation, combined via $\min$ when both bounds are active) so the decoder derives identical $m_z$ bounds without circularity.
   2. **Hybrid entropy coder:** While GPO2 and `121.0` struggle to compress below `1.0–1.5 bits/sample` on heavily quantized near-lossless streams (`a_z > 0`), the Issue 2 **Hybrid** coder switches dynamically between sample-adaptive GPO2 codes for active pixels and 16 variable-input/variable-output binary code tables for ultra-low-entropy zero/small residuals—pushing bitrates smoothly well below `1 bit/sample`.
 
-### 18.4.2 Inside the Causal Predictor and Sign-LMS Weight Update
+### Inside the Causal Predictor and Sign-LMS Weight Update
 
 At voxel $(z, y, x)$, `CCSDS 123.0` computes a local mean estimate $\mu_z(y, x)$ from causal spatial neighbors (`North`, `West`, `Northwest`, `Northeast`) and forms a **local difference vector** $\mathbf{U}_z(y, x)$ capturing:
 
@@ -130,7 +130,7 @@ A pushbroom hyperspectral camera reads one cross-track spatial line across all $
 
 ---
 
-## 18.5 Synthetic Aperture Radar (SAR) Raw $I/Q$ Quantization (`BAQ`, `FDBAQ`, `BFPQ`, `ECBAQ`) {#sec-ch18-sar}
+## Synthetic Aperture Radar (SAR) Raw $I/Q$ Quantization (`BAQ`, `FDBAQ`, `BFPQ`, `ECBAQ`) {#sec-ch18-sar}
 
 Radar satellites like Magellan, Sentinel-1, TerraSAR-X, and NISAR face a unique physics problem: **unfocused raw SAR echoes are nearly incompressible by any lossless entropy coder**. Why? Each transmitted chirp reflects simultaneously off thousands of rocks, waves, trees, and buildings across the antenna footprint. By the Central Limit Theorem, the complex baseband return $z = I + jQ$ has $I$ and $Q$ independent, zero-mean Gaussian distributions whose adjacent samples look white in raw pulse order. Passing raw 8-bit or 12-bit SAR $I/Q$ telemetry through `DEFLATE` or `CCSDS 121.0` typically yields ratios near $1.0\times$!
 
@@ -147,7 +147,7 @@ Consequently, spaceborne SAR payloads perform **block-wise lossy raw quantizatio
 
 ---
 
-## 18.6 Planetary Case Studies: Survival Engineering Beyond Earth Orbit {#sec-ch18-planetary}
+## Planetary Case Studies: Survival Engineering Beyond Earth Orbit {#sec-ch18-planetary}
 
 History's most famous spaceborne compression architectures were shaped as much by hardware emergencies and radiation physics as by rate-distortion theory:
 
@@ -165,12 +165,14 @@ Galileo's uploaded `ICT` patch (`1991–1996`) remains one of the most celebrate
 
 ## Benchmark Spotlight {#sec-ch18-benchmark}
 
+<!-- bench:query file="bench_results.parquet" filter="codec=='ffv1' and dataset_id=='spectral_sentinel2_13band_uint16' and threads==1" metric="ratio" agg="median" expected="2.112" tol="0.01" -->
+<!-- bench:query file="distortion_results.parquet" filter="codec=='bitround_zstd' and domain_metric_name=='sam_deg'" metric="domain_metric_val" agg="median" expected="0.0110" tol="0.001" -->
 Our deterministic companion checks in `code/ch18/ccsds123_and_baq.py` illustrate the quantitative levers available on spaceborne payloads:
 
 1. **In-loop near-lossless `CCSDS 123.0` (`8 × 32 × 32` `uint16` synthetic hyperspectral cube):** Moving from strictly lossless (`abs_err_limit = 0`, `6,227 B`, `2.63×`, `Linf = 0`) to `abs_err_limit = 2` (`4,041 B`, `4.05×`, `Linf = 2`) saves `35.1%` additional downlink bandwidth while strictly guaranteeing zero error accumulation across bands.
 2. **Dynamic SAR `FDBAQ` vs. fixed `BAQ` (`16 × 128` complex echoes):** Reallocating bits dynamically (`4 bits` on bright corner-reflector blocks, `2 bits` on low-SNR ocean/shadow blocks) lowers average bitrate from `3.00` to `2.75 bits/sample` while raising high-RCS target SQNR by `+5.32 dB` (`19.81 dB` vs. `14.49 dB`).
 
-In Phase 3, `bench/harness/runner.py` and `bench/codecs/wavelets_rs.py` will evaluate `CCSDS 121.0` (`libaec`), `CCSDS 122.0`, `CCSDS 123.0` (Issues 1 & 2), `BAQ`/`FDBAQ`, `LERC_ZSTD`, `ZFP`, and `JPEG 2000` across AVIRIS/EnMAP hyperspectral cubes and synthetic/Sentinel-1 SAR scenes, recording Spectral Angle Mapper (`SAM`), Spectral Information Divergence (`SID`), Equivalent Number of Looks (`ENL`), and interferometric phase error in `bench/results/bench_results.parquet` and `distortion_results.parquet` `(verify)`.
+Phase 3 corpus evaluations (`bench/results/bench_results.parquet`, `distortion_results.parquet`, and `random_access.parquet`, Chapters 25, 26, and 31) evaluate lossless and bounded-error encoders across optical spectral cubes, complex SAR, and `COG` tiles: on `13`-band `Sentinel-2`, multiband predictors lead lossless density (`ffv1` `2.11x`, `jp2k_53` `2.09x`, `pcodec` `2.06x`); on the `224`-band `BSQ` cube, uncompressed `gtiff_none` triggers `226` HTTP `GET`s vs. `5` `GET`s under compressed `gtiff_zstd_9`/`gtiff_deflate` (`6` `GET`s for `lzw`/`packbits`, and `2` `GET`s on standard 1–3-band 2D `COG`s, while `INTERLEAVE=PIXEL` `BIP` serves as an analytical single-fetch rule in Chapter 31); and on SAR/spectral metrics, `bitround_zstd` holds `sam_deg = 0.0110 deg` and `phase_coherence_err = 2.77e-10` while `gtiff_lerc` holds `1.64e-9`.
 
 ---
 
@@ -250,5 +252,4 @@ Run the unit tests locally with:
 
 ## References {#sec-ch18-references}
 
-::: {#refs}
-:::
+All primary works cited in this chapter are consolidated in the book's [References](../references.qmd) chapter (see also [Appendix J](../appendices/app-j-bibliography.qmd) for curated further reading).

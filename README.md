@@ -12,7 +12,7 @@ An open, reproducible **Quarto** handbook (44 chapters across 11 Parts, Front Ma
 - `_quarto.yml`, `index.qmd`, `book/` — Quarto Book source (`.qmd` + `.bibtex`).
 - `research/` — 23 primary-source research dossiers (`r-*.md`) with 100% clickable primary links.
 - `reviews/` — Independent multi-model LLM verification reports (`reviews/<model-id>/`).
-- `bench/` — Benchmark corpus generators, 8 codec families, HVS + scientific metrics, and probes.
+- `bench/` — Benchmark corpus generators (`71` datasets), `6` codec adapter modules (`85` live adapters), HVS + scientific metrics, and probes.
 - `code/`, `figures/`, `data/` — Companion code snippets, reproducible figures, and sample provenance.
 - `tools/`, `tests/` — Book, cross-reference, citation/URL, benchmark-consistency, and review QA tools.
 
@@ -37,8 +37,8 @@ quarto render            # Builds both HTML and PDF into _book/
 ### 3. QA Checks & Tests
 
 ```bash
-.venv/bin/ruff check tools tests
-.venv/bin/pytest
+.venv/bin/ruff check bench code figures tests tools
+.venv/bin/pytest tests code
 .venv/bin/python tools/build_bibliography.py
 .venv/bin/python tools/check_book.py
 .venv/bin/python tools/check_xrefs.py

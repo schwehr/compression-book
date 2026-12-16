@@ -1,5 +1,5 @@
 ---
-title: "Appendix H: Glossary of Terms, Acronyms, and Mathematical Notation"
+title: "Glossary of Terms, Acronyms, and Mathematical Notation"
 subtitle: "Cross-domain reference spanning information theory, raster codecs, containers, hardware, forensics, and neural coding"
 ---
 
@@ -9,8 +9,8 @@ This glossary consolidates core terms, acronyms, container tags, and metrics acr
 
 - **`A-law`:** Piecewise logarithmic companding law standardized in `ITU-T G.711` ($A = 87.6$) mapping wide-dynamic-range voice amplitudes into 8-bit samples.
 - **`AAC` / `AEC`:** Adaptive Entropy Coding; `libaec` implements `CCSDS 121.0-B-3` adaptive Golomb-Rice (`SZIP` lossless scientific compression).
-- **`Accuracy_Log`:** FSE table logarithm $R$ in `RFC 8878` §4.1 ($R \in [5, 9]$ for match/literal lengths, $[5, 8]$ for offsets, $[5, 6]$ for Huffman weights) [@app_h_rfc8878].
 - **`AC` Coefficients:** Non-zero-frequency `(u, v) != (0, 0)` basis coefficients inside a DCT or block transform.
+- **`Accuracy_Log`:** FSE table logarithm $R$ in `RFC 8878` §4.1 ($R \in [5, 9]$ for match/literal lengths, $[5, 8]$ for offsets, $[5, 6]$ for Huffman weights) [@app_h_rfc8878].
 - **`Adam7`:** Seven-pass 2D interlacing grid specified by `PNG` allowing progressive coarse-to-fine display over streaming connections.
 - **`ADIOS2`:** Adaptable I/O System v2 providing drop-in compression operators (`SZ3`, `ZFP`, `MGARD`) for HPC simulation workflows.
 - **`AEP` (Asymptotic Equipartition Property):** Theorem proving long i.i.d. sequences concentrate overwhelmingly in the typical set of size $\approx 2^{nH(X)}$.
@@ -72,8 +72,8 @@ This glossary consolidates core terms, acronyms, container tags, and metrics acr
 - **`CMIX`:** Experimental ultra-high-ratio lossless context-mixing archiver prioritizing compression density over runtime speed.
 - **`COG` (Cloud Optimized GeoTIFF):** `OGC 21-026` GeoTIFF layout placing all IFDs, tile indices, and pyramid overviews at file start for HTTP `Range` requests [@app_h_cog].
 - **`COIN` / `COOL-CHIC`:** Coordinate-based Implicit Neural Representation image codecs storing per-image quantized MLP weights (plus multi-resolution grids in `COOL-CHIC`).
-- **`Compressed Sensing`:** Acquiring sparse signals via $m \ll N$ incoherent random linear measurements reconstructed by $\ell_1$ minimization under Restricted Isometry (`RIP`).
 - **`CompressAI`:** Open-source PyTorch library implementing variational hyperprior and autoregressive neural image codecs.
+- **`Compressed Sensing`:** Acquiring sparse signals via $m \ll N$ incoherent random linear measurements reconstructed by $\ell_1$ minimization under Restricted Isometry (`RIP`).
 - **`Context Mixing`:** Blending predictions from dozens of specialized context models (order-$k$, match, sparse, LSTM) to drive an arithmetic coder (`PAQ`).
 - **`CRC-32` / `CRC32C`:** 32-bit cyclic redundancy checks (`CRC-32` in `PNG`/`ZIP`, Castagnoli `CRC32C` in `Zarr v3` shard indexes).
 - **`CSF` (Contrast Sensitivity Function):** Human visual bandpass sensitivity curve peaking near $2$–$5\text{ cycles/degree}$ and falling off sharply at high spatial frequencies.
@@ -124,6 +124,7 @@ This glossary consolidates core terms, acronyms, container tags, and metrics acr
 - **`Gorilla`:** High-speed floating-point time-series XOR lossless encoder storing variable-length leading/trailing zero runs.
 - **`GPUDirect Storage`:** Direct NVMe-to-GPU VRAM DMA data path bypassing host CPU bounce buffers during high-throughput compressed tensor loading.
 - **`GRIB2` (`WMO FM 92`):** World Meteorological Organization operational meteorological container packing 2D fields via grid-point, `CCSDS AEC`, or `JPEG 2000` templates.
+- **`Harmonic Inpainting`:** Replacing `NaN`/`NoData` masked cells (such as coastal land masks) with a smooth Laplacian interpolation $\nabla^2 u = 0$ prior to continuous wavelet/spline transforms (`SZ3`, `ZFP`, `SPERR`) so boundary cliffs do not trigger Gibbs ringing.
 - **`HDR` (High Dynamic Range):** Imagery exceeding standard SDR peak white ($100\text{ cd/m}^2$), coded with `PQ`, `HLG`, or scene-linear `float16`/`float32` (`OpenEXR`).
 - **`HEALPix` / `H3` / `S2`:** Hierarchical Equal-Area spherical and hexagonal/quadrilateral Discrete Global Grid Systems (`DGGS`) indexing planetary data without polar rectangular singularities.
 - **`HEIF` / `HEVC` / `H.264` / `VVC`:** Video and still-image coding standards featuring intra-block prediction, transform coding, and `CABAC`.
@@ -158,6 +159,7 @@ This glossary consolidates core terms, acronyms, container tags, and metrics acr
 ## L–M {#sec-app-h-l}
 
 - **`L2` / `L_inf` ($L_{\infty}$):** Root-mean-square energy distortion versus hard worst-case pointwise maximum absolute error bound.
+- **`Landauer Limit`:** Thermodynamic minimum energy $k_B T \ln 2 \approx 2.85 \times 10^{-21}\text{ J}$ at $300\text{ K}$ required to irreversibly erase one bit of information.
 - **`LDPC` (Low-Density Parity-Check):** Capacity-approaching linear error-correcting codes deployed in storage, space links, and Project Silica glass.
 - **`LERC` (Limited Error Raster Compression):** Esri tiled floating-point/integer codec guaranteeing strict user-defined per-pixel `MaxZError` and validity bitmasking.
 - **`libdeflate` / `zlib`:** Fast whole-buffer SIMD-tuned DEFLATE (`libdeflate`) versus classic streaming `zlib`.
@@ -175,8 +177,8 @@ This glossary consolidates core terms, acronyms, container tags, and metrics acr
 - **`Morton Z-Order`:** Coordinate bit-interleaving traversal mapping multidimensional arrays to 1D memory with dyadic quadrant locality.
 - **`MQ Coder`:** Multiplier-free binary adaptive arithmetic entropy coder standardized in `JPEG 2000` `EBCOT` and `JBIG2`.
 - **`MrSID`:** Multi-resolution Seamless Image Database proprietary geospatial wavelet format.
-- **`MSE` / `RMSE` / `MAE` / `PSNR`:** Mean Squared Error, Root Mean Squared Error, Mean Absolute Error, and Peak Signal-to-Noise Ratio (`10 log10(L^2 / MSE)`).
 - **`MS-SSIM`:** Multi-Scale Structural Similarity pooling contrast/structure comparisons across five dyadic resolution scales.
+- **`MSE` / `RMSE` / `MAE` / `PSNR`:** Mean Squared Error, Root Mean Squared Error, Mean Absolute Error, and Peak Signal-to-Noise Ratio (`10 log10(L^2 / MSE)`).
 - **`Mutual Information` ($I(X; Y)$):** Bits of statistical dependence shared between two random variables or adjacent bit planes.
 
 ## N–Q {#sec-app-h-n}
@@ -199,8 +201,8 @@ This glossary consolidates core terms, acronyms, container tags, and metrics acr
 - **`Pcodec`:** Order-preserving integer quantization, delta order selection, and vectorized binned `tANS` lossless numerical array compressor.
 - **`PCRD-opt`:** Post-Compression Rate-Distortion Optimization allocating `EBCOT` code-block truncation points across quality layers in `JPEG 2000` [@app_h_t800].
 - **`PerCo`:** Perceptual Generative Compression using vector-quantized/diffusion synthesis models at sub-$0.05\text{ bpp}$ bitrates.
-- **`Pixel Flood` / `Decompression Bomb`:** Maliciously crafted tiny compressed payloads expanding into multi-gigabyte raw allocations unless bounded (`MAX_IMAGE_PIXELS`).
 - **`PIXARLOG` / `SGILOG`:** Logarithmic `uint11`/LogLuv encoding modes in `libtiff` for high-dynamic-range imagery.
+- **`Pixel Flood` / `Decompression Bomb`:** Maliciously crafted tiny compressed payloads expanding into multi-gigabyte raw allocations unless bounded (`MAX_IMAGE_PIXELS`).
 - **`PMTiles`:** Single-file cloud-native map tile pyramid indexed via a 127-byte header and Hilbert-ordered root/leaf directories inside an initial $16\text{ KiB}$ prefetch window.
 - **`PNG` (`W3C Third Edition`):** Royalty-free lossless raster format combining 2D row filters (`0`–`4`) with `DEFLATE` compression and `cICP` color metadata.
 - **`PPM` (Prediction by Partial Matching):** Adaptive variable-order Markov context statistical compressor.
@@ -249,8 +251,8 @@ This glossary consolidates core terms, acronyms, container tags, and metrics acr
 - **`VarDCT` / `Modular`:** JPEG XL's dual coding modes combining variable-block-size `XYB` DCT (`VarDCT`) with integer lossless/squeeze context coding (`Modular`).
 - **`VIF` (Visual Information Fidelity):** Information-theoretic full-reference perceptual metric ($\mathrm{VIF} \ge 0$, $= 1$ for identical images, $> 1$ possible under contrast enhancement).
 - **`VMAF`:** Video Multimethod Assessment Fusion combining `VIF`, `DLM`, and temporal motion (`Motion`/`Motion2`) via an SVM regressor.
-- **`VQ` (Vector Quantization):** Jointly quantizing blocks of $d$ samples onto Voronoi cells, closing the $0.2546\text{ bits/sample}$ Gish–Pierce space-filling gap.
 - **`VP8` / `VP8L`:** Lossy (`DCT`) and lossless (4 spatial/color/subgreen/palette transforms + backward-reference LZ77) codecs inside `WebP`.
+- **`VQ` (Vector Quantization):** Jointly quantizing blocks of $d$ samples onto Voronoi cells, closing the $0.2546\text{ bits/sample}$ Gish–Pierce space-filling gap.
 - **`Warp Divergence`:** GPU SIMD penalty incurred when adjacent threads inside a 32-thread warp follow differing variable-length Huffman/arithmetic bit-consumption paths.
 - **`Wavelet Lifting`:** In-place split-predict-update factorization enabling exact integer-to-integer reversible transforms (`CDF 5/3`).
 - **`Wuffs`:** Memory-safe zero-unsafe-pointer programming language ("Wrangling Untrusted File Formats Safely") proving bounds safety at compile time for `PNG`/`GIF`/`DEFLATE`/`JPEG` decoders.
@@ -264,5 +266,4 @@ This glossary consolidates core terms, acronyms, container tags, and metrics acr
 
 ## References {#sec-app-h-references}
 
-::: {#refs}
-:::
+All primary works cited in this appendix are consolidated in the book's [References](../references.qmd) chapter (see also [Appendix J](app-j-bibliography.qmd) for curated further reading).

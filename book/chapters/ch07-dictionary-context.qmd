@@ -1,11 +1,11 @@
 ---
-title: "Chapter 7: Run-Length, Dictionary, and Context-Modeling Compressors"
+title: "Run-Length, Dictionary, and Context-Modeling Compressors"
 subtitle: "Part II — Core Building Blocks: Entropy Coding, Dictionaries, Predictors, and Transforms"
 ---
 
 **In this chapter.** You will learn how compression moves beyond coding isolated symbols one at a time to exploiting repeating sequences, runs, and multi-symbol context. Starting from everyday dictionary intuition and a hand-worked trace of **`LZ77`**, **`LZW`**, and **`BWT` + `MTF`**, we examine **Run-Length Encoding (RLE / `PackBits`)**, 1D/2D **bi-level facsimile and document standards** (`CCITT T.4 MH`, `T.6 MMR`, `JBIG1`, `JBIG2`), sliding-window and trie dictionary algorithms (**`LZ77`**, **`LZ78`**, **`LZW`**, **`LZSS`**, **`LZMA`**), **block-sorting and statistical context models** (**`BWT`**, **`PPM`**, **`PAQ`/`CMIX`** `[*]`), and modern high-throughput compressors (**`LZ4`**, **`Zstandard`**), exposing why 2D rasters defeat naive 1D sliding windows unless preceded by a spatial predictor. Designed for Track A (Linear Core), Track D (Security & Preservation), and Track E (Full Reference), this chapter connects entropy coding (Chapter 6) to spatial predictors (Chapter 8) and bi-level/TIFF ecosystems (Chapters 13–14).
 
-## 7.1 Core Intuition: Replacing Repeated Phrases with Back-References {#sec-ch07-intuition}
+## Core Intuition: Replacing Repeated Phrases with Back-References {#sec-ch07-intuition}
 
 In Chapter 6, entropy coders treated each symbol as an independent draw from a static probability table: `"A"`, then `"B"`, then `"A"`, then `"C"`. Yet real data—text, UI screenshots, indexed land-cover maps, and byte-shuffled rasters—contains **sequential correlation**: `"AB"` is far more likely to be followed by `"AB"` again than by `"XZ"`, and a map of lakes contains runs of `100` identical `water` pixels in a row!
 
@@ -21,7 +21,7 @@ Dictionary and context compressors exploit those multi-symbol patterns through t
 
 ---
 
-## 7.2 Worked Example: Tracing `LZ77`, `LZW`, and `BWT + MTF` on `"ABABABABCABABABC"` {#sec-ch07-worked}
+## Worked Example: Tracing `LZ77`, `LZW`, and `BWT + MTF` on `"ABABABABCABABABC"` {#sec-ch07-worked}
 
 Let us trace three iconic non-probabilistic stages by hand on the 16-byte sequence `S = "ABABABABCABABABC"`, verifying every step against `code/ch07/dictionary_bwt_demo.py`.
 
@@ -70,9 +70,9 @@ Let us trace **why `BWT` inversion works** on a 6-byte toy string `S = "BANANA"`
 
 ---
 
-## 7.3 RLE, `PackBits`, and Bi-Level Facsimile Coding (`CCITT T.4/T.6`, `JBIG`, `JBIG2`) {#sec-ch07-rle-fax}
+## RLE, `PackBits`, and Bi-Level Facsimile Coding (`CCITT T.4/T.6`, `JBIG`, `JBIG2`) {#sec-ch07-rle-fax}
 
-### 7.3.1 `PackBits` and Byte RLE
+### `PackBits` and Byte RLE
 
 Macintosh / TIFF **`PackBits`** (`COMPRESSION=32773`, Chapter 14) solves RLE's worst-case expansion trap (where random alternating bytes double in size if every byte carries a `count=1` prefix) using a signed 8-bit control byte `n`:
 * `0 <= n <= 127`: copy the next `n + 1` literal bytes verbatim (`1..128` bytes), bounding incompressible noise expansion to just `1/128 = 0.78%`!
@@ -81,7 +81,7 @@ Macintosh / TIFF **`PackBits`** (`COMPRESSION=32773`, Chapter 14) solves RLE's w
 
 Notice two operational limits of `PackBits` on modern scientific rasters: first, `PackBits` runs strictly per-row without cross-row memory, so a `2`-pixel repeating checkerboard (`0x00 0xFF 0x00 0xFF`) or `16`-bit integer ramp (`0x00 0x01 0x00 0x02`) contains zero `1`-byte repeats and stays uncompressed (`~1.01×` expansion!). Second, unlike `TGA` or `BMP` RLE variants that encode `24`-bit or `32`-bit pixel runs, `PackBits` operates strictly at 8-bit byte granularity, making it unsuitable for `RGB` or `float32` imagery. Keep `PackBits` strictly for reading legacy scanned/paletted TIFFs; replace it with `DEFLATE` or `Zstd` in new pipelines.
 
-### 7.3.2 1D and 2D Bi-Level Coding: `CCITT T.4`, `T.6`, `JBIG1`, and `JBIG2`
+### 1D and 2D Bi-Level Coding: `CCITT T.4`, `T.6`, `JBIG1`, and `JBIG2`
 
 Scanned engineering drawings, blueprints, faxes, and binary land/cloud masks compress extraordinarily well with specialized 1-bit codecs (Chapter 13):
 
@@ -95,7 +95,7 @@ Scanned engineering drawings, blueprints, faxes, and binary land/cloud masks com
 
 ---
 
-## 7.4 Sliding Windows, Tries, and Markov Models: `LZ77`, `LZ78`/`LZW`, `LZSS`, and `LZMA` {#sec-ch07-theory}
+## Sliding Windows, Tries, and Markov Models: `LZ77`, `LZ78`/`LZW`, `LZSS`, and `LZMA` {#sec-ch07-theory}
 
 In 1978, Ziv and Lempel proved `LZ78` asymptotically optimal for any stationary ergodic source [@ch07_ziv1978], and Wyner and Ziv (1994) later proved the same universal asymptotic optimality for sliding-window `LZ77` [@ch07_wyner1994], without requiring prior source probabilities:
 
@@ -128,9 +128,9 @@ Separating base magnitude (Huffman-coded) from low-entropy fine offset bits keep
 
 ---
 
-## 7.5 Block-Sorting and Statistical Context Models: `BWT`, `PPM`, and `PAQ` [*] {#sec-ch07-bwt-ppm-paq}
+## Block-Sorting and Statistical Context Models: `BWT`, `PPM`, and `PAQ` [*] {#sec-ch07-bwt-ppm-paq}
 
-### 7.5.1 Burrows-Wheeler Transform (`BWT`)
+### Burrows-Wheeler Transform (`BWT`)
 
 Introduced by Burrows and Wheeler in 1994 (`SRC-124`) [@ch07_burrows1994bwt], `BWT` is a **zero-compression reversible permutation** of a $N$-byte block that groups bytes sharing identical *following* contexts together!
 * Sort all $N$ cyclic shifts of block $S$ (`suffix array` construction in $O(N)$ worst-case time via `SA-IS` induced sorting—critical because naive quicksort degrades to $O(N^2)$ on blocks containing long repeating runs!). In fact, `bzip2` applies an **Initial Run-Length Pre-pass (`RLE1`)** before `BWT` (collapsing runs of `4..255` identical bytes into `4` bytes + `1` count byte) specifically to bound pathological worst-case suffix-sorting runtime on blank masks or constant margins.
@@ -140,13 +140,13 @@ Introduced by Burrows and Wheeler in 1994 (`SRC-124`) [@ch07_burrows1994bwt], `B
 
 Notice why `BWT` was once king of archival rasters and text in the late 1990s–2000s, yet declined relative to `Zstd` and `LZMA`: `BWT` cannot easily run in a streaming fixed-RAM pipeline without buffering an entire `100–900 kB` block in memory for both encode and decode, and its `LF`-mapping scatter-reads hit DRAM latency walls on modern multi-gigabyte-per-second CPUs.
 
-### 7.5.2 Prediction by Partial Matching (`PPM`) and Context Mixing (`PAQ` / `CMIX`)
+### Prediction by Partial Matching (`PPM`) and Context Mixing (`PAQ` / `CMIX`)
 
 Whereas `LZ77` searches only for *exact* repeating strings, statistical context models estimate the probability $P(x_t \mid x_{t-k}, \dots, x_{t-1})$ directly and feed it to an arithmetic coder:
 * **`PPM` (Cleary & Witten, 1984)** [@ch07_cleary1984ppm]: Looks up the longest matching order-$k$ context ($k \le 5..16$). If $x_t$ has appeared in that context, it emits its empirical probability; otherwise it emits an **escape** token and backs off to order $k-1$ (with exclusion so symbols already ruled out at order $k$ receive zero probability mass at $k-1$). Variants (`PPMA`, `PPMB`, `PPMC`, `PPMD`, `PPMII`) differ primarily in how much pseudo-count mass they reserve for unseen escape events ($p_{\text{esc}} \propto \frac{u}{n + u}$ where $u$ is unique symbols observed in that context). On small text, categorical maps, or structured headers, `PPM` often beats `DEFLATE` and `Zstd` cleanly by modeling conditional byte transitions directly; its operational bottleneck is maintaining millions of context trie nodes in DRAM (`16–256 MiB` heap per stream) with pointer-heavy cache misses during both encode and decode.
 * **Context Mixing (`PAQ`, Matt Mahoney)** [@ch07_mahoney_paq]: Pushes compression near empirical Kolmogorov limits by decomposing compression to **bit-level prediction** across hundreds of heterogeneous models simultaneously—order-$n$ bit contexts, 2D *stride/image row contexts* (matching pixels directly above and diagonally in uncompressed rasters!), match models, and sparse contexts. Each model emits a probability $p_i \in (0, 1)$, transformed into log-odds $x_i = \operatorname{stretch}(p_i) = \ln(p_i / (1 - p_i))$, combined via online logistic regression $\sigma(\sum_i w_i x_i)$, and updated immediately after seeing the true bit $y \in \{0, 1\}$ (`w_i <- w_i + eta * (y - p_mix) * x_i`) before feeding an arithmetic coder! Although `PAQ`/`CMIX` runs `100×–1000×` slower than `Zstd`, it serves as our empirical yardstick for how close practical codecs sit to true statistical redundancy bounds (Chapter 42).
 
-### 7.5.3 Comparative Dictionary & Context Ecosystem
+### Comparative Dictionary & Context Ecosystem
 
 | Algorithm / Codec | Matching / Modeling Core | Window / Block Memory | Entropy Stage | Ideal Raster / Scientific Use |
 | :--- | :--- | :--- | :--- | :--- |
@@ -162,20 +162,20 @@ Whereas `LZ77` searches only for *exact* repeating strings, statistical context 
 
 ---
 
-## 7.6 Modern High-Throughput LZ (`LZ4`, `Zstandard`) and Why 2D Rasters Defeat Naive 1D Windows {#sec-ch07-lz4-zstd}
+## Modern High-Throughput LZ (`LZ4`, `Zstandard`) and Why 2D Rasters Defeat Naive 1D Windows {#sec-ch07-lz4-zstd}
 
 Modern systems codecs (`LZ4` [@ch07_lz4_repo] and `Zstandard` [@ch07_zstd_repo]) redesign `LZ77` around CPU branch predictors, wide loads, and entropy separation:
 
 * **`LZ4` (Yann Collet)**: Omits Huffman/ANS entropy coding entirely. Every token begins with a 1-byte `token` (`4-bit literal_len | 4-bit match_len - 4`), optional `255`-saturating additive extra length bytes, raw literal bytes, and a fixed 16-bit little-endian match offset (`<= 64 KiB` window). Because decoding copies 8-byte/16-byte chunks with zero bit-unpacking or Huffman lookups, `LZ4` hits **multi-GB/s per core**---saturating DRAM and NVMe buses effortlessly (Chapter 21 `Blosc2`).
 * **`Zstandard` (`Zstd`, `RFC 8878`)** [@ch07_zstd_repo]: Separates decoded literals (`Huffman` coded, 4 parallel streams) from `(literal_length, offset, match_length)` sequences (`FSE`/`tANS` coded, Chapter 6), adds a **3-slot repeat-offset cache** (`rep1, rep2, rep3`---mirroring `LZMA`'s stride trick so 2D scanlines or structured `RGB`/`RGBA` pixels reference row-above matches in 1–2 bits!), and scales cleanly across strategies from levels `1..2` (`fast`), `3..4` (`dfast`), `5` (`greedy`), `6..7` (`lazy`), `8..12` (`lazy2`), `13..15` (`btlazy2`), `16..17` (`btopt`), and `18` (`btultra`) up to levels `19..22` (`btultra2` binary-tree optimal parsing).
 
-### 7.6.1 `Zstandard` Frame Anatomy and Pre-Trained Dictionaries
+### `Zstandard` Frame Anatomy and Pre-Trained Dictionaries
 
 Every standard `Zstd` frame begins with the 4-byte little-endian magic number `0xFD2FB528` (`28 B5 2F FD`), followed by a 1-byte **Frame Header Descriptor** (`Single_Segment_Flag`, `Content_Checksum_Flag`, optional `Dictionary_ID`), an optional `Window_Descriptor` byte encoding window size $(1 \ll (10 + \text{exponent})) + \text{mantissa} \cdot (1 \ll (7 + \text{exponent}))$, and a sequence of blocks whose **uncompressed** size (`Block_Maximum_Size`) is capped at $\min(\text{Window\_Size}, 128\text{ KiB})$ per `RFC 8878` §3.1.1.2.3--4 (keeping decoder ring-buffer memory predictable and enabling seekable multi-frame wrappers). When `Content_Checksum_Flag = 1`, `Zstd` appends the low 32 bits of an **`XXH64`** digest at frame end for fast integrity verification.
 
 Furthermore, for fleets of tiny `1 KiB`–`16 KiB` raster chips, telemetry headers, or JSON STAC records that are individually too short for `LZ77` to warm up a dictionary, `Zstd --train` builds a shared **pre-trained dictionary** (`<= 112,640 B` / `110 KiB` default in `zstd`) containing common header motifs and entropy tables. Passing that shared dictionary to `Zstd` lets each tiny tile reference cross-file patterns from byte `0`, frequently improving compression ratio substantially on small messages!
 
-### 7.6.2 Why 2D Rasters Defeat Naive 1D Windows
+### Why 2D Rasters Defeat Naive 1D Windows
 
 Recall `demo_2d_vertical_lz_trap()` in `code/ch07/dictionary_bwt_demo.py`: even on a clean `128 × 128` row-constant vertical linear ramp (`16,384` bytes), raw `Zstd` emits `232` bytes (`128` distinct row patterns), whereas adding a 1-line `Up` row-difference filter drops output to **`23` bytes** ($10\times$ smaller)! On general 2D and 3D rasters, three geometric obstacles defeat naive 1D sliding windows simultaneously:
 1. **Scanline Stride Reaches or Exceeds Hash-Window Reach**: On an `8192 × 8192` `float32` elevation model, a single scanline spans `32,768` bytes---sitting *right at* `DEFLATE`'s `32 KiB` window ceiling (`1..32,768` bytes in `RFC 1951`); on a `16384 × 16384` `float32` raster (`65,536` bytes/row), `(r-1, c)` lies strictly outside `DEFLATE`'s `32 KiB` window and cannot be matched at all!
@@ -190,7 +190,8 @@ Recall `demo_2d_vertical_lz_trap()` in `code/ch07/dictionary_bwt_demo.py`: even 
 
 ## Benchmark Spotlight {#sec-ch07-benchmark}
 
-*Phase 3 runs (`bench/results/bench_results.parquet`) will compare `PackBits`, `CCITT3`/`CCITT4`, `JBIG2`, `LZW`, `DEFLATE` (`zlib` vs `libdeflate`), `LZ4`, `ZSTD` (levels `1`, `9`, `22`), and `LZMA` across `example_grid` and all 15 corpus domains—specifically isolating the exact compression gain when `PREDICTOR=1/2/3` is toggled on and off (verify).*
+<!-- bench:query file="bench_results.parquet" filter="codec=='blosc2_lz4_shuffle' and dtype=='float32' and threads==1" metric="dec_mb_s" agg="median" expected="2413.9" tol="20.0" -->
+*Phase 3 runs (`bench/results/bench_results.parquet`, Chapters 24–25) quantify this complete dictionary hierarchy across `50` datasets (`1T` medians): `gtiff_packbits` expands arrays to **`0.992x`**, `gtiff_lzw` reaches **`1.623x`**, `gtiff_deflate` hits **`3.352x`** (`72.5 MB/s` enc / `334.6 MB/s` dec), `gtiff_zstd_1` improves both density and speed (**`3.754x`**, `329.9 MB/s` enc / `518.1 MB/s` dec), `gtiff_zstd_9` raises ratio to **`4.415x`**, and extreme `gtiff_zstd_22` collapses write speed to **`2.2 MB/s`** (`72x` slower than level `9`), while specialized `gtiff_ccittfax4` leads bi-level CAD at **`367.18x`** (`1,456.7 MB/s` dec).*
 
 From our executed companion check (`code/ch07/dictionary_bwt_demo.py`):
 * `LZ77` reduced 16 bytes of `"ABABABABCABABABC"` to **4 tokens** via overlap matching (`(2, 6, 'C')` and `(7, 7, None)`).
@@ -261,5 +262,4 @@ Extend `demo_2d_vertical_lz_trap()` with a 1-LSB uniform random noise overlay (`
 
 ## References {#sec-ch07-references}
 
-::: {#refs}
-:::
+All primary works cited in this chapter are consolidated in the book's [References](../references.qmd) chapter (see also [Appendix J](../appendices/app-j-bibliography.qmd) for curated further reading).

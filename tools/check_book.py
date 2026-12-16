@@ -95,8 +95,10 @@ def check_generic_qmd(path: Path, require_front_matter: bool = True) -> list[str
     if require_front_matter:
         if meta is None:
             errors.append(f"{path.name}: missing YAML front matter")
-        elif not meta.get("title"):
-            errors.append(f"{path.name}: YAML front matter missing 'title'")
+        elif not meta.get("title") and not re.search(
+            r"^#\s+.+", strip_code_blocks(body), re.MULTILINE
+        ):
+            errors.append(f"{path.name}: missing 'title' in YAML front matter or body H1 heading")
     if not body.strip():
         errors.append(f"{path.name}: empty document body")
     return errors

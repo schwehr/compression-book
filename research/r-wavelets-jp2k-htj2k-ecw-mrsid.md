@@ -97,7 +97,7 @@ Verified directly from [`uclouvain/openjpeg/src/lib/openjp2/j2k.h`](https://gith
 *   **MrSID (LANL → LizardTech → Extensis [2018] → Monotype [2024] → [GeoWGS84 Corp.](https://www.lizardtech.com/) [Nov 2025]; [LoC MG2 `fdd000031`](https://www.loc.gov/preservation/digital/formats/fdd/fdd000031.shtml), [LoC MG3 `fdd000184`](https://www.loc.gov/preservation/digital/formats/fdd/fdd000184.shtml)):** Multi-resolution wavelet pyramid with embedded spatial indexing.
     *   **MG2 (1998):** 2 GB file limit; 8-bit grayscale or 24-bit RGB (`fdd000031`).
     *   **MG3 (2003–2004 era):** Lifted 2 GB limit; added lossless compression, composite multi-image files, and AOI/crop optimization (`fdd000184`).
-    *   **MG4 (2009–2010 era):** Added multispectral/hyperspectral support, alpha transparency channels, and 3D LiDAR point-cloud compression (`fdd000184`, 2010 MG4 White Paper).
+    *   **MG4 (2009–2010 era):** Added multispectral/hyperspectral support, alpha transparency channels, and 3D lidar point-cloud compression (`fdd000184`, 2010 MG4 White Paper).
 
 ---
 

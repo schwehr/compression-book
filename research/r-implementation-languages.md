@@ -107,7 +107,7 @@ This dossier catalogs primary upstream repositories, compiler/ABI contracts, SIM
 | **Go** | `klauspost/compress` | Memory-safe + GC | Plan 9 Go assembly (`avx2`/`bmi2`) | Pure-Go fast; CGo FFI adds per-call scheduling cost | High pure-Go server throughput (`S3`/HTTP) without C CVEs; GC pauses on huge reusable scratch buffers if not pooled (`sync.Pool`) |
 | **Java / JVM** | `NetCDF-Java`, `Bio-Formats`, `zstd-jni` | Memory-safe + GC | OpenJDK Panama Vector API (`JEP 338` / `JEP 508` JDK 25) or JNI C libs | Pure-JVM zero deploy friction vs. JNI native `.so` packaging | Bounds checks & lack of unsigned primitives (`uint8`/`uint16` sign-extension traps) slow tight bit-loops without Vector API / JNI |
 | **C# / .NET** | `SixLabors.ImageSharp`, `System.IO.Compression` | Memory-safe (`Span<T>`) + GC | `System.Runtime.Intrinsics` (`Avx2`/`AdvSimd`) | Clean NuGet managed deployment | `Span<T>` eliminates slice allocations; matches native C closely on vectorized pixel loops |
-| **Python / Cython / Numba / Julia** | `imagecodecs`, `numcodecs`, `Cython`, `CodecZlib.jl` | Memory-safe host | Delegates hot loops to C/C++/Rust/LLVM | `NumPy` buffer protocol (`Py_buffer`) enables zero-copy views | Pure Python bit-loops are $50\text{–}500\times$ (verify) slower than C; use only as orchestrator over native `imagecodecs`/`zarr` buffers |
+| **Python / Cython / Numba / Julia** | `imagecodecs`, `numcodecs`, `Cython`, `CodecZlib.jl` | Memory-safe host | Delegates hot loops to C/C++/Rust/LLVM | `NumPy` buffer protocol (`Py_buffer`) enables zero-copy views | Pure Python `QOI`-like/`rle_delta` loops measure `59x–280x` slower (`4.8–6.6 MB/s` vs. `378–1,357 MB/s` C/Rust in Phase 3 `lang_comparison.parquet`); use only as orchestrator over native `imagecodecs`/`zarr` buffers |
 | **JS / TS / Wasm** | `geotiff.js`, `Esri/lerc` JS/Wasm, `openjphjs` | Sandboxed linear memory | WebAssembly 2.0 128-bit SIMD (`v128`) | Zero-install browser execution via Emscripten / `wasm-bindgen` | Sandboxed untrusted decoding in browser; 4 GB 32-bit Wasm linear memory limit (`wasm32`) restricts giant cubes |
 | **CUDA / HIP / WGSL** | `nvCOMP`, `cuSZ`, `hipCOMP-core`, `WGSL` | Manual GPU pointer bounds | SIMT warps / wavefronts / compute workgroups | Host-device PCIe copy + driver runtime | Highest parallel bandwidth; bit-serial Huffman/LZ77 suffers warp divergence |
 | **Verilog / SV / VHDL / HLS** | `Vitis_Libraries`, `SHyLoC 2.0` | Static hardware registers/BRAM | Cycle-pipelined spatial/temporal parallelism | Synthesizes to FPGA bitstream or ASIC GDSII | Lowest `pJ/pixel` & deterministic latency; longest verification cycle |
@@ -116,11 +116,11 @@ This dossier catalogs primary upstream repositories, compiler/ABI contracts, SIM
 
 ---
 
-## 5. Open Verification Items
+## 5. Reconciled Verification Notes
 
-1. **Exact pure-Python vs. C `DEFLATE`/`LZ4`/`QOI` slowdown multiplier (`50–500×`) (verify):** Replace range placeholder with actual Phase 3 measured `lang_comparison.parquet` ratios from `bench/probes/lang_compare.py`.
-2. **Latest OpenJDK Vector API JEP status (`JEP 508` in JDK 25) (verify):** Confirm whether a newer JDK release updates the Vector API JEP number before final Ch 28 publication.
-3. **Exact `Wuffs` vs. `libpng` / `zlib-rs` vs. `zlib` benchmark methodology (verify):** Cite primary benchmark harnesses in `google/wuffs` and `trifectatechfoundation/zlib-rs` READMEs or measure directly via `lang_compare.py` in Phase 3.
+1. **Measured Python vs. C/Rust slowdown (`bench/results/lang_comparison.parquet`):** Measured directly in Phase 3 (`Chapter 28`): pure CPython (`Python 3.13.18`) encodes `qoi_like` at `6.45 MB/s` vs. C (`378.1 MB/s`, `59x`) and `rle_delta` at `4.84 MB/s` vs. Rust (`1,356.6 MB/s`, `280x`) / C+AVX2 (`1,242.8 MB/s`, `257x`).
+2. **OpenJDK Vector API JEP status:** `JEP 508` (Vector API Tenth Incubator, JDK 25) confirmed current in `Chapter 28`.
+3. **Memory-safe `Wuffs` and `zlib-rs` primary benchmarks:** Linked directly to upstream suites ([`google/wuffs`](https://github.com/google/wuffs) and [`trifectatechfoundation/zlib-rs`](https://github.com/trifectatechfoundation/zlib-rs)) in `Chapter 27` & `Chapter 28`.
 
 ---
 

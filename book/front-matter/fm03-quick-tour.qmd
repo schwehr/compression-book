@@ -1,11 +1,12 @@
 ---
-title: "Visual Quick-Start Tour"
 subtitle: "Front Matter (FM-3) — Empirical Benchmarks, Diagnostic Patterns, and Failure Modes at a Glance"
 ---
 
+# Visual Quick-Start Tour {.unnumbered}
+
 Before diving into `44` chapters of mathematical derivations, bitstream diagrams, and C/Rust optimization details, take a five-minute visual tour through the real empirical landscape of raster and multidimensional matrix compression. Every figure on this page is generated deterministically from our Phase 3 `--profile=full` benchmark suite (`bench/results/`, `run_id = 20261216T014044Z_5362d8c0`).
 
-## FM-3.1 Five Representative Domains at a Glance {#sec-fm03-domains}
+## FM-3.1 Five Representative Domains at a Glance {#sec-fm03-domains .unnumbered}
 
 Compression ratios do not live around a single "typical 3:1" average—they span more than **two orders of magnitude** depending on signal physics (@fig-fm03-corpus-entropy).
 
@@ -23,21 +24,21 @@ Inspect five contrasting physical regimes captured across our corpus (`Appendix 
 4. **Continuous Floating-Point Terrain & Ocean Grids (`04_elevation_dem` `1.75x`, `14_ocean_flow_hycom` `2.38x`):** Unpredictable low-order IEEE-754 mantissa bits cap general byte compressors (`gtiff_zstd_9` on `float32`: `1.14x`), rewarding numeric predictors (`pcodec`: **`1.737x` `float32`** lossless) or error-bounded scientific codecs (`sz3` **`3.761 bpp`**, `zfp_accuracy` **`linf = 0.0027`**).
 5. **Wrapped Phase & Stochastic Noise (`05_geophysical_insar` `1.11x`, `01_noise_suite` `1.08x`):** Branch-cut phase wraps ($\pm\pi$) and sensor shot noise defeat naive spatial predictors completely (`Chapter 21` & `Chapter 23`).
 
-## FM-3.2 Side-by-Side Compression Gallery Across Six Codecs {#sec-fm03-gallery}
+## FM-3.2 Side-by-Side Compression Gallery Across Six Codecs {#sec-fm03-gallery .unnumbered}
 
 Rather than comparing codecs on mixed data types, @fig-fm03-lossy-rd stratifies empirical rate-distortion curves cleanly into **image/perceptual codecs** (left panel) versus **scientific error-bounded codecs** (right panel).
 
 ![Lossy rate-distortion curves stratified by family (`bench/results/distortion_results.parquet`), contrasting `uint8`/`uint16` perceptual image codecs (left: `avif`, `jxl_vardct`, `webp_lossy`, `jpeg1_444`, `jp2k_97_rlcp`, `htj2k`) against `float32`/`float64` scientific error-bounded codecs (right: `sz3`, `sperr`, `gtiff_lerc_zstd`, `zfp_accuracy`, `bitround_zstd`).](../../figures/ch26/lossy_rd_curves.svg){#fig-fm03-lossy-rd}
 
 Look closely at six architectural archetypes contrasted throughout this book:
-* **`gtiff_zstd_9` (`4.42x` overall lossless, `494 MB/s` dec):** The everyday Cloud Optimized GeoTIFF (`COG`) workhorse when paired with `PREDICTOR=2` (integers) or `PREDICTOR=3` (floats).
+* **`gtiff_zstd_9` (`4.42x` overall lossless at default `PREDICTOR=1`, `494 MB/s` dec):** The everyday Cloud Optimized GeoTIFF (`COG`) workhorse—and in production, always add `PREDICTOR=2` (integers) or `PREDICTOR=3` (floats) so floating-point arrays do not stall near `1.14x`.
 * **`webp_lossless` / `PNG Filter 4` (`99.90x` `9`-dataset lossless `uint8` subset / `40.48x` `uint8`):** Web-native lossless champions for sharp UI chrome and palette graphics (`Chapter 13`).
 * **`AVIF` & `JPEG XL VarDCT` (`0.099 bpp` @ `43–49 dB`):** Next-generation perceptual leaders achieving transparent visual fidelity far below legacy `JPEG-1` (`Chapter 15` & `Chapter 26`).
 * **`HTJ2K` (`ISO/IEC 15444-15`, `248 MB/s` lossless dec):** Delivers **`6.6x`** faster decoding than classical `OpenJPEG` while supporting multi-resolution byte-range streaming (`RLCP`/`RPCL`, `Chapter 16`).
 * **`Pcodec` (`1.74x` `float32`, `1,124 MB/s` dec) & `Blosc2` (`2,414 MB/s` `LZ4+Shuffle`):** Array-native lossless engines exploiting numeric magnitude structure and SIMD cache locality (`Chapter 21` & `Chapter 28`).
 * **`SZ3` (`3.76 bpp` `f32`) & `LERC_ZSTD` (`5.56 bpp` `f32`):** Error-bounded floating-point compressors cutting scientific archives `6x`–`10x` while preserving strict pointwise bounds—and `LERC` handles coastal `NaN` masks natively (`Chapter 17` & `Chapter 22`).
 
-## FM-3.3 Spotting Lossless Limits, Ringing, Blocking, Overshoot, and Scientific Failure {#sec-fm03-visual-failures}
+## FM-3.3 Spotting Lossless Limits, Ringing, Blocking, Overshoot, and Scientific Failure {#sec-fm03-visual-failures .unnumbered}
 
 Visual similarity (`SSIM > 0.98`) never guarantees scientific safety or fast random access. @fig-fm03-overshoot and @fig-fm03-random-access highlight the two fastest ways real production pipelines fail silently:
 
