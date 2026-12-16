@@ -113,7 +113,7 @@ For scientific matrices in `float16`, `bfloat16`, `float32`, and `float64`, abso
 
 Pointwise relative error is defined as:
 $$\mathrm{rel\_err}_i = \frac{|\hat{x}_i - x_i|}{|x_i|},$$
-which requires an explicit guard when $|x_i| = 0$ or $|x_i| < \tau_{\text{floor}}$ (either masking near-zero samples or using symmetric/hybrid relative error $|\hat{x}_i - x_i| / \max(|x_i|, \tau_{\text{floor}})$). Note that `CCSDS 123.0-B-2` [@ch10_ccsds123b2] defines absolute error bounds ($|e_i| \le a_z$) and sample-magnitude relative bounds ($|e_i| \le \lfloor r_z |\tilde{s}| / 2^D \rfloor$), whereas `SZ3` [@ch10_liang2023sz3] supports absolute (`ABS`), value-range relative (`REL`, $|e_i| \le \epsilon_r (x_{\max} - x_{\min})$), and pointwise relative (`PW_REL`, $|e_i| \le \epsilon_{\text{pw}} |x_i|$) modes.
+which requires an explicit guard when $|x_i| = 0$ or $|x_i| < \tau_{\text{floor}}$ (either masking near-zero samples or using symmetric/hybrid relative error $|\hat{x}_i - x_i| / \max(|x_i|, \tau_{\text{floor}})$). Note that `CCSDS 123.0-B-2` [@ch10_ccsds123b2] defines absolute error bounds ($|e_i| \le a_z$) and sample-magnitude relative bounds ($|e_i| \le \lfloor r_z |\tilde{s}| / 2^D \rfloor$), whereas `SZ3` [@ch10_liang2023sz3] supports absolute (`ABS`) and value-range relative (`REL`, $|e_i| \le \epsilon_r (x_{\max} - x_{\min})$) bounds, their `ABS_AND_REL` / `ABS_OR_REL` combinations, and target-`PSNR` and $L_2$-norm modes [@ch10_sz3_repo]. `SZ3`'s error-bound enumeration has no pointwise relative mode ($|e_i| \le \epsilon_{\text{pw}} |x_i|$), so do not assume one when porting settings from other compressors.
 
 ### Exact Floating-Point ULP Error
 
@@ -170,7 +170,7 @@ In real production pipelines, images and geospatial rasters are rarely compresse
 ## Benchmark Spotlight {#sec-ch10-benchmark}
 
 <!-- bench:query file="distortion_results.parquet" filter="codec=='exr_pxr24'" metric="psnr" agg="median" expected="119.48" tol="0.5" -->
-In our companion benchmark suite (`bench/metrics/math_metrics.py` and `bench/results/distortion_results.parquet`), every lossy sweep across the 15 domain categories and extended `example_grid` records the full mathematical distortion vector simultaneously—$L_\infty$, `MAE`, `RMSE`, `NRMSE`, `PSNR`, `Bias`, `max_ulp`, `mean_ulp`, and `psd_err`—instead of relying on `PSNR` alone.
+In our companion benchmark suite (`bench/metrics/math_metrics.py` and `bench/results/distortion_results.parquet`), every lossy sweep across the 15 domain categories and extended `example_grid` records a mathematical distortion vector—$L_\infty$, `MAE`, `RMSE`, `NRMSE`, `PSNR`, `max_ulp`, and `psd_err`—instead of relying on `PSNR` alone. (`compute_math_metrics` also returns `bias` and `mean_ulp`, but those two are not columns of the released `distortion_results.parquet`.)
 
 | Codec Family & Mode | Expected $L_\infty$ Contract | Expected `PSD` Signature | Measured `ULP` / Error Profile (`distortion_results.parquet`, Phase 3) |
 | :--- | :--- | :--- | :--- |
@@ -188,7 +188,7 @@ Evaluating mathematical distortion metrics has concrete systems and hardware imp
 
 * **Streaming Memory Footprint (`Welford` Single-Pass Accumulation):** Computing `MSE`, `MAE`, `Bias`, `L_inf`, and `NRMSE` on a $32{,}768 \times 32{,}768$ `float32` raster ($4\text{ GiB}$ per copy) without streaming blows out CPU L3 cache and can OOM a CI worker if both arrays are converted to `float64` simultaneously (`16 GiB` extra RAM!). Production evaluators stream tile-by-tile using `float64` (or Kahan compensated) accumulators, holding only one tile in L2/L3 cache at a time.
 * **2D PSD FFT Cost vs. Pointwise Norms:** Pointwise norms execute at memory-bandwidth speed (`> 20 GB/s` with AVX2/NEON vectorization), whereas 2D `PSD` requires an $O(N \log N)$ 2D FFT plus radial binning—making pointwise norms suitable for inline encoder Rate-Distortion Optimization (RDO) loops and `PSD` best suited for offline verification and diagnostic suites.
-* **Hardware-Friendly $L_1$/`SAD` vs. $L_2$/`SSD`:** Hardware video/image encoders (`x264`, `SVT-AV1`, `NVENC`) routinely substitute Sum of Absolute Differences (`SAD`, $L_1$) or Sum of Absolute Transformed Differences (`SATD`) inside motion-estimation inner loops because integer subtraction + `abs` avoids expensive 32-bit multipliers and 64-bit accumulators required by Sum of Squared Differences (`SSD`, $L_2$).
+* **Hardware-Friendly $L_1$/`SAD` vs. $L_2$/`SSD`:** Video encoders, both software (`x264`, `SVT-AV1`) and hardware (`NVENC`), routinely substitute Sum of Absolute Differences (`SAD`, $L_1$) or Sum of Absolute Transformed Differences (`SATD`) inside motion-estimation inner loops because integer subtraction + `abs` avoids expensive 32-bit multipliers and 64-bit accumulators required by Sum of Squared Differences (`SSD`, $L_2$).
 
 ## Failure, Security & Lineage {#sec-ch10-failure-security}
 
