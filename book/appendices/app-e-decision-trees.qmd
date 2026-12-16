@@ -1,0 +1,153 @@
+---
+title: "Appendix E: Printable Decision Trees and Domain Selection Playbooks"
+subtitle: "One-page operational checklists across lossless, bounded-lossy, perceptual, cloud, spaceborne, and archival workflows"
+---
+
+This appendix translates the theoretical, algorithmic, and systems principles of Parts I–XI into six printable decision trees and quick-selection playbooks. Every recommendation guards against silent domain traps such as chroma bleed, `NoData` ringing, floating-point mantissa bottlenecks, and unverified archival hazards.
+
+## E.1 Lossless Raster and Scientific Array Selection {#sec-app-e-lossless}
+
+```text
+START: Must reconstruction be bit-exact (or NaN-payload exact)?
+  |
+  +-- 1-bit bi-level scan / blueprint?
+  |     +-- Archival / legal text -----> TIFF CCITT Group 4 (T.6) or Lossless JBIG2 Refinement
+  |     +-- Web / UI diagram ----------> PNG 1-bit (DEFLATE) or WebP Lossless (VP8L)
+  |
+  +-- 8-bit or 16-bit integer raster (RGB / RGBA / Gray / Categorical)?
+  |     +-- Minimal decoder / real-time -> QOI (RGB/RGBA) or LZ4-packed TIFF
+  |     +-- Max web/photo lossless -----> JPEG XL Modular or WebP Lossless
+  |     +-- Geospatial GIS / COG -------> GeoTIFF / COG with PREDICTOR=2 + ZSTD (or DEFLATE)
+  |     +-- Medical / Space / 16-bit ---> JPEG-LS Lossless, HTJ2K (5/3), or CCSDS 121/123
+  |
+  +-- IEEE-754 float32 / float64 array?
+        +-- Contiguous 1D/ND smooth ---> Pcodec (pco) or Bitshuffle + Zstd
+        +-- TIFF / GDAL float raster --> GeoTIFF with PREDICTOR=3 + ZSTD (verify NaN preservation)
+        +-- Fast in-memory array ------> Blosc2 (SHUFFLE or BITSHUFFLE + LZ4/Zstd)
+```
+
+| Workload Target | First Choice | Runner-Up | Explicit Anti-Pattern to Avoid |
+| :--- | :--- | :--- | :--- |
+| Categorical labels / UI text | `PNG` / `WebP Lossless` / `JXL Modular` [@app_e_png3; @app_e_jpegxl] | `GeoTIFF` `PREDICTOR=1` + `ZSTD` | Any `4:2:0` chroma-subsampled lossy codec |
+| 2D `float32` scientific grid | `Pcodec` [@app_e_pcodec] or `Zarr` + `Bitshuffle` + `Zstd` [@app_e_rfc8878] | `GeoTIFF` `PREDICTOR=3` + `ZSTD` | Unshuffled `DEFLATE`/`GZIP` on raw mantissas |
+| 16-bit diagnostic medical / EO | `JPEG-LS` lossless or `HTJ2K` `5/3` [@app_e_t814] | `CCSDS 121.0` (`libaec`) | Lossy perceptual presets on diagnostic archives |
+
+: Lossless raster and multidimensional array selection summary. {#tbl-app-e-lossless}
+
+## E.2 Error-Bounded Lossy Scientific Compression {#sec-app-e-lossy-science}
+
+```text
+START: Can the workflow tolerate bounded precision reduction?
+  |
+  +-- Need exact NaN/NoData bitmask + strict per-pixel L_inf <= eps on 2D raster?
+  |     +-- YES -> LERC / LERC_ZSTD with explicit MaxZError (and validity bitmask)
+  |
+  +-- Need O(1) random block access in 3D/4D PDE memory or fixed byte budget?
+  |     +-- YES -> ZFP fixed-rate mode (or ZFP fixed-accuracy for strict tolerance)
+  |
+  +-- Need aggressive ratio (10x-100x) on smooth 3D/4D simulation cubes?
+  |     +-- Preserve derived linear/nonlinear QoIs (energy, flux) -> MGARD-QoI
+  |     +-- Max ratio under strict L_inf <= eps ----------------> SZ3 or SPERR
+  |     +-- Atmospheric / climate bit-shaving before Zstd --------> BitRound (Xbitinfo)
+```
+
+| Scientific Constraint | Recommended Codec & Mode | Critical Configuration Rule | Reference |
+| :--- | :--- | :--- | :--- |
+| Strict pointwise `MaxZError` + masks | `LERC` / `LERC_ZSTD` | Separate invalid `NoData` cells via bitmask; verify `float32` ULP step | [@app_e_lerc] |
+| $O(1)$ random reads in memory | `ZFP` fixed-rate | Match `4^d` block byte budget to cache/warp width | [@app_e_lindstrom2014] |
+| Derived physics (`QoI`) guarantees | `MGARD` / `ZFP` accuracy / `SZ3` | Paint or mask land `NaN` coastlines before transform passes | [@app_e_lindstrom2014; @app_e_mgard; @app_e_sz3] |
+
+: Error-bounded lossy scientific compression playbook. {#tbl-app-e-lossy-science}
+
+## E.3 Perceptual Web, Photography, and HDR Imagery {#sec-app-e-perceptual}
+
+```text
+START: Human viewing target (web, editorial photography, HDR display)
+  |
+  +-- Legacy universal browser/OS compatibility mandatory?
+  |     +-- YES -> Progressive JPEG-1 (mozjpeg trellis + 4:2:0 photos / 4:4:4 graphics)
+  |
+  +-- Modern high-efficiency SDR or Wide-Gamut / HDR (PQ / HLG)?
+  |     +-- Losslessly re-compress existing JPEG-1 archive (~20% smaller)?
+  |     |     +-- YES -> JPEG XL lossless JPEG-1 transcode (bit-exact reversible)
+  |     +-- New HDR / Wide-Gamut encode with progressive decode?
+  |     |     +-- YES -> JPEG XL (VarDCT XYB) or AVIF (10-bit 4:2:0 / 4:4:4 + cICP)
+  |
+  +-- Ultra-low bitrate (<0.15 bpp) consumer preview ONLY (non-scientific)?
+        +-- YES -> Learned hyperprior or generative codec (tag provenance!)
+```
+
+- **Rule of thumb:** Switch chroma subsampling from `4:2:0` to `4:4:4` (or `XYB` / `Modular` [@app_e_jpegxl]) immediately whenever images contain crisp colored UI text, thin map labels, or vector overlays.
+
+## E.4 Cloud-Native Random Access and Overview Pyramids {#sec-app-e-cloud}
+
+```text
+START: Dataset lives on S3 / GCS / Azure Blob; clients slice subsets or zoom
+  |
+  +-- 2D / Multi-band geospatial map tile or pyramid workflow?
+  |     +-- Need fast HTTP Range ROI crops + prebuilt zoom overviews?
+  |     |     +-- YES -> COG (OGC 21-026) with 256x256/512x512 tiles + DEFLATE/ZSTD/LERC
+  |     +-- Need single-file progressive resolution streaming without separate overviews?
+  |           +-- YES -> HTJ2K (ISO/IEC 15444-15) with RPCL progression + TLM/PLT markers
+  |
+  +-- Multidimensional 3D/4D/5D array slicing (X, Y, Z, Time, Variable)?
+        +-- Small logical chunks (<256 KB) causing millions of S3 GETs?
+              +-- YES -> Zarr v3 with Sharding (small SIMD inner chunks inside 16-64 MB shards)
+              +-- Legacy HDF5/NetCDF-4 archive on S3 -> VirtualiZarr / Kerchunk sidecar byte-ranges
+```
+
+| Cloud Access Pattern | Optimal Container & Layout | Inner Chunk / Tile Size | Reference |
+| :--- | :--- | :--- | :--- |
+| Geospatial tile viewer / ROI crop | `COG 1.0` (`OGC 21-026`) + overviews | $256 \times 256$ or $512 \times 512$ | [@app_e_cog] |
+| Progressive resolution byte-range | `HTJ2K` (`RPCL` + `PLT`/`TLM`) | `64x64` code-blocks | [@app_e_t814] |
+| $N$D cloud scientific cube | `Zarr v3` sharded (`Pcodec` / `Zstd`) | `16–64 KB` inner / `16–64 MB` shard | [@app_e_zarr3; @app_e_pcodec] |
+
+: Cloud-native container and chunk-sizing matrix. {#tbl-app-e-cloud}
+
+## E.5 Spaceborne, Low-Bandwidth, and High-Corruption Links {#sec-app-e-space}
+
+```text
+START: Power-constrained onboard instrument or noisy RF/optical link (BER > 0)
+  |
+  +-- Hyperspectral / multispectral spacecraft payload?
+  |     +-- Lossless or bounded relative/absolute error -> CCSDS 123.0-B-2 (+ SHyLoC FPGA)
+  |
+  +-- Unfocused raw SAR radar echoes?
+  |     +-- Fixed/dynamic onboard bit budget -> BAQ / FDBAQ (range compress later on ground)
+  |
+  +-- Unreliable link subject to packet drops or burst bit flips?
+        +-- Protect headers & coarse wavelet layers more strongly than detail tails (UEP/JPWL)
+        +-- Add periodic JPEG RST markers / independent tiles + outer RS/LDPC FEC
+```
+
+- **Hard constraint:** Never span a single stateful arithmetic or `LZ77` dictionary stream across an unframed noisy channel; isolate independent reset frames and pair coarse base layers with stronger `FEC` protection.
+
+## E.6 Security, Compliance, and Long-Term Archival Horizons {#sec-app-e-archival}
+
+```text
+START: Untrusted external inputs OR 50+ year preservation mandate (OAIS / LoC / NARA)
+  |
+  +-- Parsing untrusted user uploads (PNG / TIFF / JPEG / WebP / JP2K)?
+  |     +-- Enforce strict pixel caps (MAX_IMAGE_PIXELS), IFD cycle checks, fuzzing, & memory-safe decoders
+  |     +-- Disable external auxiliary file sidecars (e.g., GDAL_DISABLE_READDIR_ON_OPEN=EMPTY_DIR)
+  |
+  +-- Document / archival scanning?
+  |     +-- STRICTLY BAN lossy symbol-matching JBIG2 (prevents Xerox 6<->8 digit substitution!)
+  |
+  +-- 50-100+ year institutional preservation (LoC RFS / OAIS)?
+        +-- Use open normative specs (TIFF NONE/DEFLATE, PNG, JP2K 5/3, FITS RICE_1, HDF5/NetCDF-4)
+        +-- Strictly avoid vendor-locked proprietary SDK formats (ECW / MrSID)
+```
+
+| Governance Mandate | Required Standard / Safeguard | Explicitly Prohibited | Reference |
+| :--- | :--- | :--- | :--- |
+| Document integrity | `CCITT Group 4`, `PNG` 1-bit, or lossless `JBIG2` refinement | Unverified lossy `JBIG2` symbol matching | [@app_e_t88] |
+| Multi-decade preservation | Open specs (`OAIS`, `LoC RFS`: `TIFF`, `PNG`, `JP2K 5/3`) | Proprietary black-box SDKs (`ECW`, `MrSID`) | [@app_e_oais; @app_e_loc_rfs] |
+| Untrusted decoder hardening | Hard pixel/memory ceilings + IFD loop guards + sandboxing | Unbounded decompression or unchecked recursion | [@app_e_png3] |
+
+: Security hardening and digital preservation checklist. {#tbl-app-e-archival}
+
+## References {#sec-app-e-references}
+
+::: {#refs}
+:::

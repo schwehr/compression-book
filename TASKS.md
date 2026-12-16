@@ -213,29 +213,29 @@ All empirical chapters bind directly to Phase 3 `bench/results/` outputs and are
 ### Phase 6: Book Drafting — Parts X–XI, Front Matter & Appendices A–J
 
 #### Part X: Practical Selection, Economics & Playbooks (`Ch 40`–`Ch 41`)
-- [ ] **6.1** `[D]` Draft **Ch 40**: *Comprehensive Algorithm Selection Guide — When to Choose Every Codec* (`ch40-algorithm-selection-guide.qmd`).
-- [ ] **6.2** `[D]` `[C]` Draft **Ch 41**: *Economics, Energy, and Production Migration Playbooks* (`ch41-economics-migration.qmd`).
+- [x] **6.1** `[D]` Draft **Ch 40**: *Comprehensive Algorithm Selection Guide — When to Choose Every Codec* (`ch40-algorithm-selection-guide.qmd`).
+- [x] **6.2** `[D]` `[C]` Draft **Ch 41**: *Economics, Energy, and Production Migration Playbooks* (`ch41-economics-migration.qmd`).
 
 #### Part XI: The Frontier (`Ch 42`–`Ch 44`)
-- [ ] **6.3** `[D]` Draft **Ch 42**: *Approaching Information-Theoretic Limits and Physics-Informed Priors* (`ch42-future-info-limits-physics.qmd`).
-- [ ] **6.4** `[D]` `[C]` Draft **Ch 43**: *Learned, Neural, and Generative Compression — Promise and Scientific Peril* (`ch43-neural-generative-compression.qmd`).
-- [ ] **6.5** `[D]` Draft **Ch 44**: *Compressed-Domain Computing and Hardware-Software Co-Design* (`ch44-compressed-domain-computing.qmd`).
+- [x] **6.3** `[D]` Draft **Ch 42**: *Approaching Information-Theoretic Limits and Physics-Informed Priors* (`ch42-future-info-limits-physics.qmd`).
+- [x] **6.4** `[D]` `[C]` Draft **Ch 43**: *Learned, Neural, and Generative Compression — Promise and Scientific Peril* (`ch43-neural-generative-compression.qmd`).
+- [x] **6.5** `[D]` Draft **Ch 44**: *Compressed-Domain Computing and Hardware-Software Co-Design* (`ch44-compressed-domain-computing.qmd`).
 
 #### Front Matter (`FM-1`–`FM-3`)
-- [ ] **6.6** `[D]` Draft **FM-1** (*How to Use This Book*, `fm01-how-to-use.qmd`), **FM-2** (*Notation, Units & Bit-Ordering*, `fm02-notation.qmd`), and **FM-3** (*Visual Quick-Start Tour*, `fm03-quick-tour.qmd`) plus `index.qmd`.
+- [x] **6.6** `[D]` Draft **FM-1** (*How to Use This Book*, `fm01-how-to-use.qmd`), **FM-2** (*Notation, Units & Bit-Ordering*, `fm02-notation.qmd`), and **FM-3** (*Visual Quick-Start Tour*, `fm03-quick-tour.qmd`) plus `index.qmd`.
 
 #### Appendices (`A`–`J`)
-- [ ] **6.7** `[D]` Draft **Appendix A**: *Master Chronological Timeline Table* (`app-a-timeline.qmd`, 1838–2026+: discoveries, inventions, publications, patents/expirations, source code, start/stop adoption lifespans, 100% linked).
-- [ ] **6.8** `[D]` Draft **Appendix B**: *Complete Codec & Container Quick-Reference Specification Matrix* (`app-b-codec-matrix.qmd`).
-- [ ] **6.9** `[D]` Draft **Appendix C**: *Benchmark Corpus Catalog, Extended `example_grid` & Provenance* (`app-c-corpus-catalog.qmd`).
-- [ ] **6.10** `[D]` Draft **Appendix D**: *Mathematical Cheat Sheet & Key Derivations* (`app-d-math-cheatsheet.qmd`).
-- [ ] **6.11** `[D]` Draft **Appendix E**: *Printable Decision Trees & Domain Selection Playbooks* (`app-e-decision-trees.qmd`).
-- [ ] **6.12** `[D]` Draft **Appendix F**: *Security Vulnerability (CVE) Catalog & Safe-Decoding Checklist* (`app-f-security-cve-catalog.qmd`).
-- [ ] **6.13** `[D]` Draft **Appendix G**: *Standards, Specifications & Patent/IPR Directory* (`app-g-standards-patents.qmd`).
-- [ ] **6.14** `[D]` Draft **Appendix H**: *Glossary of Terms, Acronyms & Mathematical Notation* (`app-h-glossary.qmd`).
-- [ ] **6.15** `[D]` `[C]` Draft **Appendix I**: *Command-Line and Python Engineering Cookbook* (`app-i-cookbook.qmd`).
-- [ ] **6.16** `[D]` Draft **Appendix J**: *Annotated Bibliography & Curated Further Reading* (`app-j-bibliography.qmd`).
-- [ ] **6.17** `[M]` `[G]` Run multi-model LLM verification (≥2 distinct model families) on Parts X–XI, Front Matter, and Appendices A–J, commit completed files + reviews to git, and log SHAs in `LEDGER.md`.
+- [x] **6.7** `[D]` Draft **Appendix A**: *Master Chronological Timeline Table* (`app-a-timeline.qmd`, 1838–2026+: discoveries, inventions, publications, patents/expirations, source code, start/stop adoption lifespans, 100% linked).
+- [x] **6.8** `[D]` Draft **Appendix B**: *Complete Codec & Container Quick-Reference Specification Matrix* (`app-b-codec-matrix.qmd`).
+- [x] **6.9** `[D]` Draft **Appendix C**: *Benchmark Corpus Catalog, Extended `example_grid` & Provenance* (`app-c-corpus-catalog.qmd`).
+- [x] **6.10** `[D]` Draft **Appendix D**: *Mathematical Cheat Sheet & Key Derivations* (`app-d-math-cheatsheet.qmd`).
+- [x] **6.11** `[D]` Draft **Appendix E**: *Printable Decision Trees & Domain Selection Playbooks* (`app-e-decision-trees.qmd`).
+- [x] **6.12** `[D]` Draft **Appendix F**: *Security Vulnerability (CVE) Catalog & Safe-Decoding Checklist* (`app-f-security-cve-catalog.qmd`).
+- [x] **6.13** `[D]` Draft **Appendix G**: *Standards, Specifications & Patent/IPR Directory* (`app-g-standards-patents.qmd`).
+- [x] **6.14** `[D]` Draft **Appendix H**: *Glossary of Terms, Acronyms & Mathematical Notation* (`app-h-glossary.qmd`).
+- [x] **6.15** `[D]` `[C]` Draft **Appendix I**: *Command-Line and Python Engineering Cookbook* (`app-i-cookbook.qmd`).
+- [x] **6.16** `[D]` Draft **Appendix J**: *Annotated Bibliography & Curated Further Reading* (`app-j-bibliography.qmd`).
+- [x] **6.17** `[M]` `[G]` Run multi-model LLM verification (≥2 distinct model families) on Parts X–XI, Front Matter, and Appendices A–J, commit completed files + reviews to git, and log SHAs in `LEDGER.md`.
 
 ---
 

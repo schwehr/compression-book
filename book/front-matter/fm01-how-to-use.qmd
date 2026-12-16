@@ -1,0 +1,90 @@
+---
+title: "How to Use This Book"
+subtitle: "Front Matter (FM-1) — Personas, Reading Tracks, and Reproducibility Guide"
+---
+
+Welcome to *Compression for Raster Images and Multidimensional Matrices*. Whether you are writing your very first Python image script, optimizing Cloud Optimized GeoTIFFs (`COG`) on object storage, tuning error-bounded `ZFP`/`SZ3` checkpoints on supercomputers, or auditing image parsers for security vulnerabilities, this handbook is structured so you can enter at your exact skill level and reach deep operational mastery without drowning in disconnected jargon.
+
+## FM-1.1 Who This Book Is For {#sec-fm01-personas}
+
+Six distinct engineering and scientific communities rely on raster and $N$-dimensional ($N$D) compression every day, yet rarely share a common vocabulary (@tbl-fm01-personas).
+
+| Target Persona | Entry Background | Core Operational Questions | Key Book Destinations |
+| :--- | :--- | :--- | :--- |
+| **Complete Novice / Student** | Basic Python & high-school algebra; no DSP | Why do some files shrink $50\times$ while noise stays $1\times$? Which format should I pick? | `FM-1`–`FM-3`, Ch 1–5, Ch 13, Ch 40, App E |
+| **Geospatial & EO Engineer** | Uses GDAL/QGIS/COG; knows projections & bands | How do `PREDICTOR=2/3`, `LERC_ZSTD`, `JP2K`, `HTJ2K`, and overviews affect S3 range reads and DEM watersheds? | Ch 4–5, Ch 8, Ch 12, Ch 14, Ch 16–18, Ch 29, Ch 31, App I |
+| **Scientific / HPC Researcher** | Uses NumPy, HDF5, NetCDF-4, or Zarr on 3D/4D arrays | Why does raw `ZSTD` fail on `float32`? How do `ZFP`, `SZ3`, `MGARD`, `SPERR`, and `HYCOM` land masks preserve physics? | Ch 2, Ch 4, Ch 8–10, Ch 12, Ch 20–23, Ch 26, Ch 42–43 |
+| **Systems / Cloud Architect** | Understands storage media, HTTP, and throughput | What is the Pareto frontier of `MB/s`, RAM, TCO, SIMD/GPU offload, and LTO/SMR/NVMe/S3 media physics? | Ch 5, Ch 25, Ch 27–34, Ch 41, Ch 44 |
+| **Security, Forensics & Preservation Specialist** | AppSec, digital forensics, or archival curation | Where do parser CVEs and zipbombs strike? How do Rust/`Wuffs` defend? How do blind forensics, stego, and OAIS work? | Ch 4–7, Ch 13–16, Ch 28, Ch 35–39, App A, App F, App G |
+| **Spacecraft / Hardware Engineer** | Embedded, FPGA/ASIC, or RF link background | How do `CCSDS 121–123`, SAR `BAQ`/`FDBAQ`, rad-hard FPGA line buffers, and LDPC/RS FEC operate under strict watts/kbps? | Ch 3, Ch 18, Ch 28, Ch 30, Ch 32–35 |
+
+: Target reader personas and primary destination chapters. {#tbl-fm01-personas}
+
+## FM-1.2 Five Curated Reading Tracks {#sec-fm01-tracks}
+
+You do not need to read all 44 chapters cover to cover in strict linear order. Choose the reading track that matches your goal:
+
+1. **Track A — Zero-to-Practitioner (Linear Core):**
+   *Path:* `FM-1` $\to$ `FM-2` $\to$ `FM-3` $\to$ Ch 1–5 (skipping starred `[*]` proofs on first reading) $\to$ Ch 6–9 (intuition and worked examples) $\to$ Ch 10–15 $\to$ Ch 40 $\to$ Appendix E & Appendix I.
+   *Goal:* Build solid intuition, read bit layouts fluently, understand error metrics, and pick the right codec cleanly in daily work.
+2. **Track B — Geospatial & Remote Sensing Mastery:**
+   *Path:* Ch 4–5 $\to$ Ch 8 $\to$ Ch 10, 12 $\to$ Ch 14, 16, 17, 18 $\to$ Ch 24–26, 29, 31 $\to$ Ch 35, 37, 40–41.
+   *Goal:* Master `libtiff`/GDAL, `LERC`, `JP2K`/`HTJ2K`, `COG` cloud HTTP range optimization, `CCSDS`/`SAR` pipelines, and DEM/spectral fidelity.
+3. **Track C — Scientific Computing & Multidimensional Arrays:**
+   *Path:* Ch 2, 4, 5 $\to$ Ch 8–10, 12 $\to$ Ch 20–23 $\to$ Ch 25–26, 28–33 $\to$ Ch 42–44.
+   *Goal:* Master IEEE-754 representation, `Zarr v3` sharding, `Blosc2`/`Pcodec`, error-bounded `ZFP`/`SZ3`/`MGARD`/`SPERR`, masked/sparse grids, and physics-informed limits.
+4. **Track D — Security, Forensics, Resilience & Preservation:**
+   *Path:* Ch 4–7 $\to$ Ch 13–16 $\to$ Ch 27–28 $\to$ Ch 35–39 $\to$ Appendix A, Appendix F, Appendix G.
+   *Goal:* Master parser attack surfaces, memory-safe implementation languages, fault/truncation resilience, blind quantization forensics, steganography, and archival governance.
+5. **Track E — Full Expert / Graduate Reference:**
+   *Path:* Sequential Part I through Part XI + Appendices A–J, including all starred `[*]` mathematical derivations, bit-level walkthroughs, and empirical benchmark reproductions.
+
+## FM-1.3 How to Read Four-Layer Chapters, `[*]` Sections, and Callouts {#sec-fm01-pedagogy}
+
+Every chapter follows a consistent **four-layer novice-to-expert arc** so beginners never hit an unexplained wall of equations while experts always find normative precision:
+
+1. **Layer 1 — Core Intuition & Concrete Problem:** Plain-language analogies and visual thought experiments requiring only arithmetic.
+2. **Layer 2 — Worked Example:** A hand-traceable $4 \times 4$ or $8 \times 8$ patch, exact entropy/bitstream trace, IEEE-754 hex dissection, or CLI inspection.
+3. **Layer 3 — Formal Mathematical & Algorithmic Specification (`[*]`):** Subsections marked with `[*]` contain rigorous proofs (Shannon $R(D)$, Kraft-McMillan, Lagrangian KKT conditions, wavelet lifting, HOSVD). Readers on **Track A** may skip `[*]` sections on a first pass without losing narrative flow.
+4. **Layer 4 — Benchmark Spotlight, Media/Hardware & Failure/Security:** Reproducible measurements from `bench/results/`, storage/SIMD/cloud interactions, operational traps, and runnable code in `code/chNN/`.
+
+Throughout every chapter, five standardized callout boxes highlight recurring themes:
+
+::: {.callout-note title="Intuition Check"}
+Plain-language sanity check translating formulas back into physical or operational intuition.
+:::
+
+::: {.callout-tip title="Bits on the Wire"}
+Exact byte layout, header magic, TIFF tag, IEEE-754 field, or bitstream synchronization marker.
+:::
+
+::: {.callout-warning title="Trap Alert"}
+Common production pitfalls—such as `4:2:0` chroma subsampling on categorical maps, `NoData = -9999` ringing into coastal pixels, or shoe-shining on LTO tape.
+:::
+
+::: {.callout-note title="Historical Note"}
+Origins, standards battles, and historical milestones linked to **Appendix A** (*Master Chronological Timeline*).
+:::
+
+::: {.callout-important title="Security & Resilience"}
+Parser CVEs, decompression bombs, integer overflows, error propagation under bit flips, and defensive hardening patterns.
+:::
+
+## FM-1.4 Running Companion Code (`code/`) and Benchmarks (`bench/`) {#sec-fm01-running}
+
+Every claim about open-source codecs in this book is backed by runnable Python, C, C++, Rust, Go, and WebAssembly code in this repository:
+
+* **Companion Chapter Snippets (`code/chNN/`):** Small, self-contained educational scripts and micro-tests verified in CI. Run any chapter's example and unit test directly using the project virtual environment:
+  ```bash
+  .venv/bin/python code/ch01/demo_redundancy.py
+  .venv/bin/pytest -v code/ch01/test_ch01.py
+  ```
+* **Deterministic Benchmark Suite (`bench/`):** Generates Kurt Schwehr's extended `example_grid` synthetic panels plus all 15 domain datasets and executes lossless, lossy, random-access, corruption, forensic, complexity, and cross-language probes:
+  ```bash
+  # Fast CI smoke profile (< 2 min, < 500 MB)
+  .venv/bin/python -m bench.harness.runner --profile=small --output_dir=bench/results_smoke
+
+  # Full publication profile (deterministic seed=559677208)
+  .venv/bin/python -m bench.harness.runner --profile=full --output_dir=bench/results
+  ```
+* **Rebuilding Figures & QA Checks:** Deterministic charts and overshoot diagnostic contact sheets (`figures/make_figures.py`) and manuscript consistency validators (`tools/check_*.py`) ensure every table and claim matches empirical Parquet/CSV outputs within explicit rounding tolerance.

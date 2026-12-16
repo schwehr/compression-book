@@ -340,7 +340,7 @@ Expanded section-by-section blueprint for Front Matter (`FM-1`–`FM-3`), all 44
 - **Appendix B: Complete Codec & Container Quick-Reference Specification Matrix (`app-b-codec-matrix.qmd`)** — 60+ codecs/containers with dtypes, max dims, predictors/transforms, entropy coder, random access, progressive decode, resilience, license/patents, languages, TIFF tag/MIME/GDAL string.
 - **Appendix C: Benchmark Corpus Catalog, Extended `example_grid` & Provenance (`app-c-corpus-catalog.qmd`)** — Rows 0–16 layout + all 15 domain datasets, dimensions, dtypes, byte sizes, licenses, URLs, SHA-256 digests.
 - **Appendix D: Mathematical Cheat Sheet & Key Derivations (`app-d-math-cheatsheet.qmd`)** — Entropy, $R(D)$, DCT-II, CDF 5/3 & 9/7 lifting, Lloyd-Max, PSNR/SSIM/SAM/ENL/ULP, error bounds.
-- **Appendix E: Printable Decision Trees & Domain Selection Playbooks (`app-e-decision-trees.qmd`)** — Mermaid flowcharts & 1-page sheets per domain.
+- **Appendix E: Printable Decision Trees & Domain Selection Playbooks (`app-e-decision-trees.qmd`)** — Printable ASCII decision flowcharts & 1-page sheets per domain.
 - **Appendix F: Security Vulnerability (CVE) Catalog & Safe-Decoding Checklist (`app-f-security-cve-catalog.qmd`)** — Verified CVE catalog + production hardening checklist.
 - **Appendix G: Standards, Specifications & Patent/IPR Directory (`app-g-standards-patents.qmd`)** — Linked standards index + patent families & expiration status.
 - **Appendix H: Glossary of Terms, Acronyms & Mathematical Notation (`app-h-glossary.qmd`)** — >350 entries cross-linked to chapters.

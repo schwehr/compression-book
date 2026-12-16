@@ -1,0 +1,205 @@
+---
+title: "Learned, Neural, and Generative Compression — Promise and Scientific Peril"
+subtitle: "Hyperprior variational autoencoders, implicit neural representations, JPEG AI, and the hallucination hazard"
+---
+
+**In this chapter.** Learned neural codecs replace hand-engineered linear transforms and context tables with end-to-end differentiable encoders, entropy models, and generative decoders trained over millions of examples or overfitted per tile. We begin with the core architectural shift from fixed block DCTs and wavelets to nonlinear variational analysis transforms conditioned on scale hyperpriors, tracing how uniform-noise training relaxations optimize rate and distortion jointly. Next, we synthesize how learned hyperpriors, coordinate-based implicit neural representations (SIREN, COIN, COOL-CHIC), and the standardized ISO/IEC 6048 (JPEG AI) framework trade decoder complexity, encoder optimization time, and multi-task latent reuse. Finally, we examine GAN- and diffusion-based generative compression alongside Blau and Michaeli's Perception–Distortion trade-off, demonstrating why synthesizing realistic texture makes images look crisp to human eyes while injecting hallucinated elevation peaks, broken error bounds, and cross-platform arithmetic-coding hazards into scientific, geospatial, and medical pipelines.
+
+## Core Intuition {#sec-ch43-intuition}
+
+Classical transform codecs—from JPEG-1 and JPEG 2000 to HEVC Intra and ZFP—follow a rigid, linear template. First, apply a hand-designed linear invertible filter bank (such as an $8 \times 8$ Discrete Cosine Transform or a CDF 9/7 lifting wavelet) to map spatial pixels into frequency or scale subbands. Second, quantize each coefficient uniformly. Third, apply a hand-crafted context model feeding Huffman, arithmetic, or ANS entropy coding. Because linear orthogonal transforms can only decorrelate second-order covariance structures ($E[x_i x_j]$), curved natural contours, nonlinear tone mappings, and complex local textures continue to exhibit higher-order statistical dependencies across subbands and scales even after linear transformation.
+
+End-to-end **learned neural compression** replaces every fixed block in that pipeline with parameterized neural networks optimized jointly via gradient descent [@ch43_balle2018; @ch43_begaint2020]:
+
+1. A nonlinear **analysis transform** $y = g_a(x; \phi_a)$ maps the input image $x$ into a compact, spatially downsampled continuous latent tensor $y$.
+2. A **quantizer** maps $y$ to discrete symbols $\hat{y} = Q(y)$, approximated during gradient-based training by adding uniform noise $\tilde{y} = y + u$, $u \sim \mathcal{U}(-0.5, 0.5)$ so gradients flow smoothly across rounding thresholds [@ch43_balle2018].
+3. A learned **entropy model** $p_{\hat{y}}(\hat{y} \mid \hat{z})$ estimates symbol probabilities for an arithmetic or ANS range coder, often assisted by a secondary **hyperprior** stream $\hat{z}$ that transmits spatially varying scale parameters ($\sigma$) or Gaussian mixture components across the latent grid [@ch43_balle2018; @ch43_minnen2018; @ch43_cheng2020].
+4. A nonlinear **synthesis transform** $\hat{x} = g_s(\hat{y}; \phi_s)$ maps quantized latents back to pixels (or directly into machine-vision features in `JPEG AI` [@ch43_jpegai2025]).
+
+Instead of designing one fixed quantizer per codec version, the designer trains a family of network weights minimizing a differentiable **Rate–Distortion Lagrangian**:
+
+$$
+\mathcal{L} = R(\hat{y}) + R(\hat{z}) + \lambda \, D(x, \hat{x}) = \mathbb{E}_{x}\!\left[ -\log_2 p_{\hat{y}}(\hat{y} \mid \hat{z}) - \log_2 p_{\hat{z}}(\hat{z}) + \lambda \, d(x, g_s(\hat{y})) \right],
+$$ {#eq-ch43-rd-lagrangian}
+
+where larger $\lambda$ trades higher bitrate for lower distortion $d(x, \hat{x})$ (such as MSE, MS-SSIM, or learned perceptual features like LPIPS [@ch43_zhang2018]).
+
+This architectural leap explains both the **promise** and the **scientific peril** of modern AI compression. When $d$ targets human perceptual realism and the dataset matches the training distribution (natural RGB photographs), learned hyperpriors and generative decoders routinely beat traditional linear transforms at sub-$0.25\text{ bpp}$ bitrates [@ch43_mentzer2020; @ch43_yang2023]. Yet the moment a neural codec leaves natural 8-bit photography—encountering `float32` ocean bathymetry, `NoData` masks, medical Hounsfield units, or radar phase fringes—an uncalibrated nonlinear generator cannot guarantee strict $L_{\infty}$ error bounds and may actively **hallucinate plausible but false measurements** [@ch43_blau2018].
+
+## 43.1 Replacing Hand-Crafted Transforms with Trained Neural Networks {#sec-ch43-hyperprior}
+
+Why does adding a small side-information **hyperprior** $\hat{z}$ dramatically improve compression ratio compared to a fixed factorized entropy model? Consider the spatial structure of transform coefficients in *any* image or geophysical grid. Even after decorrelating smooth gradients, high-amplitude features cluster spatially: edges, ocean fronts, mountains, and text strokes produce large latent variance in localized neighborhoods, while calm regions sit near zero. If a codec uses a single global probability model $p(\hat{y}_i)$ across the entire tensor, it must allocate a wide variance tail to absorb active edge regions, wasting bits on calm areas.
+
+Ballé et al. [@ch43_balle2018] solved this by introducing a hierarchical variational autoencoder (VAE): a tiny auxiliary analysis network $h_a(y)$ extracts local spatial energy into hyper-latents $z$, quantizes them to $\hat{z}$ under a simple factorized prior $p_{\hat{z}}(\hat{z})$, and feeds $\hat{z}$ through a hyper-synthesis network $h_s(\hat{z})$ to predict per-element latent scales $\hat{\sigma} = h_s(\hat{z})$. Each main latent $\hat{y}_i$ is then entropy-coded using the exact cumulative distribution of a zero-mean Gaussian convolved with unit uniform quantization noise:
+
+$$
+p_{\hat{y}_i \mid \hat{z}}(\hat{y}_i \mid \hat{z}) = \left( \mathcal{N}(0, \hat{\sigma}_i^2) * \mathcal{U}\!\left(-\tfrac{1}{2}, \tfrac{1}{2}\right) \right)(\hat{y}_i) = \Phi\!\left(\frac{\hat{y}_i + \tfrac{1}{2}}{\hat{\sigma}_i}\right) - \Phi\!\left(\frac{\hat{y}_i - \tfrac{1}{2}}{\hat{\sigma}_i}\right),
+$$ {#eq-ch43-gaussian-convolved}
+
+where $\Phi(\cdot)$ is the standard normal cumulative distribution function.
+
+Subsequent architectures refined @eq-ch43-gaussian-convolved along two axes:
+- **Joint autoregressive context + hyperprior (`mbt2018`):** Minnen, Ballé, and Toderici [@ch43_minnen2018] conditioned both the mean $\hat{\mu}_i$ and scale $\hat{\sigma}_i$ on a causal masked $5 \times 5$ spatial convolution over previously decoded latents $\hat{y}_{<i}$ fused with hyperprior features $h_s(\hat{z})$. That eliminated residual spatial correlation inside active edges and pushed learned codecs past BPG/HEVC Intra on natural images—at the cost of strictly serial pixel-by-pixel decoding across the latent grid!
+- **Discretized Gaussian mixtures and attention (`cheng2020`):** Cheng et al. [@ch43_cheng2020] replaced the single Gaussian conditional likelihood with a $K$-component discretized Gaussian mixture ($\sum_{k=1}^K w_{i,k}\, \mathcal{N}(\mu_{i,k}, \sigma_{i,k}^2)$) alongside simplified spatial attention blocks, improving rate-distortion efficiency on textured and multi-modal structures while remaining available cleanly in open evaluation suites like `CompressAI` [@ch43_begaint2020].
+
+::: {.callout-note title="Standards Check: Uniform-Noise Proxy vs. Real Integer Bitstreams"}
+During PyTorch training, adding uniform noise $\tilde{y} = y + \mathcal{U}(-0.5, 0.5)$ makes @eq-ch43-rd-lagrangian differentiable everywhere, because the marginal probability density of $\tilde{y}$ at integer points equals the exact discretized probability mass of hard rounding $\lfloor y \rceil$! At deployment time, however, the encoder MUST round deterministically to integers $\hat{y} = \lfloor y \rceil$ and drive a real discrete range/ANS coder using quantized integer CDF tables derived from @eq-ch43-gaussian-convolved [@ch43_balle2018; @ch43_begaint2020].
+:::
+
+## 43.2 Implicit Neural Representations and ISO/IEC 6048 (`JPEG AI`) {#sec-ch43-inr-jpegai}
+
+Standard VAE codecs pack tens of millions of learned convolutional parameters inside the global decoder software, forcing every edge device or browser to carry heavyweight tensor execution pipelines and suffer severe **out-of-distribution penalty** if asked to compress medical CT slices or synthetic elevation models never seen in training. Two contrasting neural directions address complexity and generalization differently: **overfitted Implicit Neural Representations (INRs)** and **standardized dual-purpose latent codecs (`JPEG AI`)**.
+
+### Overfitted Coordinate Networks: `SIREN`, `COIN`, and `COOL-CHIC` [*]
+
+What if the compressed bitstream does not transmit latent feature maps to a fixed giant decoder, but instead transmits the *weights of a tiny image-specific neural network* that maps coordinates $(x, y)$ directly to pixel values? That is the core idea of **Implicit Neural Representations (INRs)**.
+
+1. **Sinusoidal activations (`SIREN`):** Sitzmann et al. [@ch43_sitzmann2020] showed that standard ReLU coordinate MLPs exhibit severe spectral bias—struggling to represent sharp edges or high-order spatial derivatives—and replaced ReLU with periodic sine layers $\phi_l(\mathbf{h}) = \sin(\omega_0 (\mathbf{W}_l \mathbf{h} + \mathbf{b}_l))$ initialized carefully to preserve activation variance across depth. Because every derivative of a sine network is itself a sine network, SIRENs accurately model sharp gradients and PDE solutions.
+2. **`COIN` (`Compression with Implicit Neural representations`):** Dupont et al. [@ch43_dupont2021] turned coordinate overfitting into an explicit image codec: train a tiny SIREN MLP $f_\theta: (x, y) \mapsto (R, G, B)$ for a single target image, quantize weights $\theta$ (to 16-bit or 8-bit), and store $\hat{\theta}$ as the compressed file! Decoding requires zero training dataset priors and takes simple coordinate-grid matrix multiplications.
+3. **`COOL-CHIC` (`Coordinate-based Low Complexity Hierarchical Image Codec`):** Plain `COIN` struggled against modern codecs at higher resolutions because global MLPs still waste capacity fitting high-frequency details across thousands of coordinates. Ladune et al. [@ch43_ladune2023] resolved this in `COOL-CHIC` by combining **multi-resolution learnable 2D latent grids** (decoded hierarchically via tiny autoregressive entropy models) with an **ultra-compact per-image synthesis MLP** of only a few hundred parameters! As a result, `COOL-CHIC` achieves decoder multiply-accumulate counts on the order of $\sim 10^2\text{–}10^3\text{ MACs/pixel}$—making neural decoding CPU-feasible while eliminating global dataset overfitting mismatch—while concentrating computational cost entirely on per-image gradient-descent *encoding*.
+
+### `JPEG AI` (`ISO/IEC 6048`): Human Visualization Meets Machine Vision
+
+On the standardization front, the JPEG Committee formalized **JPEG AI (`ISO/IEC 6048` / `ITU-T T.840`)** across five parts spanning core coding, profiling, reference software, conformance testing, and file format [@ch43_jpegai2025]. Unlike legacy standards that reconstruct RGB pixels solely for human viewing, `JPEG AI` explicitly designs a **unified compressed latent representation**:
+- A single neural encoder produces quantized compact latent tensors at the transmitter.
+- At the receiver, a full **reconstruction decoder** synthesizes RGB imagery for human consumption, *or* lightweight **task-specific heads** operate directly on the compressed latent tensor to perform classification, semantic segmentation, or super-resolution without full pixel decoding [@ch43_jpegai2025].
+
+This mirrors the task-oriented rate-distortion principle: when 90% of camera streams feed downstream machine vision models rather than human displays, decoding pixels only to immediately re-encode them through a ResNet or ViT backbone wastes memory bandwidth and energy.
+
+| Paradigm | Representative Models | Bitstream Contents | Encoder Cost | Decoder MACs / Pixel | Key Advantage | Primary Operational Risk |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **Scale Hyperprior VAE** | `bmshj2018` [@ch43_balle2018], `CompressAI` [@ch43_begaint2020] | Quantized latents $\hat{y}$ + hyper-latents $\hat{z}$ | Single GPU forward pass | Very high ($\sim 10^5$–$10^6$) | Parallel spatial entropy decode; smooth RD | Heavy decoder VRAM; domain shift on science floats |
+| **Autoregressive Context VAE** | `mbt2018` [@ch43_minnen2018], `cheng2020` [@ch43_cheng2020] | Latents $\hat{y}$ + hyper-latents $\hat{z}$ | Single forward pass | High + **serial scan** | Strong RD gains on complex edges | Sequential spatial dependency stalls GPU parallel decode |
+| **Coordinate INR / Hybrid** | `SIREN` [@ch43_sitzmann2020], `COIN` [@ch43_dupont2021], `COOL-CHIC` [@ch43_ladune2023] | Quantized MLP weights $\hat{\theta}$ (+ multires grids) | **Slow** (per-image SGD) | Ultra-low ($\sim 10^2$–$10^3$) | Zero cross-domain training bias; CPU-viable decode | High encoding latency per frame/tile |
+| **Generative / Diffusion** | `HiFiC` [@ch43_mentzer2020], `CDC` [@ch43_yang2023] | Content latent $\hat{y}$ (+ optional guidance) | Moderate–High | Very high (GAN or multi-step denoiser) | Realistic textures below $0.15\text{ bpp}$ | **Hallucination hazard**; breaks $L_{\infty}$ / science invariants [@ch43_blau2018] |
+| **Standardized Dual Codec** | `JPEG AI` (`ISO/IEC 6048`) [@ch43_jpegai2025] | Unified neural latent + task headers | Forward pass (NPU/GPU) | Profile-bounded NPU/GPU | Supports human viewing + compressed-domain CV | Hardware accelerator rollout & non-scientific tuning |
+
+: Architectural comparison across learned, implicit, generative, and standardized neural compression families. {#tbl-ch43-paradigms}
+
+::: {.callout-tip title="Compression Ratio vs. Speed Trade-off: Asymmetric Encoder vs. Decoder Compute"}
+Notice the extreme asymmetry across rows in @tbl-ch43-paradigms. Standard VAEs (`bmshj2018`) run fast encoding and heavy convolutional decoding, whereas `COOL-CHIC` flips that asymmetry completely—spending seconds or minutes per tile optimizing tiny per-image weights during archival encoding so that millions of downstream edge CPUs can decode at $\sim 10^2\text{–}10^3\text{ MACs/pixel}$ without neural accelerators [@ch43_ladune2023].
+:::
+
+## 43.3 Diffusion Codecs, Compute Barriers, and the Hallucination Crisis {#sec-ch43-hallucination}
+
+Why stop at deterministic MSE or MS-SSIM synthesis decoders when generative models can synthesize photorealistic grass, bricks, waves, and hair from ultra-sparse codes? Both **GAN-based generative compression** (exemplified by `HiFiC` [@ch43_mentzer2020]) and **conditional diffusion codecs** (such as Yang and Mandt's Conditional Diffusion Compression `CDC` [@ch43_yang2023]) push perceptual image quality dramatically lower in bitrate—often delivering crisp visual appeal at $0.05\text{–}0.15\text{ bpp}$ where classical codecs turn into blocky mud.
+
+Mathematically, generative decoders optimize an explicit **Rate–Distortion–Perception** objective:
+
+$$
+\mathcal{L}_{\mathrm{RDP}} = R(\hat{y}) + \lambda_d \, \mathbb{E}[d(X, \hat{X})] + \lambda_p \, d_{\mathrm{div}}(p_X, p_{\hat{X}}) + \lambda_{\mathrm{LPIPS}} \, \mathrm{LPIPS}(X, \hat{X}),
+$$ {#eq-ch43-rdp-loss}
+
+where $d_{\mathrm{div}}(p_X, p_{\hat{X}})$ is enforced via an adversarial PatchGAN discriminator (`HiFiC` [@ch43_mentzer2020]) or multi-step reverse denoising diffusion conditioned on compressed content latents (`CDC` [@ch43_yang2023]). Crucially, in diffusion codecs using $\mathcal{X}$-parameterization (predicting clean structure $x_0$ directly across a small number of reverse denoising steps), changing the random noise seed $\epsilon_T$ generates *distinct plausible high-frequency textures* consistent with the same bitstream!
+
+### Why Hallucination Is an Existential Hazard for Science and Forensics
+
+For consumer entertainment or social-media thumbnails, synthesizing plausible texture rather than blurry MSE averages is a triumph. For scientific measurement, geospatial mapping, medical imaging, and legal forensics, that exact property turns catastrophic:
+
+1. **Phantom features and topological errors:** When a generative or diffusion decoder encounters an ambiguous blurred pixel block on a coastline, a road junction, a glacier fracture, or a lung CT scan, its learned prior invents crisp lines, ridges, cracks, or micro-nodules that look indistinguishable from genuine sensor data to human observers and even LPIPS [@ch43_zhang2018] reviewers—even though those exact fine structures **never existed at those coordinates**.
+2. **Unbounded pointwise ($L_{\infty}$) and hydrological corruption:** Per Blau and Michaeli's Perception–Distortion theorem [@ch43_blau2018], matching the marginal true texture distribution ($P \to 0$) doubles MSE relative to the MMSE conditional expectation and destroys strict local error bounds. On a Digital Elevation Model (DEM), adding plausible synthetic micro-roughness creates spurious local elevation peaks and sinks that derail D8 river-routing and flood-plain modeling.
+3. **Forensic and chain-of-custody invalidation:** In archival evidence, defense satellite imagery, or clinical trials, a stochastic generative decoder destroys the mathematical distinction between **measured photons** and **model-synthesized priors**. Re-decoding the same compressed payload with different RNG seeds (in stochastic diffusion) or upgraded decoder checkpoints alters pixel geometry silently.
+4. **VRAM and energy barriers:** Even deterministic VAE codecs require gigabytes of GPU VRAM to process large $4096 \times 4096$ satellite strips without tiled seam artifacts, whereas iterative diffusion decoding multiplies decoder latency and energy per pixel by orders of magnitude relative to `libjxl` or `OpenJPH`.
+
+::: {.callout-warning title="Common Bug: Scoring Generative Codecs Using Only Perceptual Metrics (LPIPS/FID) on Scientific Data"}
+Never validate a neural or diffusion compressor for GIS, astronomy, SAR, or medical radiology solely on `LPIPS`, `FID`, or Mean Opinion Score. Because generative priors excel at matching marginal texture statistics (`FID`) while inventing spatially unfaithful structures, a codec can score spectacularly on perceptual metrics while violating conservation laws, shifting radiometric calibration, or inventing diagnostic artifacts [@ch43_blau2018; @ch43_mentzer2020].
+:::
+
+## Worked Example: Hyperprior Variance Conditioning, Generative Hallucination, and Tiny INRs {#sec-ch43-worked-example}
+
+To illustrate all three Chapter 43 mechanisms cleanly on CPU without opaque multi-gigabyte checkpoints, our companion script [`neural_vs_classical_demo.py`](../../code/ch43/neural_vs_classical_demo.py) executes three deterministic experiments in pure NumPy.
+
+### Part A: Why a Scale Hyperprior Cuts Bitrate (`simulate_hyperprior_rate`)
+
+We generate a $128 \times 128$ latent field with heterogeneous spatial variance: a calm background ($\sigma = 0.35$) crossed by an active diagonal fault zone ($\sigma = 4.5$). Quantizing with uniform step $\Delta = 0.25$ and evaluating exact discretized Gaussian negative log-likelihood via `erf` CDF differences (@eq-ch43-gaussian-convolved):
+- **Single global scale model** (global $\sigma$ shared across the whole tensor): pays **$5.010\text{ bits/sample}$**, forced to maintain wide probability tails everywhere.
+- **$8 \times 8$ block scale hyperprior**: estimates each block's log-scale quantized to $0.25\ \log_2$ steps ($\approx 6\text{ bits}$ per $64$-sample block $= 0.094\text{ bits/sample}$ side information $\hat{z}$), dropping main latent code length to $3.365\text{ bits/sample}$ for **$3.459\text{ bits/sample}$ total**—a **$31.0\%$ bitrate reduction** simply from conditioning entropy coding on local variance!
+
+### Part B: Measuring Generative Hallucination on a Smooth DEM (`demonstrate_hallucination_hazard`)
+
+Next, we create a smooth $64 \times 64$ terrain ridge containing a single true Gaussian peak and low-frequency sine undulation:
+- **MMSE low-pass reconstruction** (dropping unpredictable high frequencies): achieves $\mathrm{RMSE} = 0.263$, $L_{\infty} = 1.846$, and introduces **$0$ spurious local elevation peaks**.
+- **Spectrally matched generative synthesis** (injecting plausible high-frequency texture calibrated to match the discarded residual RMS energy): preserves visual edge crispness while inflating $\mathrm{RMSE}$ to **$0.371$**, widening $L_{\infty}$ to **$2.120$**, and injecting **$24$ fabricated local elevation maxima** across what was originally a single smooth ridge! Any watershed or summit-detection script run on the visually sharper image produces false terrain features.
+
+### Part C: Fitting and Quantizing a Minimal Sinusoidal INR (`fit_tiny_siren_1d`)
+
+Finally, we train a 2-hidden-layer sinusoidal MLP ($1 \to 16 \to 16 \to 1$, totaling **$321$ scalar weights**) on $1{,}024$ samples of a smooth multi-frequency 1D wave using analytic backpropagation in pure NumPy:
+- Full `float32` weights achieve $\mathrm{RMSE} = 0.0097$.
+- Symmetric `int8` per-tensor weight quantization compresses the representation to **$0.313\text{ bytes/sample}$** ($321$ bytes total for $1{,}024$ `float64` samples, $> 25\times$ raw shrinkage) with virtually no degradation ($\mathrm{RMSE} = 0.0113$). Notice, however, that training took $400$ gradient steps on CPU, directly demonstrating the encoding-compute asymmetry of coordinate INRs [@ch43_dupont2021; @ch43_ladune2023].
+
+## Benchmark Spotlight {#sec-ch43-benchmark}
+
+When comparing learned neural codecs against classical transforms (`JPEG XL`, `AVIF`, `HTJ2K`, `LERC_ZSTD`) on mixed corpora, engineering evaluations must report **domain-matched** and **out-of-distribution** panels side by side rather than relying solely on Kodak or CLIC natural photography benchmarks. Across the evaluation matrix defined for this book:
+
+| Evaluation Regime | Classical Baseline (`JXL` / `HTJ2K` / `LERC`) | Learned Hyperprior (`CompressAI` / `JPEG AI`) | Generative / Diffusion (`HiFiC` / `CDC`) |
+| :--- | :--- | :--- | :--- |
+| Natural RGB photos (low bpp, MOS/LPIPS) | Block/wavelet ringing appears below $0.25\text{ bpp}$ | Strong PSNR/MS-SSIM retention via spatial context [@ch43_cheng2020] | Sharp perceptual textures at $< 0.15\text{ bpp}$ [@ch43_mentzer2020; @ch43_yang2023] |
+| Satellite optical & sharp UI text edges | Exact lossless modes preserve 1-px strokes cleanly (`JXL Modular`) | Risk of convolutional ringing or color shift if RGB weights lack text priors | High risk of hallucinated building edges or unreadable glyph distortions |
+| Scientific floats (`DEM`, `HYCOM`, `CT HU`) | Certified pointwise $L_{\infty}$ bounds (`LERC`, `SZ3`) | Requires custom input normalization & fails hard $L_{\infty}$ guarantees | Unacceptable hallucination of terrain sinks, eddies, or micro-lesions |
+| Decode runtime & VRAM footprint | Lightweight CPU SIMD ($\text{tens–hundreds MB/s}$) | Heavy NPU/GPU tensor execution (high VRAM for full-frame) | Highest latency; multi-step diffusion sampling multiplies decode cost |
+
+: Qualitative engineering summary comparing classical, learned hyperprior, and generative codecs across natural and scientific imaging regimes. {#tbl-ch43-benchmark-spotlight}
+
+## Media, Hardware, and Ecosystem Context {#sec-ch43-ecosystem}
+
+Deploying learned neural codecs outside research notebooks collides immediately with two real-world systems constraints: **floating-point library dependencies** and **hardware entropy-coding determinism**.
+
+1. **Software ecosystem isolation:** Research platforms like `CompressAI` [@ch43_begaint2020] sit atop heavy `PyTorch` + CUDA runtime stacks and frequently pin older NumPy ABIs (`numpy < 2`) compared to geospatial/scientific Python stacks (`GDAL`, `xarray`, `scipy`). Production integration typically exports trained analysis/synthesis transforms to ONNX/TensorRT or NPU delegates (`NNAPI`, `CoreML`), keeping the container runtime clean of training dependencies.
+2. **Cross-platform CDF determinism:** Remember that an arithmetic or rANS decoder must construct the exact same integer cumulative frequency table $\mathrm{CDF}(\hat{\sigma}_i)$ as the encoder from $\hat{z}$. In early neural codecs, running `h_s(\hat{z})` on a GPU at encode time and a CPU at decode time occasionally shifted $\hat{\sigma}_i$ by a few ULPs due to FMA rounding differences, desynchronizing the range coder and turning the rest of the image into garbage! Production profiles like `JPEG AI` [@ch43_jpegai2025] enforce deterministic integerized or strictly quantized lookup-table entropy prediction so CPU, GPU, and NPU decoders produce bit-identical integer CDFs.
+
+::: {.callout-important title="Numerical Stability & Bit-Exactness: Determinism Across Heterogeneous Accelerators"}
+Never feed raw `float32` neural network outputs directly into an arithmetic or rANS probability table across distinct hardware backends. Quantize the predicted mean/scale indices ($\hat{\mu}, \hat{\sigma}$) onto a fixed discrete integer index grid (or run the hyper-synthesis entropy predictor strictly in integer fixed-point arithmetic) before looking up integerized 16-bit CDF tables [@ch43_balle2018; @ch43_jpegai2025].
+:::
+
+## Failure, Security, and Numerical Hazards {#sec-ch43-hazards}
+
+1. **Adversarial vulnerability and out-of-distribution blow-up:** Deep neural encoders trained only on bounded sRGB images can explode in latent norm or collapse completely when fed unexpected `NaN`/`Inf` fill values, negative radiances, or single-pixel sensor hot spots. Input sanitization and finite-range clamping must precede every neural transform pass.
+2. **Undetectable semantic alteration ("deepfake compression"):** When a lossy generative compressor replaces blurry road signage, aircraft tail numbers, or medical pathology with plausible hallucinated detail [@ch43_mentzer2020; @ch43_yang2023], no human viewer can tell from the output raster alone which pixels were measured versus synthesized. Cryptographic provenance metadata (such as C2PA manifests explicitly flagging generative neural reconstruction) and dual-mode residual certification are essential in high-assurance workflows.
+3. **Checkpoint lock-in and archival fragility:** Standardizing bitstreams around a fixed mathematical specification (`ISO/IEC 6048` [@ch43_jpegai2025]) matters enormously for long-term preservation: compressing petabyte archives with bespoke unstandardized research PyTorch checkpoints means future readers cannot decode the bitstream once library weights or CUDA versions vanish.
+
+::: {.callout-note title="Hardware/Memory Access Pattern: Tiled Overlap vs. Seam Ringing"}
+Because convolutional neural encoders and decoders have large receptive fields (often $64 \times 64$ to $256 \times 256$ pixels across downsampling stages), splitting a huge $10{,}000 \times 10{,}000$ satellite image into hard non-overlapping $512 \times 512$ chunks to fit GPU VRAM induces visible tile-seam discontinuities. Production neural pipelines decode **overlapping halo margins** (analogous to convolution padding) and blend or crop interior valid pixels, trading redundant border MACs for seamless spatial outputs.
+:::
+
+## Try It Yourself {#sec-ch43-try-it}
+
+Execute the deterministic Chapter 43 demonstrations and unit tests:
+
+```bash
+.venv/bin/python code/ch43/neural_vs_classical_demo.py
+.venv/bin/pytest -v code/ch43/test_ch43.py
+```
+
+Experiment directly inside `code/ch43/neural_vs_classical_demo.py`:
+1. In `simulate_hyperprior_rate`, shrink `block` from `8` to `4` (4$\times$ more side-info blocks, `6/16 = 0.375 bps`) and then increase `block` to `16` (`6/256 = 0.023 bps`) to locate the optimal trade-off between fine-grained variance tracking and hyperprior overhead.
+2. In `demonstrate_hallucination_hazard`, replace the radial `low_mask` cutoff (`0.12`) with `0.06` (heavier quantization/blurring) and observe how synthetic high-frequency texture injection amplifies $L_{\infty}$ error and fabricated ridge extrema.
+3. In `fit_tiny_siren_1d`, compare `omega0 = 12.0` vs. `omega0 = 2.0` (under-oscillating initialization) and observe why SIREN frequency scaling [@ch43_sitzmann2020] is decisive for capturing high-frequency signals cleanly.
+
+## Key Takeaways {#sec-ch43-takeaways}
+
+- **End-to-end joint optimization:** Hyperprior VAEs replace fixed transforms with nonlinear analysis/synthesis CNNs trained jointly under differentiable uniform-noise quantization proxies and spatially adaptive Gaussian entropy models [@ch43_balle2018; @ch43_minnen2018].
+- **Coordinate INRs invert complexity asymmetry:** `SIREN`, `COIN`, and hybrid `COOL-CHIC` codecs shift computational cost from the decoder onto per-image encoder fitting, enabling lightweight CPU decoding without massive dataset priors [@ch43_sitzmann2020; @ch43_dupont2021; @ch43_ladune2023].
+- **Generative quality $\neq$ measurement fidelity:** Per Blau and Michaeli [@ch43_blau2018], GAN (`HiFiC` [@ch43_mentzer2020]) and diffusion (`CDC` [@ch43_yang2023]) codecs synthesize plausible textures that boost human visual scores while violating $L_{\infty}$ bounds and inventing false scientific features.
+- **Standardization and determinism matter:** Production neural coding (`JPEG AI` [@ch43_jpegai2025]) requires integerized/fixed-point probability CDF synchronization across CPUs, GPUs, and NPUs plus provenance tagging whenever generative synthesis is active.
+
+## Exercises {#sec-ch43-exercises}
+
+### Novice
+
+1. **Hyperprior Overhead Budget:** Suppose a learned codec encodes a $512 \times 512$ RGB image into a latent tensor $\hat{y}$ downsampled by $16\times$ spatially ($32 \times 32 \times C$ values with $C = 192$ channels), and a hyperprior $\hat{z}$ downsampled another $4\times$ ($8 \times 8 \times 128$ values). If $\hat{z}$ averages $1.2\text{ bits/element}$ and $\hat{y}$ averages $0.45\text{ bits/element}$, compute the total bits per *input pixel* (`bpp`) and what fraction of the total bitstream is spent on the hyperprior side information $\hat{z}$.
+2. **Identifying Safe vs. Unsafe Neural Codec Use Cases:** Classify each of the following workflows as *Safe*, *Conditional (requires strict $L_{\infty}$ residual fallback)*, or *Unsafe* for a diffusion-based generative image codec (`CDC` [@ch43_yang2023] / `HiFiC` [@ch43_mentzer2020]), justifying each decision using @eq-ch43-rdp-loss and Blau–Michaeli [@ch43_blau2018]: (a) e-commerce apparel catalog thumbnails, (b) pre-surgical mammography screening, (c) multi-year glacier retreat change detection from Sentinel-2 imagery, (d) street-level dashcam human-review previews.
+
+### Intermediate
+
+3. **Uniform-Noise Proxy Exactness Proof:** Show analytically that for any continuous latent variable $y$ with density $p_y(y)$, the probability density of $\tilde{y} = y + u$ ($u \sim \mathcal{U}(-0.5, 0.5)$ independent) evaluated at any integer $n \in \mathbb{Z}$ equals the exact discrete probability mass $\Pr(\lfloor y \rceil = n)$ obtained by nearest-integer rounding! Derive @eq-ch43-gaussian-convolved when $p_y(y) = \mathcal{N}(0, \sigma^2)$.
+4. **Adaptive Hyperprior Block Size Trade-off:** Extend `simulate_hyperprior_rate` in `code/ch43/neural_vs_classical_demo.py` across block sizes $B \in \{2, 4, 8, 16, 32, 64\}$ on the heterogeneous $128 \times 128$ fault field. Plot or tabulate `hyper_bps`, `side_bps`, and `total_hyper_bits_per_sample` to identify the exact minimum-rate block scale $B^*$ and explain what happens in both limits $B \to 1$ and $B \to N$.
+
+### Expert
+
+5. **Channel-Wise vs. Checkerboard Autoregressive Parallelism [*]:** Standard causal $5 \times 5$ spatial autoregressive context models (`mbt2018` [@ch43_minnen2018]) require $O(H + W)$ sequential steps to decode an $H \times W$ latent grid. Design a two-pass **checkerboard** context split (coding all $(r + c) \bmod 2 = 0$ latents in parallel first, then conditioning $(r + c) \bmod 2 = 1$ latents on their four decoded 4-connected neighbors) and analyze the trade-off in decoding step count ($O(1)$ vs. $O(H + W)$), receptive field symmetry, and GPU warp utilization.
+6. **Residual Certification Wrapper Around a Neural Codec [*]:** Suppose you wish to run a pretrained learned VAE (`CompressAI` [@ch43_begaint2020]) on `float32` ocean sea-surface temperature grids while guaranteeing a hard user-specified error bound $|\hat{T}_{i,j} - T_{i,j}| \le \tau = 0.01\text{ K}$ and exact `NaN` mask preservation. Write out the full two-stage encoding/decoding specification—including range normalization, land-mask harmonic inpainting before inference, quantized residual coding of $r = T - \hat{T}_{\mathrm{VAE}}$ with step $2\tau$ when $|r| > \tau$, and cross-platform determinism checks—and determine the worst-case bitrate penalty if the neural decoder hallucinates large spikes.
+
+## References {#sec-ch43-references}
+
+::: {#refs}
+:::

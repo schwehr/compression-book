@@ -1,0 +1,290 @@
+---
+title: "Appendix I: Command-Line and Python Engineering Cookbook"
+subtitle: "Part XII — Engineering References and Appendices"
+---
+
+This appendix collects production-ready command-line and Python recipes covering geospatial rasters, error-bounded scientific arrays, cloud-native multidimensional cubes, lossless legacy JPEG migration, untrusted-input defense, and astronomical/medical containers. All seven core Python workflows are verified end-to-end in [`code/app_i/cookbook_recipes.py`](../../code/app_i/cookbook_recipes.py) and tested by [`code/app_i/test_app_i.py`](../../code/app_i/test_app_i.py) against `GDAL 3.13.2`, `Zarr 3.4.1`, `h5py 3.16.0`, `hdf5plugin`, `imagecodecs 2026.11.11`, `zfpy`, `Pillow 13.0.0`, and `Astropy 8.0.3`.
+
+::: {.callout-note title="Summary of Verified Recipe Results"}
+Running `.venv/bin/python code/app_i/cookbook_recipes.py` produced these exact local measurements:
+
+* **Lossless `float32` GeoTIFF (`ZSTD` + `PREDICTOR=3`):** `1,048,576 B` $\to$ `471,065 B` (`2.23x`, exact lossless).
+* **`COG` `LERC_ZSTD` (`MAX_Z_ERROR=0.05`):** `1,048,576 B` $\to$ `151,515 B` (`6.92x`, `max_abs_err = 0.050003`, `1` overview; the `3.05e-6` overshoot above `0.05` reflects `float32` mantissa rounding near `310.0`).
+* **`Zarr v3` sharded cube (`64^3` shard / `16^3` chunk + `Zstd` + `Crc32c`):** `1,048,576 B` $\to$ `853,801 B` in **`1` shard file**, bit-exact slice recovery.
+* **`HDF5` `Blosc2` & `Bitshuffle`:** `262,144 B` $\to$ `118,712 B` (`2.21x` `Blosc2+SHUFFLE+Zstd`) and `132,698 B` (`1.98x` `Bitshuffle+LZ4`), bit-exact.
+* **Bit-exact `JPEG -> JPEG XL` transcode:** `3,456 B` $\to$ `2,297 B` (**`33.54%` savings**, byte-for-byte identical JPEG restoration).
+* **Bounded Header Inspection (`GDAL` + `Pillow`):** `2500 x 2500` `6,138 B` PNG bomb rejected before full decode under `4,000,000`-pixel cap.
+* **`FITS` `RICE_1` 3D cube:** `267,840 B` $\to$ `51,840 B` (`5.17x`, bit-exact `int32` cube).
+:::
+
+---
+
+## I.1 Lossless Geospatial `float32` TIFF (`PREDICTOR=3` + `ZSTD`) & `COG` Overviews {#sec-app-i-geotiff-cog}
+
+Never write floating-point GeoTIFFs with default `PREDICTOR=1` (no byte shuffle) or uncompressed strips. Combining `PREDICTOR=3` (IEEE-754 byte-plane transpose + horizontal differencing) with `ZSTD` or `DEFLATE` shrinks elevation and radiance rasters dramatically while remaining 100% lossless.
+
+### Command-Line (`GDAL` `gdal_translate` & `gdaladdo` [@app_i_gdal_translate; @app_i_gdaladdo; @app_i_gdal_cog])
+
+```bash
+# Convert any float32 raster directly into a tiled COG with PREDICTOR=3 + ZSTD
+gdal_translate -of COG \
+  -co COMPRESS=ZSTD \
+  -co PREDICTOR=3 \
+  -co LEVEL=6 \
+  -co BLOCKSIZE=256 \
+  input_dem.tif dem_cog_f32_zstd_p3.tif
+
+# Legacy two-step GTiff + internal overviews workflow
+gdal_translate -of GTiff \
+  -co TILED=YES -co BLOCKXSIZE=256 -co BLOCKYSIZE=256 \
+  -co COMPRESS=DEFLATE -co PREDICTOR=3 \
+  input_dem.tif dem_tiled.tif
+gdaladdo -r average \
+  --config COMPRESS_OVERVIEW DEFLATE \
+  --config PREDICTOR_OVERVIEW 3 \
+  dem_tiled.tif 2 4 8 16
+
+# Inspect tile layout, compression tags, and overview count
+tiffinfo dem_cog_f32_zstd_p3.tif
+```
+
+### Python (`osgeo.gdal` via `recipe_geotiff_float32_zstd_predictor3`)
+
+```python
+from osgeo import gdal
+
+gdal.UseExceptions()
+drv = gdal.GetDriverByName("GTiff")
+ds = drv.Create(
+    "dem_f32_zstd_pred3.tif",
+    512,
+    512,
+    1,
+    gdal.GDT_Float32,
+    options=[
+        "TILED=YES",
+        "BLOCKXSIZE=256",
+        "BLOCKYSIZE=256",
+        "COMPRESS=ZSTD",
+        "PREDICTOR=3",
+        "ZSTD_LEVEL=6",
+    ],
+)
+ds.GetRasterBand(1).WriteArray(arr_f32)
+ds = None
+```
+
+---
+
+## I.2 Error-Bounded Scientific Arrays: `COG` `LERC_ZSTD` & `ZFP` Fixed-Accuracy {#sec-app-i-bounded}
+
+When physical measurements contain sensor noise below `0.05` meters or millikelvin precision, bounded-error `LERC_ZSTD` [@app_i_lerc; @app_i_gdal_cog] or `ZFP` [@app_i_zfp] compresses `3x–10x` smaller than lossless `PREDICTOR=3` while strictly bounding maximum pointwise distortion. Note carefully that `GDAL`'s `COG` driver applies `MAX_Z_ERROR` to full-resolution pixels and defaults `MAX_Z_ERROR_OVERVIEW` appropriately; set `MAX_Z_ERROR_OVERVIEW` explicitly if overviews require tighter bounds.
+
+### Command-Line (`GDAL` `COG` with `LERC_ZSTD`)
+
+```bash
+gdal_translate -of COG \
+  -co COMPRESS=LERC_ZSTD \
+  -co MAX_Z_ERROR=0.05 \
+  -co BLOCKSIZE=256 \
+  input_dem.tif dem_cog_lerc_zstd.tif
+```
+
+### Python (`GDAL` `LERC_ZSTD` & `zfpy` `tolerance` [@app_i_zfp])
+
+```python
+import numpy as np
+import zfpy
+from osgeo import gdal
+
+gdal.UseExceptions()
+gdal.Translate(
+    "dem_cog_lerc_zstd.tif",
+    "src_lerc.tif",
+    format="COG",
+    creationOptions=["COMPRESS=LERC_ZSTD", "MAX_Z_ERROR=0.05", "BLOCKSIZE=256"],
+)
+
+# 3D float32 ZFP fixed-accuracy array compression (16,384 B -> 1,792 B, max_err=2.46e-5)
+cube = np.sin(np.mgrid[0:16, 0:16, 0:16][0] * 0.2).astype(np.float32)
+compressed = zfpy.compress_numpy(cube, tolerance=1e-3)
+restored = zfpy.decompress_numpy(compressed)
+assert np.max(np.abs(cube - restored)) <= 1e-3
+```
+
+---
+
+## I.3 Cloud-Native `Zarr v3` Sharded Cubes & `HDF5` `Blosc2`/`Bitshuffle` {#sec-app-i-zarr-hdf5}
+
+On object storage (`S3`/`GCS`), thousands of tiny `16x16x16` chunks trigger catastrophic small-file `LIST`/`GET` overhead unless packed inside **`Zarr v3` shards** [@app_i_zarr_py] with per-chunk `Crc32c` integrity checksums. On POSIX HPC filesystems (`HDF5`), `hdf5plugin` [@app_i_hdf5plugin] registers high-throughput `Blosc2` [@app_i_blosc2] and `Bitshuffle` filters seamlessly alongside standard tools (`h5dump -pH`).
+
+### Python (`Zarr 3.4.1` `ShardingCodec` & `HDF5` `hdf5plugin`)
+
+```python
+import h5py
+import hdf5plugin
+import zarr
+
+# 1. Zarr v3 sharded 3D float32 cube (single 64^3 shard file with 16^3 inner chunks)
+codecs = [
+    zarr.codecs.ShardingCodec(
+        chunk_shape=(16, 16, 16),
+        codecs=[
+            zarr.codecs.BytesCodec(),
+            zarr.codecs.ZstdCodec(level=5),
+            zarr.codecs.Crc32cCodec(),
+        ],
+    )
+]
+arr = zarr.open_array(
+    "cube_sharded_v3.zarr",
+    mode="w",
+    zarr_format=3,
+    shape=(64, 64, 64),
+    chunks=(64, 64, 64),
+    dtype="float32",
+    codecs=codecs,
+)
+arr[:] = cube_f32
+
+# 2. HDF5 with Blosc2 (Zstd + byte shuffle) and Bitshuffle + LZ4
+with h5py.File("scientific_filters.h5", "w") as f:
+    f.create_dataset(
+        "field_blosc2",
+        data=arr_f32,
+        chunks=(128, 128),
+        **hdf5plugin.Blosc2(cname="zstd", clevel=5, filters=hdf5plugin.Blosc2.SHUFFLE),
+    )
+    f.create_dataset(
+        "field_bitshuffle",
+        data=arr_f32,
+        chunks=(128, 128),
+        **hdf5plugin.Bitshuffle(nelems=0, cname="lz4"),
+    )
+```
+
+Inspect `HDF5` filter pipelines from the shell:
+
+```bash
+h5dump -pH scientific_filters.h5
+```
+
+---
+
+## I.4 Bit-Exact `JPEG -> JPEG XL` Transcode & `HTJ2K` Streaming Overviews {#sec-app-i-jxl-htj2k}
+
+Archives holding millions of legacy `JPEG-1` files can shrink storage footprint by roughly `15%–35%` *with zero re-quantization loss* by re-coding DCT coefficients and Huffman bitstreams into `JPEG XL` [@app_i_libjxl]—allowing exact byte-for-byte restoration of the original `.jpg` whenever legacy clients require it! Similarly, `OpenJPH` (`HTJ2K`, ISO/IEC 15444-15) [@app_i_openjph] and `OpenJPEG` (`opj_compress`) [@app_i_openjpeg] deliver progressive resolution overviews via `imagecodecs` [@app_i_imagecodecs] or upstream CLI tools.
+
+### Command-Line (`cjxl` / `djxl` & `opj_compress` Upstream Reference Syntax)
+
+```bash
+# Lossless JPEG -> JXL transcode & exact restoration (via libjxl CLI tools)
+cjxl --lossless_jpeg=1 legacy.jpg archive.jxl
+djxl archive.jxl restored_legacy.jpg
+cmp -s legacy.jpg restored_legacy.jpg && echo "Bit-exact JPEG restored"
+
+# Tiled reversible JPEG 2000 Part 1 with SOP/EPH resilience markers (via OpenJPEG CLI)
+opj_compress -i tile.tif -o tile.jp2 -t 512,512 -p RLCP -SOP -EPH
+```
+
+### Python (`imagecodecs.jpegxl_encode_jpeg` & `htj2k_encode`)
+
+```python
+import imagecodecs
+
+jpg_bytes = open("legacy.jpg", "rb").read()
+jxl_bytes = imagecodecs.jpegxl_encode_jpeg(jpg_bytes)
+restored_jpg = imagecodecs.jpegxl_decode_jpeg(jxl_bytes)
+assert restored_jpg == jpg_bytes
+
+# Reversible HTJ2K (level=0) encode/decode via OpenJPH inside imagecodecs
+htj2k_stream = imagecodecs.htj2k_encode(uint16_raster, level=0)
+decoded_raster = imagecodecs.htj2k_decode(htj2k_stream)
+```
+
+---
+
+## I.5 Hardened Untrusted-Input Decoding (`GDAL` Allowlists & Bomb Caps) {#sec-app-i-security}
+
+Never pass untrusted uploads straight into `gdal.Open()` or `Image.open()` without pinning driver allowlists, disabling sibling directory probes (`GDAL_DISABLE_READDIR_ON_OPEN=EMPTY_DIR` [@app_i_gdal_config]), blocking `VRT` Python pixel functions, and validating header dimensions under `Pillow` `MAX_IMAGE_PIXELS` [@app_i_pillow] and 64-bit byte-budget bounds *before* reading pixel payloads.
+
+### Python (`safe_inspect_raster_bounds` in `code/app_i/cookbook_recipes.py`)
+
+```python
+from osgeo import gdal
+
+gdal.UseExceptions()
+gdal.SetConfigOption("GDAL_DISABLE_READDIR_ON_OPEN", "EMPTY_DIR")
+gdal.SetConfigOption("GDAL_VRT_ENABLE_PYTHON", "NO")
+
+ds = gdal.OpenEx(
+    "untrusted_upload.tif",
+    gdal.OF_RASTER | gdal.OF_READONLY,
+    allowed_drivers=["GTiff", "PNG", "JPEG"],
+)
+if ds is None:
+    raise ValueError("Rejected unsupported/untrusted raster driver")
+
+width, height, bands = ds.RasterXSize, ds.RasterYSize, ds.RasterCount
+dtype_bytes = max(1, gdal.GetDataTypeSize(ds.GetRasterBand(1).DataType) // 8)
+total_pixels = width * height
+total_bytes = total_pixels * bands * dtype_bytes
+if total_pixels > 4_000_000 or total_bytes > 32 * 1024 * 1024:
+    ds = None
+    raise ValueError(f"Header bomb rejected: {width}x{height}x{bands} ({total_bytes} B)")
+```
+
+---
+
+## I.6 Astronomical `FITS` (`RICE_1`) Cubes & Medical `DICOM` Access {#sec-app-i-fits-dicom}
+
+Observatories compress multi-gigabyte `FITS` detector frames tile-by-tile inside `ZIMAGE` binary table HDUs via NASA `fpack`/`funpack` [@app_i_fpack] or `astropy.io.fits.CompImageHDU` [@app_i_astropy], preserving WCS metadata headers while supporting $O(1)$ slice/tile extraction. In medical imaging, `pydicom` [@app_i_pydicom] pairs with `imagecodecs`/`gdcm`/`OpenJPH` to inspect Transfer Syntax UIDs (`JPEG-LS`, `JPEG 2000`, `HTJ2K`) before reading pixel frames.
+
+### Command-Line (`fpack` / `funpack` Upstream Syntax [@app_i_fpack])
+
+```bash
+# Lossless Rice compression on integer FITS cubes (fpack uses Fortran axis order NAXIS1,2,3 = X,Y,Z vs Python (Z,Y,X)); funpack restores uncompressed FITS
+fpack -r -t 32,32,1 raw_cube.fits
+funpack raw_cube.fits.fz
+```
+
+### Python (`astropy.io.fits.CompImageHDU` & `pydicom` Inspection)
+
+```python
+from astropy.io import fits
+
+# Write 3D int32 astronomical cube compressed with 1x32x32 RICE_1 tiles
+comp_hdu = fits.CompImageHDU(
+    data=cube_i32,
+    compression_type="RICE_1",
+    tile_shape=(1, 32, 32),
+)
+fits.HDUList([fits.PrimaryHDU(), comp_hdu]).writeto("cube_rice1.fits", overwrite=True)
+
+with fits.open("cube_rice1.fits") as hdul:
+    restored = hdul[1].data
+
+# Inspect medical DICOM compression transfer syntax safely before pixel decoding
+# import pydicom
+# dcm = pydicom.dcmread("slice.dcm", stop_before_pixels=True)
+# print(dcm.file_meta.TransferSyntaxUID.name)
+```
+
+---
+
+## I.7 Running the Complete Appendix I Test Suite {#sec-app-i-verify}
+
+Verify all seven executable recipes in your local virtual environment:
+
+```bash
+.venv/bin/ruff check code/app_i
+.venv/bin/pytest -v code/app_i/test_app_i.py
+.venv/bin/python code/app_i/cookbook_recipes.py
+```
+
+---
+
+## References {#sec-app-i-references}
+
+::: {#refs}
+:::

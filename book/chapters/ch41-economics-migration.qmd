@@ -1,0 +1,247 @@
+---
+title: "Economics, Energy, and Production Migration Playbooks"
+subtitle: "Cloud TCO equations, LTO-9 shoe-shining economics, NVMe/CPU energy payback, and zero-downtime migration gates"
+---
+
+**In this chapter.** Choosing a raster or array compression format is an economic and systems-engineering problem as much as an information-theoretic one: gigabytes saved on disk mean little if extreme encoding presets burn more cloud CPU dollars or watt-hours than storage ever costs, or if thousands of tiny unsharded chunks trigger crippling object-store request bills. We begin by decomposing Total Cost of Ownership (TCO) across storage residency, HTTP `GET` request volume, internet egress, and compute/energy amortization. Next, we analyze exact break-even read-count and migration payback thresholds, contrast `LTO-9` magnetic tape shoe-shining economics against pre-compressed archives, and examine NVMe flash wear and memory-wall bandwidth trade-offs. Finally, we provide concrete zero-downtime migration playbooks—covering striped TIFF to `COG`, `HDF5` to `Zarr v3` sharded arrays, and legacy `DICOM` to `HTJ2K`—complete with dual-read validation and automated CI quality gates.
+
+## Core Intuition {#sec-ch41-intuition}
+
+When an engineering team proposes migrating a petabyte raster archive from an aging format—such as uncompressed or `DEFLATE`-striped GeoTIFFs, unsharded `Zarr v2` chunk trees, or legacy Part 1 JPEG 2000—the conversation almost always stalls on a deceptive question: *"How much disk space will we save?"*
+
+In production cloud and on-premises archives, **raw disk bytes are often the smallest term in the equation**:
+
+1. **Storage is cheap until egress and HTTP `GET` amplification dominate:** A dataset compressed at `1.8x` with `5,000,000` tiny random-access `GET` requests per month or $10\%$ monthly cross-region/internet egress spends far more on network egress and request operations than on cold object bytes [@ch41_abernathey2021; @ch41_aws_s3]. Switching to a cloud-optimized layout (`COG` [@ch41_ogc_cog] or `Zarr v3` sharded stores [@ch41_zarr3_sharding]) alongside a modern vectorized codec (`Zstd` [@ch41_rfc8878], `LERC_ZSTD` [@ch41_lerc], or `Pcodec` [@ch41_pcodec]) attacks all three cloud cost drivers simultaneously.
+2. **Compute vs. compression ratio is sharply non-linear (`Zstd -22` vs. `-3`):** Pushing an ultra-heavy entropy compressor like `LZMA` or `Zstd` level `22` to squeeze an extra $4\%$ disk reduction at $8\times$ lower encode throughput can easily cost more in cloud CPU core-hours than the $4\%$ storage discount ever recovers over five years, especially on hot ephemeral datasets!
+3. **Physical media invert naive assumptions:** On an `LTO-9` magnetic tape drive, sending uncompressible pre-compressed archives can *protect* mechanical health at moderate NAS speeds, whereas sending raw compressible streams that saturate drive LZ compression drops physical tape demand below the drive's minimum streaming floor and triggers damaging shoe-shining [@ch41_lto9]. Similarly, on NVMe flash and DRAM, fast parallel decompression *expands* effective I/O bandwidth and reduces NAND write amplification (`WAF`) [@ch41_alted2010; @ch41_bjorling2021].
+
+## 41.1 Total Cost of Ownership (TCO) and Energy Payback Equations {#sec-ch41-tco}
+
+Let an archive contain $S_{\text{raw}}$ gibibytes (`GiB`) of uncompressed raster or tensor data. Selecting a codec and container yields net compression ratio $c \ge 1$ (compressed size $S_c = S_{\text{raw}} / c$), monthly fractional egress $f_{\text{eg}} \ge 0$, monthly API/HTTP `GET` request count $N_{\text{GET}}$, encoder throughput $T_{\text{enc}}$ ($\text{MiB/s}$ per CPU core), and decoder throughput $T_{\text{dec}}$.
+
+### Monthly Cloud TCO Model
+
+Under standard object-storage pricing parameters—monthly storage price $p_s$ ($\$/\text{GiB}\cdot\text{month}$), egress price $p_e$ ($\$/\text{GiB}$), request price $p_g$ ($\$/10^3\text{ GETs}$), and compute rate $p_{\text{cpu}}$ ($\$/\text{core}\cdot\text{hour}$)—the recurring monthly cloud expenditure and initial one-time re-encoding cost equal:
+
+$$
+C_{\text{month}}(c, N_{\text{GET}}) = p_s \frac{S_{\text{raw}}}{c} + p_e \, f_{\text{eg}} \frac{S_{\text{raw}}}{c} + p_g \frac{N_{\text{GET}}}{1000},
+$$ {#eq-ch41-monthly-tco}
+
+$$
+C_{\text{enc}}(c, T_{\text{enc}}) = p_{\text{cpu}} \cdot \frac{1024\, S_{\text{raw}}}{3600\, T_{\text{enc}}}.
+$$ {#eq-ch41-encode-cost}
+
+Notice the clean structural separation in @eq-ch41-monthly-tco.
+- Improving compression ratio from $c_0$ to $c_1$ reduces **both** storage residency ($p_s$) and data egress ($p_e$) proportionally by $(1/c_0 - 1/c_1) S_{\text{raw}}$. When datasets sit inside cold archival classes (such as Infrequent Access or Glacier Deep Archive tiers with 90- to 180-day early-deletion penalties), re-encoding small objects only pays off if migration respects the minimum retention window so early-deletion fees do not wipe out storage savings.
+- Improving container layout—for example, coalescing scattered $64 \times 64$ `Zarr v2` objects into `Zarr v3` sharded outer files [@ch41_zarr3_sharding] or prefetched `COG` tiles [@ch41_ogc_cog]—slashes $N_{\text{GET}}$ by $10\times$–$100\times$ independently of the inner byte codec! Moreover, S3/GCS performance guidelines [@ch41_aws_s3] recommend large concurrent `8`–`16 MiB` byte ranges over thousands of tiny sub-$64\text{ KiB}$ HTTP `Range` calls, meaning proper chunk sizing and `256 KiB`–`1 MiB` gap coalescing dramatically reduce both tail latency and API request billing.
+
+### Break-Even Read Count $N^*$ and Migration Payback Period
+
+Consider two fundamental economic questions:
+1. **Should we compress raw `float32` tiles (`LERC_ZSTD` vs. uncompressed) at all?** Let uncompressed read-only decode cost be zero, while compressing and subsequently reading $N_{\text{reads}}$ full copies incurs encode CPU cost $C_{\text{enc}}$ plus $N_{\text{reads}}$ client decode core-hours $C_{\text{dec}}$. Compression breaks even against uncompressed storage + egress as soon as cumulative bytes saved exceed combined encode + decode CPU costs. Over $m$ months of storage + $N_{\text{reads}}$ reads (each paying egress $p_e$):
+   $$
+   \left( m p_s + N_{\text{reads}}\, p_e \right) S_{\text{raw}}\left(1 - \frac{1}{c}\right) \ge C_{\text{enc}} + N_{\text{reads}}\, C_{\text{dec}}.
+   $$ {#eq-ch41-breakeven-n}
+   Solving @eq-ch41-breakeven-n for the **break-even read count** $N^*$ (for a fixed holding window $m$ where net per-read transport savings $p_e S_{\text{raw}}(1 - 1/c)$ exceeds decode compute cost $C_{\text{dec}}$):
+   $$
+   N^* = \max\!\left(0,\; \frac{C_{\text{enc}} - m p_s S_{\text{raw}}(1 - 1/c)}{p_e S_{\text{raw}}(1 - 1/c) - C_{\text{dec}}}\right).
+   $$ {#eq-ch41-nstar}
+   Whenever storage savings over $m$ months already exceed $C_{\text{enc}}$, $N^* = 0$: compression pays for itself immediately even if the archive is *never read*! Conversely, for transient scratch files deleted within hours ($m \approx 0$, $N_{\text{reads}} = 1$), expensive high-level compressors (`Zstd -22` or `LZMA`) satisfy $C_{\text{enc}} > (p_e) S_{\text{raw}}(1 - 1/c)$ and lose money—making ultra-fast `LZ4` or `Zstd -1/-3` strictly optimal [@ch41_rfc8878].
+
+2. **Migration Break-Even Horizon:** When migrating an existing archive from baseline $(c_0, N_{\text{GET},0})$ to target $(c_1, N_{\text{GET},1})$, the financial payback period (in months) is:
+   $$
+   M_{\text{payback}} = \frac{C_{\text{enc,target}} + C_{\text{dec,old}}}{C_{\text{month}}(c_0, N_{\text{GET},0}) - C_{\text{month}}(c_1, N_{\text{GET},1})},
+   $$ {#eq-ch41-payback-months}
+   and `evaluate_migration_payback` includes both target re-encoding cost $C_{\text{enc,target}}$ and baseline decoding cost $C_{\text{dec,old}}$ directly matching @eq-ch41-payback-months (`MiB/s` IEC units consistent with `1024 * S_raw` in @eq-ch41-encode-cost).
+
+### Energy and Carbon Payback (`Zstd -22` vs. `Zstd -3`) [*]
+
+Every equation above has an identical physical **energy (kWh)** counterpart! Suppose a CPU core draws thermal design power $W_{\text{core}}$ watts ($\approx 12\text{ W}$ active core share), while transmitting $1\text{ GiB}$ over wide-area network routers and optical switches consumes $e_{\text{net}}$ kilowatt-hours ($\sim 0.01\text{–}0.02\text{ kWh/GiB}$). Replacing `Zstd -3` ($T_{\text{enc}} \approx 120\text{ MiB/s}$) with `Zstd -22` ($T_{\text{enc}} \approx 2\text{ MiB/s}$) burns **$60\times$ more encoding CPU energy** for roughly $5\%$–$10\%$ extra shrinkage.
+
+Wait before defaulting to maximum compression flags in batch pipelines: ultra-high `Zstd` levels (`19`–`22`) also inflate dictionary window memory (`32`–`128 MiB` per worker thread) and drop encode speed to single-digit megabytes per second. On a 64-core cloud worker billed per core-hour, compressing $100\text{ TiB}$ at $2\text{ MB/s}$ per core takes over $14{,}500$ core-hours, whereas `Zstd -3` or `Pcodec` finishes in roughly $240$ core-hours—leaving a massive cost and carbon gap that a mere $5\%$ storage reduction requires years of cold residency to amortize unless heavy downstream WAN egress multiplies the savings across dozens of external consumers. Conversely, pairing an error-bounded codec like `LERC_ZSTD` or `ZFP` with an acceptable domain tolerance shifts ratio from $2\times$ to $6\times$–$20\times$ at near-`Zstd -3` speed, collapsing both monthly cloud spend and facility energy simultaneously.
+
+| Codec / Preset Regime | Representative Throughput | Typical Ratio Gain vs. `Zstd -3` | Best Economic Regime | Worst Economic Misuse |
+| :--- | :--- | :--- | :--- | :--- |
+| **`LZ4` / `Zstd -1`** | Hundreds of $\text{MB/s}$–$\text{GB/s}$/core [@ch41_alted2010] | Slightly lower ratio | Ephemeral scratch, DRAM/NVMe memory wall | Multi-year cold WAN archival |
+| **`Zstd -3` / `Pcodec` / `LERC_ZSTD`** | Fast SIMD (`50`–`200+ MB/s`) [@ch41_rfc8878; @ch41_pcodec] | Baseline workhorse | General cloud `COG` / `Zarr v3`, balanced TCO | Unshuffled raw `float32` if `PREDICTOR=3` omitted |
+| **`Zstd -19..-22` / `LZMA`** | Slow (`1`–`10 MB/s`/core) | $+5\%$–$15\%$ extra ratio | Write-once, read-many (`WORM`), expensive RF/egress | Transient ETL stages or read-rarely cold dumps |
+| **`LERC` / `SZ3` / `ZFP` (Bounded Lossy)** | Moderate–Fast | $3\times$–$50\times$ ratio vs. lossless [@ch41_lindstrom2014; @ch41_lerc] | Petabyte science / DEM / HPC checkpoints | Workflows forbidding bounded numerical tolerance |
+
+: Economic and energy operating regimes across lossless and error-bounded compression tiers. {#tbl-ch41-economic-regimes}
+
+## 41.2 Physical Media Economics: `LTO-9` Tape and NVMe/DRAM Bandwidth {#sec-ch41-media-econ}
+
+Physical storage economics differ sharply between sequential magnetic tape libraries and solid-state memory/NVMe hierarchies.
+
+### `LTO-9` Magnetic Tape: Cartridge Savings vs. Shoe-Shining Risk
+
+Under the official `LTO-9` Ultrium specification [@ch41_lto9], each cartridge stores **$18\text{ TB}$ native** (or $45\text{ TB}$ compressed assuming $2.5:1$ drive hardware compressibility) at a Full-Height maximum native write speed of **$400\text{ MB/s}$** ($1{,}000\text{ MB/s}$ compressed) and a Digital Speed Matching minimum streaming floor near **$180\text{ MB/s}$** (an increase over `LTO-8`'s $360\text{ MB/s}$ native / $900\text{ MB/s}$ compressed ceiling [@ch41_lto8]).
+
+Counterintuitively, feeding compressible raw data to `LTO-9` at moderate network speed triggers mechanical **shoe-shining**, whereas three physically consistent regimes govern $500\text{ TB}$ ingested at $R_{\text{host}} = 250\text{ MB/s}$ and $r_{\text{hw}} = 2.5$:
+- **Raw data with drive hardware LZ disabled ($r_{\text{hw}} = 1.0$) at $250\text{ MB/s}$:** Consumes $\lceil 500 / 18 \rceil = \mathbf{28}$ **LTO-9 cartridges** (`$3,080` media) while streaming safely inside `180–400 MB/s` (`shoe_shining_risk = False`).
+- **Raw `2.5:1`-compressible data with drive LZ enabled at $250\text{ MB/s}$:** Drive hardware compresses $2.5\times$ *before* the magnetic write head, shrinking tape occupancy to $\lceil 200 / 18 \rceil = \mathbf{12}$ **cartridges** (`$1,320`), yet dropping physical tape demand to $250 / 2.5 = \mathbf{100\text{ MB/s}} < 180\text{ MB/s}$—draining the write buffer and forcing damaging stop/rewind/reposition cycles (**`shoe_shining_risk = True`**) unless bursts are staged above $450\text{ MB/s}$!
+- **Pre-compressed software archive ($2.5:1$ ratio via `Pcodec`/`Zstd`, $1:1$ residual drive compressibility) at $250\text{ MB/s}$:** Shrinks physical data to $500 / 2.5 = 200\text{ TB}$ (**$12$ cartridges**, `$1,320`—cutting media from $28 \to 12$ cartridges vs. raw uncompressed storage, and beating `~1.1:1` byte-LZ on `float32` tensors!) while keeping physical tape write velocity steady at **`250 MB/s` (`shoe_shining_risk = False`)**!
+
+Two additional operational details govern tape TCO on `LTO-9` libraries [@ch41_lto9]. First, brand-new `LTO-9` cartridges require a one-time media calibration pass (`Media Optimization`) upon first mount before normal writing begins, making small-batch random mounts disproportionately slow. Second, writing millions of tiny unbundled tiles directly onto Linear Tape File System (`LTFS`) partitions fragments tape directories and forces frequent buffer flushes; archival operators therefore tar or `Zarr`-shard datasets into $1\text{–}10\text{ GiB}$ sequential bundles on an NVMe staging spool before streaming continuously onto tape.
+
+### NVMe Flash Endurance (`TBW`), `ZNS`, and the DRAM Memory Wall
+
+Inside solid-state NVMe servers and compute nodes, compression yields two direct hardware dividends:
+1. **Effective I/O and DRAM bandwidth multiplication:** Whenever storage or memory link bandwidth $B_{\text{raw}}$ is narrower than total aggregate CPU/GPU decompression throughput $B_{\text{dec}}$, effective logical bandwidth follows:
+   $$
+   B_{\text{eff}} = \min\!\left(c \cdot B_{\text{raw}},\; B_{\text{dec}}\right).
+   $$ {#eq-ch41-effective-bw}
+   If a node reads `float32` tiles from a $6.0\text{ GB/s}$ PCIe Gen4 NVMe array compressed $2.5\times$ with parallel `ZFP` or `Blosc2` decoding at $24\text{ GB/s}$ across 8 cores [@ch41_alted2010; @ch41_lindstrom2014], logical read throughput leaps from $6.0\text{ GB/s}$ to **$15.0\text{ GB/s}$**! Conversely, using a single-threaded `1.5 GB/s` serial decoder collapses effective throughput to $1.5\text{ GB/s}$ ($4\times$ *slower* than raw NVMe).
+2. **Flash write amplification (`WAF`) and Zoned Namespaces (`ZNS`):** Storing $2.5\times$ fewer bytes cuts NAND program/erase cycles proportionally, extending Terabytes Written (`TBW`) drive lifespans. Pairing compressed chunked archives with Zoned Namespaces (`ZNS` [@ch41_bjorling2021]) aligns sequential compressed object writes directly to NAND erase blocks, removing internal FTL garbage-collection write amplification and shrinking SSD controller DRAM overhead.
+
+::: {.callout-tip title="Compression Ratio vs. Speed Trade-off: Beware of Unbounded CPU Decode Ceilings"}
+When evaluating any cloud or NVMe codec upgrade, always compute @eq-ch41-effective-bw using *measured decoder throughput* on target worker concurrency. Paying a slightly lower compression ratio ($2.5\times$ instead of $3.2\times$) to jump from $1.5\text{ GB/s}$ serial decoding to $24\text{ GB/s}$ parallel SIMD decoding turns CPU-starved analytics back into I/O-saturated pipelines.
+:::
+
+## 41.3 Migration Playbooks and Automated CI Quality Gates {#sec-ch41-playbooks}
+
+Migrating a live multi-terabyte or petabyte scientific archive cannot happen by overwriting files in place with `gdal_translate` and crossing fingers. Three concrete playbooks cover the vast majority of real-world format transitions.
+
+### Playbook 1: Legacy Striped `GeoTIFF` $\to$ Cloud Optimized GeoTIFF (`COG`)
+
+- **Trigger symptom:** `Range` crops on S3/GCS generate hundreds of HTTP GETs per viewport; `DEFLATE` floats show $< 1.2\times$ ratio because `PREDICTOR=3` was omitted.
+- **Target configuration:** `COG` (`OGC 21-026` [@ch41_ogc_cog]) with $512 \times 512$ tiles, internal overviews (`COMPRESS=ZSTD` or `LERC_ZSTD` with explicit `MAX_Z_ERROR`), and `PREDICTOR=3` for lossless floating point (or `PREDICTOR=2` for integers).
+- **Execution pattern:**
+  1. Write transformed `COG` objects into a staging prefix with deterministic naming (`manifest.json` tracking source SHA-256, `COG` validation status, pixel checksum, and corner geotransform).
+  2. Run `validate_cloud_optimized_geotiff` + automated exact-pixel / $L_{\infty} \le \tau$ diff verification against source tiles (explicitly verifying `NoData` masks match bit-for-bit!).
+  3. Flip catalog pointers (`STAC` `assets.href`) atomically; retain source striped GeoTIFFs in cold Glacier/Archive tier for one deprecation window before deletion.
+
+### Playbook 2: `HDF4` / Monolithic `HDF5` / Unsharded `Zarr v2` $\to$ Sharded `Zarr v3`
+
+- **Trigger symptom:** S3/GCS listing and metadata `GET` fees dominate monthly bills (`Zarr v2`), or HDF5 B-tree pointer chasing stalls concurrent readers [@ch41_abernathey2021].
+- **Zero-copy stepping stone (`Kerchunk` / `VirtualiZarr`):** Before spending CPU core-hours re-encoding petabytes of `HDF5`/`NetCDF-4`, first evaluate whether building virtual byte-range sidecar manifests removes index pointer hops immediately at $< 0.1\%$ compute cost!
+- **Full migration target:** `Zarr v3` with `sharding_indexed` (`ZEP0002` [@ch41_zarr3_sharding]), packing SIMD-sized $16\text{–}64\text{ KiB}$ inner chunks (`Pcodec` [@ch41_pcodec] or `Blosc2`/`Zstd`) inside $16\text{–}64\text{ MiB}$ outer shard objects with `crc32c` index checksums.
+
+### Playbook 3: Uncompressed / Legacy Part 1 `JP2K` `DICOM` $\to$ `HTJ2K` (`ISO/IEC 15444-15`)
+
+- **Trigger symptom:** Digital pathology (`OME-TIFF`) or radiology archives sit uncompressed due to `OpenJPEG` CPU decode latency, or legacy `JPEG 2000` `EBCOT` decoders stall interactive zoom viewers.
+- **Target configuration:** `HTJ2K` (`ITU-T T.814` [@ch41_t814]) lossless (`5/3` reversible wavelet) with `RPCL` progression and `PLT`/`TLM` tile-part markers—preserving bit-exact Hounsfield units and exact `JPEG 2000` codestream compatibility while accelerating decoding $5\times$–$10\times$ cleanly on multi-core CPUs.
+- **Zero-downtime dual-read rollout:** Because clinical Picture Archiving and Communication Systems (`PACS`) and DICOMweb viewers often span multiple hardware generations, configure the ingestion router to write `HTJ2K` primaries alongside an edge transcoding proxy that falls back dynamically to legacy Part 1 `JP2K` or uncompressed transfer syntax only for older workstations flagging missing `HTJ2K` Transfer Syntax support during DICOM association negotiation. Once fleet telemetry confirms $100\%$ native `HTJ2K` client adoption, decommission the proxy fallback without touching the immutable archival store.
+
+### Rollback Plans and Staged Canary Cutover
+
+Large migrations fail catastrophically only when operators perform an unverified in-place cutover. Structure every multi-terabyte transition as a four-stage state machine:
+1. **Shadow canary (`1%`–`5%` of keys):** Convert a representative subset covering every sensor band, `NoData` coastal boundary, and bit depth; inspect TCO metrics, `Range` request counts, and downstream scientific outputs.
+2. **Dual-read parity validation:** Run randomized reader workers querying *both* the legacy store and the migrated prefix under identical bounding boxes and time slices, asserting bit-exact parity (or strict $L_{\infty} \le \epsilon$ error bounds) and verifying latency falls within SLA.
+3. **Catalog pointer flip with cool-off:** Update STAC catalogs, database paths, or symlinks atomically to serve the new prefix while moving the legacy objects to an immutable read-only Glacier/Archive bucket for a 30-to-90-day rollback window.
+4. **Controlled retirement:** Garbage-collect the legacy prefix only after a complete billing and downstream science cycle passes with zero rollback triggers.
+
+### Mandatory CI Quality Gates for Any Compression Pipeline Change
+
+Every codec or container migration in CI/CD must enforce five automated gates before promoting artifacts:
+1. **Bit-exact or strict tolerance assertion:** Assert zero diff (`lossless`) or $\|x - \hat{x}\|_{\infty} \le \epsilon$ (`error_bounded`) on every band, plus exact `NaN`/`NoData` mask equality.
+2. **Derived science & hydrological regression test:** Verify domain invariants (slope distribution, D8 sink count, spectral angle `SAM`, or kinetic energy error) do not regress silently.
+3. **Header & random-access audit:** Confirm `COG` `IFD` offset placement, `Zarr v3` shard index `CRC32C`, and `Range` fetch count $\le$ threshold per bounding-box query.
+4. **Security & parser fuzz bounds:** Check max decoded pixel count and reject cyclic `IFD` or untrusted sidecar paths.
+5. **TCO & throughput budget gate:** Fail builds if encode/decode throughput drops below SLA or storage + request projection regresses @eq-ch41-monthly-tco.
+
+::: {.callout-warning title="Common Bug: Deleting Source Archives After Checking Only Mean RMSE"}
+A migration script that checks only global $\mathrm{RMSE}$ or file existence before deleting legacy master files can miss flipped `NoData` coastlines, stripped CRS projection tags, or `float32` signed-zero/NaN payload loss. Always execute dual-read parity checks covering metadata tags, exact `NoData` coordinates, $L_{\infty}$ worst-case deviation, and downstream spatial queries before retiring the legacy tier!
+:::
+
+## Worked Example: Cloud Migration Payback and `LTO-9` Sizing (`tco_migration_model.py`) {#sec-ch41-worked-example}
+
+Our companion executable script [`tco_migration_model.py`](../../code/ch41/tco_migration_model.py) implements @eq-ch41-monthly-tco through @eq-ch41-effective-bw cleanly using explicit, documented illustrative cloud pricing assumptions (`$0.023/GiB-month` storage, `$0.0004/1{,}000` `GET`s, `$0.09/GiB` egress, `$0.04/core-hour` CPU, `12 W/core`, and `0.015 kWh/GiB` network egress energy) alongside verified `LTO-9` cartridge specifications (`18 TB` native, `$110/cartridge`, `180 MB/s` minimum streaming floor [@ch41_lto9]).
+
+### Part A: 100 TiB Cloud Archive Migration (`evaluate_migration_payback`)
+
+We compare two configurations over a `102,400 GiB` ($100\text{ TiB}$) raw scientific archive with $10\%$ monthly egress:
+- **Baseline:** Legacy unsharded `GeoTIFF`/`DEFLATE` (`compression_ratio = 1.8`, `5,000,000` monthly `GET` requests from small scattered tile/chunk fetches, `25 MiB/s` encode, `200 MiB/s` decode).
+- **Target:** Sharded `Zarr v3` + `Pcodec`/`Zstd` (`compression_ratio = 3.5`, `250,000` monthly `GET` requests via $20\times$ shard coalescing, `120 MiB/s` encode, `850 MiB/s` decode).
+
+Executing `tco_migration_model.py` yields:
+- **Financial payback:** Monthly bill drops from `$1,822.44/month` to `$936.33/month` (**`$886.12/month` saved**) across storage, `GET` fees, and reduced egress bytes; the combined one-time legacy decoding (`$5.83`) plus target re-encoding (`$9.71`) migration compute bill (`$15.53` total) is recovered in **`0.018 months`** (**~13 hours** of cloud savings!).
+- **Energy payback:** Net egress energy drops by **`41.4 kWh/month`**, recovering the combined migration decode (`1.75 kWh`) plus re-encode (`2.91 kWh`) CPU energy (`4.66 kWh` total at `12 W/core`) in just **`0.112 months`** ($\approx 3.4$ days)!
+
+### Part B: `500 TB` `LTO-9` Archival Staging (`evaluate_lto9_archive`)
+
+Next, we model ingesting a `500 TB` archive from a `250 MB/s` host over `10 GbE` across all three regimes:
+- **Raw ingest, drive LZ disabled (`drive_hw_ratio=1.0`):** Uses **`28` cartridges** (`$3,080`) while streaming safely at `250 MB/s` (`shoe_shining_risk = False`).
+- **Raw ingest, drive LZ enabled (`2.5:1` compressibility):** Packs onto **`12` cartridges** (`$1,320`), yet hardware LZ compresses the `250 MB/s` host stream down to **`100 MB/s`** at the write head (`< 180 MB/s` floor), triggering **`shoe_shining_risk = True`**!
+- **Pre-compressed `Pcodec`/`Zstd` ingest (`2.5:1` software ratio):** Matches **`12` cartridges** (`$1,320`, saving $16$ physical cartridges vs. uncompressed archival) while streaming uncompressible `1:1` bytes onto tape at **`250 MB/s`**—cleanly inside LTO-9's `180–400 MB/s` range (`shoe_shining_risk = False`).
+
+### Part C: NVMe Bandwidth Crossover (`effective_io_bandwidth_gb_s`)
+
+Finally, `test_ch41.py` evaluates @eq-ch41-effective-bw on a $6.0\text{ GB/s}$ PCIe Gen4 NVMe array feeding two contrasting decoders:
+- **Fast parallel SIMD/block decoder (`2.5x` compression ratio, `24.0 GB/s` aggregate decode):** Reaches $B_{\text{eff}} = \min(6.0 \times 2.5,\; 24.0) = \mathbf{15.0\text{ GB/s}}$—yielding a **$2.5\times$ real wall-clock I/O speedup** over uncompressed disk transfers while reducing flash wear proportionally.
+- **High-ratio serial decoder (`4.0x` compression ratio, `1.5 GB/s` serial decode):** Even though raw media transfers appear $4\times$ denser, `effective_io_bandwidth_gb_s` saturates at $\min(24.0,\; 1.5) = \mathbf{1.5\text{ GB/s}}$—four times slower than reading raw uncompressed blocks! Consequently, selecting a slower high-ratio compressor inside latency-critical compute loops destroys compute-node utilization even when storage capacity shrinks cleanly.
+
+::: {.callout-note title="Standards Check: Parametric Cloud Billing vs. Institutional Contract Rates"}
+Always parameterize @eq-ch41-monthly-tco with your organization's actual negotiated cloud contract (`Storage`, `Egress`, `GET/LIST`, and spot/reserved CPU tiers) rather than relying on public list prices. Academic/government research clouds with waived internet egress (`egress = $0`), for example, shift optimal migration balance heavily away from high-CPU compressors toward container coalescing (`N_GET` reduction) and `COG`/`Zarr v3` virtual indexing!
+:::
+
+## Benchmark Spotlight {#sec-ch41-benchmark}
+
+To connect software codec performance to economic break-even decisions without guessing throughput numbers, operational evaluations pair measured single-core encode/decode speed (`MB/s`) directly against cloud and physical storage ceilings:
+
+| System Bottleneck Scenario | Limiting Resource | Illustrative Model Outcome (`code/ch41`) | Actionable Engineering Rule |
+| :--- | :--- | :--- | :--- |
+| Cloud `100 TiB` unsharded `1.8x` $\to$ `Zarr v3` `3.5x` | Storage + egress + `5M` `GET`s | Saves `$886.12/mo` & `41.4 kWh/mo` (`0.018` mo / `0.112` mo energy payback) | Combine ratio gain with `Zarr v3` / `COG` request coalescing [@ch41_zarr3_sharding] |
+| `LTO-9` `500 TB` ingest at `250 MB/s` (`no_hw` vs. `hw 2.5x` vs. `precomp 2.5x`) | `180 MB/s` tape speed-matching floor | `28` tapes (`250 MB/s`) vs. `12` tapes (`100 MB/s`, `risk=True`) vs. **`12` tapes (`250 MB/s`, `risk=False`)** | Pre-compress in software or stage bursts above `450 MB/s` [@ch41_lto9] |
+| `6.0 GB/s` NVMe array read (`2.5x` vs. `4.0x` serial) | $\min(c \cdot B_{\text{raw}}, B_{\text{dec}})$ (@eq-ch41-effective-bw) | `15.0 GB/s` (`ZFP`/`Blosc2` `24 GB/s` dec) vs. `1.5 GB/s` (serial dec) | Never deploy slow serial decoders on fast NVMe/DRAM loops [@ch41_alted2010] |
+
+: Economic and bandwidth crossover benchmarks modeled deterministically in `code/ch41/tco_migration_model.py`. {#tbl-ch41-benchmark-spotlight}
+
+## Media, Hardware, and Ecosystem Context {#sec-ch41-ecosystem}
+
+Across production data platforms, economic incentives explain codec adoption better than pure rate-distortion curves ever do:
+- **Why `Zstd` displaced `DEFLATE` and `LZMA` in cloud GeoTIFF/Zarr:** Even though `LZMA` squeezes slightly smaller ratios on slow batches, `Zstd`'s fast decompression and wide level range (`1`–`19`) let cloud pipelines minimize @eq-ch41-monthly-tco without failing interactive tile-latency SLAs [@ch41_rfc8878].
+- **Why `Kerchunk` and `VirtualiZarr` gained instant traction in Earth science:** Re-writing petabytes of NASA/NOAA `HDF5`/`NetCDF-4` collections costs hundreds of thousands of CPU core-hours; generating compact JSON/Parquet virtual byte-range references removes S3 `B-tree` pointer chasing immediately while deferring full recompression to scheduled `Zarr v3` lifecycle refreshes [@ch41_abernathey2021].
+
+::: {.callout-important title="Numerical Stability & Bit-Exactness: Dual-Read Verification Before Retirement"}
+Never execute destructive in-place codec conversion on irreplaceable scientific or archival collections. Write migrated objects to an immutable versioned prefix, run pixel-level checksums (lossless) or `NoData` + $L_{\infty}$ + physical invariant verification (`error_bounded`), and retain legacy masters until downstream consumers complete a full read cycle against the new store.
+:::
+
+## Failure, Security, and Numerical Hazards {#sec-ch41-hazards}
+
+1. **Small-object `LIST` / `PUT` / `GET` billing spikes:** Naive migrations that split big `NetCDF` files into tiny `32 KB` `Zarr v2` chunks without sharding can accidentally multiply cloud monthly request charges above the original storage cost itself! Always check $N_{\text{GET}}$ and `PUT` migration write costs ($0.005\text{ USD}$ per $1{,}000\text{ PUTs}$ adds up across tens of millions of unsharded chunks) before launching batch workers.
+2. **Hidden `Zstd -22` OOM crashes and spot-instance preemption:** `Zstd` ultra levels (`20`–`22`) allocate huge multi-megabyte hash/window tables per worker thread (`128+ MiB` window sizes), causing `OOMKill` loops on containerized cloud workers unless memory limits and `--threads` are capped explicitly.
+3. **Unchecked `NoData` or CRS silent drift across `gdal_translate` upgrades:** Upgrading GDAL/PROJ during a petabyte `COG` migration can subtly alter WKT/PROJ coordinate strings or float `NoData` NaN payloads unless regression fixtures validate spatial geotransforms byte-for-byte.
+
+## Try It Yourself {#sec-ch41-try-it}
+
+Run the deterministic Chapter 41 TCO, LTO-9 archival, and migration payback suite:
+
+```bash
+.venv/bin/python code/ch41/tco_migration_model.py
+.venv/bin/pytest -v code/ch41/test_ch41.py
+```
+
+Explore sensitivity inside `code/ch41/tco_migration_model.py`:
+1. Set `egress_usd_per_gib = 0.0` (modeling an academic cloud or local on-premises Ceph/MinIO cluster without egress fees) and observe how `financial_payback_months` depends overwhelmingly on `storage_usd_per_gib_month` and `monthly_get_requests` reduction via `Zarr v3` sharding.
+2. Drop `encode_mib_per_s_per_core` from `120.0` down to `2.0` (mimicking ultra-slow `Zstd -22` or `LZMA`) and watch how `one_time_encode_usd` and `one_time_encode_kwh` balloon—pushing encode energy up by $60\times$!
+3. Sweep `host_rate_mb_s` in `evaluate_lto9_archive` from `150.0` to `500.0` for both raw and pre-compressed archives to map the exact shoe-shining cliff at `180 MB/s`.
+
+## Key Takeaways {#sec-ch41-takeaways}
+
+- **Optimize total TCO, not compressed gigabytes alone:** Egress bytes, `GET`/`PUT` request counts, and CPU core-hours frequently outweigh raw cold storage residency (@eq-ch41-monthly-tco) [@ch41_abernathey2021].
+- **Match encoder CPU speed to dataset temperature:** Fast SIMD codecs (`Zstd -3`, `Pcodec`, `LERC_ZSTD`, `ZFP`) deliver rapid financial and energy payback; ultra-heavy presets (`Zstd -22`, `LZMA`) only pay back on long-lived or heavily egressed `WORM` data.
+- **Physical media physics flip intuitive defaults:** On `500 TB` ingested at `250 MB/s`, software pre-compression at `2.5:1` matches `12`-cartridge `LTO-9` media density (vs. `28` raw uncompressed tapes) *while* eliminating the `100 MB/s` shoe-shining triggered by `2.5:1` drive hardware LZ [@ch41_lto9], and fast parallel decoding unlocks $2.5\times$ NVMe bandwidth via @eq-ch41-effective-bw.
+- **Migrate via staged dual-read CI gates:** Pair `COG`/`Zarr v3`/`HTJ2K` migrations with `NoData`, $L_{\infty}$, science-invariant, and header validation gates before retiring legacy masters.
+
+## Exercises {#sec-ch41-exercises}
+
+### Novice
+
+1. **Cloud Egress vs. Storage Dominance:** A research group stores $50\text{ TiB}$ of uncompressed `float32` ocean grids on object storage (`$0.023/GiB-mo`) and exports $20\%$ of the dataset over the internet every month (`$0.09/GiB` egress). Using @eq-ch41-monthly-tco, compute the monthly storage bill vs. egress bill before compression, and compute the total monthly savings if `Pcodec` compresses the archive $3.2\times$ without changing access patterns.
+2. **`LTO-9` Shoe-Shining Diagnosis:** An institutional backup job writes raw `2.5:1`-compressible medical TIFFs from an array delivering $300\text{ MB/s}$ directly into an `LTO-9` drive (`180 MB/s` minimum streaming speed [@ch41_lto9]). Calculate the physical tape write rate with hardware compression enabled vs. with software pre-compression (`2.5:1` ahead of the drive), and determine which mode avoids shoe-shining.
+
+### Intermediate
+
+3. **Exact Break-Even Read Count $N^*$:** Using @eq-ch41-breakeven-n and @eq-ch41-nstar, suppose a $10\text{ TiB}$ elevation cube can be compressed $4\times$ by `LERC_ZSTD` at `encode = 40 MiB/s/core` and `decode = 300 MiB/s/core` (`$0.04/core-hr`), stored for $m = 3\text{ months}$ (`$0.023/GiB-mo`), and read over paid egress (`$0.09/GiB`). Compute $C_{\text{enc}}$, $C_{\text{dec}}$, and the exact break-even read count $N^*$. What happens if the cube is stored for $m = 24\text{ months}$?
+4. **Extending `code/ch41/tco_migration_model.py` for `PUT` Migration Fees:** Modify `evaluate_migration_payback` in `code/ch41/tco_migration_model.py` to add one-time S3/GCS `PUT` request charges (`$0.005 / 1,000 PUTs`) and `GET` read charges for reading the legacy baseline dataset during migration. Compare total migration cost when writing `10,000,000` unsharded `Zarr v2` chunks vs. `20,000` sharded `Zarr v3` objects (`ZEP0002` [@ch41_zarr3_sharding]).
+
+### Expert
+
+5. **Pareto-Optimal Codec Selection Under Dual Carbon + Dollar Constraints [*]:** Formulate a bi-objective optimization minimizing $\alpha C_{\text{total}} + (1 - \alpha) E_{\text{total}}$ over a finite set of candidate codecs $\{(c_k, T_{\text{enc},k}, T_{\text{dec},k})\}$, where $E_{\text{total}}$ combines encoding CPU kilowatt-hours, $m$-month storage array idle power ($\text{kWh/GiB}\cdot\text{mo}$), and egress router energy. Prove the closed-form dominance condition under which a slower, higher-ratio codec $(c_2 > c_1, T_{\text{enc},2} < T_{\text{enc},1})$ sits *strictly off* the Pareto frontier regardless of holding duration $m$.
+6. **Zero-Downtime `HDF5` $\to$ `Zarr v3` Dual-Write & Cutover Architecture [*]:** Design a production migration state machine transitioning an active daily Earth-observation ingest pipeline (`10 TB/day`) from chunked `HDF5` on block storage to sharded `Zarr v3` (`Pcodec` inner chunks) on object storage without pausing downstream forecast consumers. Specify atomic manifest fencing, `CRC32C` shard verification, canary traffic splitting, instantaneous rollback criteria, and exact conditions required before garbage-collecting legacy `HDF5` objects.
+
+## References {#sec-ch41-references}
+
+::: {#refs}
+:::

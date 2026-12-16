@@ -1,0 +1,289 @@
+---
+title: "The Future: Information Limits, Neural Codecs, and Physics"
+subtitle: "From Shannon redundancy gaps to physics-coupled conservation and task-oriented rate-distortion"
+---
+
+**In this chapter.** Where do modern raster and multidimensional tensor codecs still sit well above theoretical compression limits, and where have they already collided with fundamental ceilings? We begin by diagnosing the three distinct sources of remaining redundancy—marginal over-precision in floating-point mantissas, unmodeled high-dimensional joint structure across channels and time, and non-generative distortion objectives that spend bits reconstructing unpredictable high-frequency noise. Next, we synthesize how best-in-class lossless and lossy codecs compare against empirical entropy bounds across diverse scientific and imaging domains. Building on multivariate multilevel approximation and variational entropy coding, we formalize cross-field physical coupling in four- and five-dimensional PDE datasets and show why encoding conservation constraints prevents nonphysical divergence or energy drift. Finally, we derive the Perception–Distortion and Information Bottleneck trade-offs, demonstrating mathematically and empirically why human realism or downstream inference demands fundamentally different bit-allocation laws than classical squared-error fidelity.
+
+## Core Intuition {#sec-ch42-intuition}
+
+When an engineer compares a 2020s raster or tensor codec against a compressor from the 1990s, the surface impression is one of relentless, dramatic shrinkage: JPEG XL beats baseline JPEG at perceptual transparency; Zstandard and LZMA crush older Deflate streams on structured arrays; SZ3 and ZFP shrink petabyte climate and hydrodynamics dumps by orders of magnitude where Deflate barely gets 1.3$\times$. It is tempting to project that curve forward indefinitely and assume another three decades of clever transforms and larger neural networks will squeeze another factor of ten out of the same datasets.
+
+Information theory blocks that extrapolation at two different walls, depending on whether the compression is lossless or lossy. In the **lossless** regime, Shannon's source coding theorem guarantees that no uniquely decodable prefix code can represent an ergodic stationary source in fewer expected bits per symbol than its entropy rate $H_{\infty}(X)$ [@ch42_cover2006]. On clean, smooth, 8-bit photographic rasters or UI/map grids (`Chapter 25`), modern lossless codecs with local spatial context models (such as `JPEG-LS` `19.23x`, `JPEG XL` modular `9.08x`, `PNG` `40.48x` `uint8`, and `WebP` `99.90x` across its `9`-dataset `lossless: true` `uint8` RGB/RGBA subset) already operate within roughly $5\%$–$20\%$ of empirical conditional entropy estimates (*Literature-Synthesized* context bounds alongside Phase 3 `Measured` ratios). The easy bits are already gone. By contrast, on **IEEE 754 floating-point scientific arrays**, raw binary lossless coding routinely hits a much uglier ceiling: the low-order mantissa bits behave like independent fair coin flips ($H \approx 1$ bit per bit) driven by turbulent solver truncation, subgrid noise, or Monte Carlo jitter, pinning general-purpose `float32` lossless ratios near $1.14\times$–$1.74\times$ (`gtiff_zstd_9` `1.136x`, `blosc2_zstd_bitshuffle` `1.523x`, `pcodec` `1.737x`) [@ch42_klower2021].
+
+In the **lossy** regime, the situation flips completely. Classical codecs optimize a proxy objective—usually per-voxel $L_2$ mean-squared error (MSE) or $L_{\infty}$ max-absolute error—on each variable independently. Two enormous reservoirs of unused compression gain remain open there:
+
+1. **Cross-variable physical and semantic structure.** A four-dimensional climate archive storing temperature $T$, geopotential height $\Phi$, zonal wind $u$, and meridional wind $v$ on the same grid is not four unrelated cubes. Large-scale atmospheric flows obey near-geostrophic and hydrostatic balance, tying $\mathbf{u}$ to horizontal gradients of $\Phi$ and tying temperature to vertical derivatives of $\Phi$. Compressing each variable in a separate silo pays four times for the same synoptic wave structure, and worse, independent quantization injects unphysical divergence ($\nabla \cdot \mathbf{u} \neq 0$) or mass-conservation violations into downstream diagnostics [@ch42_baker2014; @ch42_jiao2022].
+2. **Task- and perception-aligned distortion criteria.** Pixelwise MSE treats a phase-shifted blade of grass or incompressible micro-turbulence as an unforgivable error even when a human observer or an object detector cannot tell the difference—or actively prefers a realistic stochastic texture over an over-smoothed blurred average [@ch42_blau2018; @ch42_tishby2000].
+
+The future of compression research does not lie in shaving another half-percent off 1D entropy coding—Asymmetric Numeral Systems (ANS) and arithmetic coding already operate within tiny fractions of a percent of the empirical symbol entropy. Instead, progress lives at the boundary where **probability modeling, differential physics, and downstream task geometry** meet.
+
+## 42.1 How Much Redundancy Is Still Left on the Table? {#sec-ch42-redundancy-gap}
+
+To avoid chasing illusory gains, a practitioner must separate three fundamentally different concepts that are routinely conflated in marketing benchmarks: *empirical entropy rate*, *algorithmic (Kolmogorov) complexity*, and *real information content*.
+
+### Shannon Entropy Rate vs. Uncompressible Physical Noise
+
+For a stationary discrete random process $\{X_t\}_{t \ge 1}$ taking values in a finite alphabet $\mathcal{X}$, the entropy rate is defined by @ch42_cover2006 as
+
+$$
+H_{\infty}(X) = \lim_{n \to \infty} \frac{1}{n} H(X_1, X_2, \dots, X_n) = \lim_{n \to \infty} H(X_n \mid X_1, \dots, X_{n-1}),
+$$ {#eq-ch42-entropy-rate}
+
+whenever the limit exists. For a raster image or multidimensional tensor indexed on $\mathbb{Z}^d$, the $d$-dimensional analog conditions each voxel on a causal scan neighborhood—for instance, West, North, North-West, and preceding time/channel slices. Every real codec implicitly builds a parametric probability model $q_{\theta}(x_i \mid c_i)$ given causal context $c_i$ and pays an expected bit length equal to the cross-entropy plus coding overhead:
+
+$$
+\bar{\ell} = H(p) + D_{\mathrm{KL}}(p \,\|\, q_{\theta}) + \varepsilon_{\mathrm{coder}},
+$$ {#eq-ch42-crossentropy-gap}
+
+where $D_{\mathrm{KL}}(p \,\|\, q_{\theta}) \ge 0$ is the **modeling redundancy** (Kullback–Leibler divergence between true conditional data distribution $p$ and codec model $q_{\theta}$) and $\varepsilon_{\mathrm{coder}}$ is the **entropy-coding gap** (typically $< 0.01$ bits/symbol for rANS/tANS or binary arithmetic coding, vs. up to $1$ bit/symbol worst-case for unblocked Huffman codes on skewed alphabets).
+
+When someone claims a new lossless compressor cuts file sizes in half on a legacy format, it helps to decompose the gain using @eq-ch42-crossentropy-gap. Did the new codec reduce $\varepsilon_{\mathrm{coder}}$? Almost certainly not, unless the baseline used unblocked byte-aligned Huffman or raw LZ77 tokens without context mixing. Did it reduce $D_{\mathrm{KL}}(p \,\|\, q_{\theta})$? Yes—either by using a better spatial/spectral decorrelator (lifting wavelets, 3D Lorenzo predictors, learned autoregressive hyperpriors [@ch42_balle2018]) or by conditioning across axes the older codec ignored (such as predicting RGB green-minus-red differences or inter-band Sentinel-2 correlations).
+
+Yet even an oracle conditional predictor with $D_{\mathrm{KL}} = 0$ cannot compress **aleatoric sensor noise** or **chaotic solver truncation bits**. In an IEEE 754 `binary64` or `binary32` floating-point fluid simulation, every grid cell contains $23$ mantissa bits (`binary32`) or $52$ mantissa bits (`binary64`). Even if the physical solution has only $8$ to $12$ meaningful bits of precision relative to ensemble spread or discretization error, the remaining $11$ to $44$ low-order mantissa bits fluctuate quasi-uniformly across neighboring cells [@ch42_klower2021]. Lossless compression preserves all of that noise verbatim.
+
+### Kolmogorov Complexity and Uncomputable Structure [*]
+
+Moving beyond stationary distributions, Kolmogorov complexity $K(x)$ measures the length in bits of the shortest binary program $p$ on a fixed universal prefix Turing machine $U$ that outputs the exact bitstring $x$ and halts [@ch42_kolmogorov1968]:
+
+$$
+K(x) = \min_{p:\, U(p) = x} |p|.
+$$ {#eq-ch42-kolmogorov}
+
+A deceptively tempting example is a $10\text{ GiB}$ raster of the Mandelbrot set rendered in 16-bit RGBA, or a synthetic climate snapshot generated deterministically by integrating a known 500-line PDE solver from a 256-byte initial seed. Under Shannon's pixel-stationary model, local textures look complex and resist standard lossless compressors; under Kolmogorov's definition, the entire $10\text{ GiB}$ dataset has complexity $K(x) \le |p_{\mathrm{solver}}| + |\text{seed}| \approx \text{a few kilobytes}$.
+
+Why do general codecs fail to reach $K(x)$? Not merely because they lack compute, though $K(x)$ itself is uncomputable by reduction to the Halting Problem [@ch42_kolmogorov1968]. More practically, a decompressor executing an arbitrary program faces unbounded time complexity: **Levin complexity** $Kt(x) = \min_{p:\, U(p)=x} (|p| + \log t(p))$ penalizes runtime $t(p)$, and operational codecs require $O(N)$ linear-time decoding in pixel/voxel count $N$. Furthermore, physical thermodynamics bounds irreversible erasure during bit-discarding transforms via Landauer's limit ($k_B T \ln 2 \approx 2.85 \times 10^{-21}\text{ J/bit}$ at $300\text{ K}$), even though modern silicon compute and off-chip DRAM fetches sit many orders of magnitude above this floor (`Chapter 34`). Still, the conceptual lesson is vital: whenever data are generated by a smooth deterministic physical law, an analytical geometry, or a shared parametric asset (e.g., procedural textures, simulation ensembles), every bit saved by moving from generic pixel predictors toward **domain-faithful forward models** reflects shrinking modeling divergence $D_{\mathrm{KL}}$ toward the true generative structure.
+
+### Three-Way Redundancy Decomposition
+
+Across all 15 corpus categories evaluated in this book, remaining compression headroom falls into three actionable buckets:
+
+1. **Precision redundancy (bits beyond physical/sensor SNR).** Storing `binary64` when physical predictability saturates at 10–14 significant bits wastes over $75\%$ of raw storage before any spatial transform even runs. Klöwer et al. [@ch42_klower2021] formalize this via **mutual information between adjacent grid points** in each bit position: once the bitwise mutual information $I(b_k^{\text{left}}; b_k^{\text{center}})$ drops to zero (statistically indistinguishable from random noise), keeping bits below $k$ contributes zero real information content while crippling lossless compression.
+2. **Structural / cross-axis redundancy.** Single-channel 2D codecs ignore correlation along depth ($z$), time ($t$), spectrum ($\lambda$), and coupled state variables ($u, v, w, T, p$). Even state-of-the-art 3D tensor compressors like ZFP [@ch42_lindstrom2014] and SZ3 typically process one 3D variable at a time unless arrays are stacked and scaled carefully.
+3. **Objective redundancy (coding noise the observer does not want).** Optimizing $L_2$ distortion forces a codec to spend rates on uninformative spatial phases and high-frequency clutter rather than semantically or perceptually invariant summaries [@ch42_blau2018; @ch42_tishby2000].
+
+::: {.callout-note title="Standards Check: Where Rate-Distortion Theory Stops Being Predictive"}
+Classical Shannon rate-distortion theory [@ch42_shannon1959] defines $R(D) = \inf_{p(\hat{x}|x):\, \mathbb{E}[d(X,\hat{X})] \le D} I(X;\hat{X})$ for a fixed per-letter distortion $d(x, \hat{x})$. Standard metrics such as PSNR, SSIM, and global $L_2$ RMSE satisfy this additive or local structure only roughly; **semantic downstream accuracy** (e.g., segmentation IoU or cyclone track error) and **distribution-level perceptual realism** ($D_{\mathrm{KL}}(p_X \,\|\, p_{\hat{X}}) \approx 0$) are *non-local* properties of the decoded sample and its empirical distribution, moving the optimum off the classical $R(D)$ curve [@ch42_blau2018].
+:::
+
+## 42.2 Best-in-Class Codecs vs. Estimated Entropy Bounds {#sec-ch42-codec-vs-bounds}
+
+Before redesigning a codec architecture, an engineer needs an empirical map of *where* existing tools already saturate theoretical limits and *where* multi-factor gaps remain. In lossless raster compression, empirical entropy bounds are typically estimated using high-order context-mixing models (such as PAQ-family neural/PPM mixers) or learned autoregressive pixel likelihoods (autoregressive flows, hyperprior models [@ch42_balle2018]). While those estimators are far too slow for real-time cameras or satellite downlinks, they provide an approximate upper bound on true Shannon structure—effectively driving $D_{\mathrm{KL}}(p \,\|\, q_{\theta})$ down with unconstrained context neighborhoods.
+
+In lossy compression, the baseline is no longer Shannon entropy $H_{\infty}(X)$, which diverges for continuous floats, but rather:
+- for continuous smooth fields: the **Gaussian / Karhunen–Loève rate-distortion bound** on residual subbands after optimal decorrelation;
+- for quantized scientific fields: the **real information content cutoff** determined by bitwise mutual information [@ch42_klower2021] followed by entropy coding of the surviving mantissas; and
+- for perceptual images: the **rate-distortion-perception envelope** combining hyperprior likelihood estimation [@ch42_balle2018] with adversarial distribution alignment [@ch42_mentzer2020].
+
+@tbl-ch42-gap-synthesis synthesizes the engineering regime across major corpus families, pairing Phase 3 `Measured` empirical baselines (`bench/results/bench_results.parquet` and `distortion_results.parquet`) with *Literature-Synthesized* frontier models and bottleneck diagnoses.
+
+<!-- bench:query file="bench_results.parquet" filter="codec=='pcodec' and threads==1 and dtype=='float32'" metric="ratio" agg="median" expected="1.737" tol="0.01" -->
+<!-- bench:query file="bench_results.parquet" filter="codec=='blosc2_zstd_bitshuffle' and threads==1 and dtype=='float32'" metric="ratio" agg="median" expected="1.523" tol="0.01" -->
+<!-- bench:query file="distortion_results.parquet" filter="codec=='sz3'" metric="bpp" agg="median" expected="3.735" tol="0.05" -->
+<!-- bench:query file="distortion_results.parquet" filter="codec=='sperr'" metric="bpp" agg="median" expected="4.850" tol="0.05" -->
+
+| Domain / Corpus Family | Dominant Redundancy Mechanism | Phase 3 Empirical Anchor (`Measured`) | Theoretical / Frontier Headroom | Primary Remaining Bottleneck |
+| :--- | :--- | :--- | :--- | :--- |
+| Natural `uint8` / UI (`07`, `08` lossless) | Local 2D smoothness + palette runs | `webp_lossless` `99.90x` (`lossless: true` `9`-dataset `u8`; `379.3x` UI); `tiff_jxl` `5.41x` ortho; `jxl_modular` `9.08x` | Context mixers cut `~5%–20%` (`<10%` on clean UI; *Lit.-Synth.*) | Non-stationary texture edges & noisy grain |
+| Natural `uint8` (`perceptual lossy`) | Spatial subbands + perceptual masking | `avif` `0.099 bpp` (`48.72 dB` `n=22`), `jxl_vardct` `0.099 bpp` (`43.28 dB` `n=49`) | Hyperprior / `HiFiC` perceptual match (`<0.15 bpp`; *Lit.-Synth.*) | Realism vs. MSE alignment [@ch42_blau2018; @ch42_mentzer2020] |
+| Medical CT / MRI 3D (`15_medical_imaging`) | Smooth 3D anatomy + quantum noise floor | `tiff_jxl` `2.60x` (`6.15 bpp`), `jpegls` `2.56x`, `htj2k` `0.20 bpp` (`54.7 dB`) | Anisotropic 3D volumetric & near-lossless calibration (*Lit.-Synth.*) | Anisotropic $z$-spacing & quantum shot noise |
+| Multispectral / Hyperspectral (`02_spectral_cubes`) | High inter-band correlation + sensor PSF | `ffv1` `2.11x` (`7.57 bpp`), `motion_jp2k` `2.09x`; `sperr` `0.11 bpp` (`44.8 dB`) | `CCSDS 123.0-B-2` / learned KLT+transform (`~3x` lossless; *Lit.-Synth.*) | Spectral-spatial non-linear mixing |
+| Atmospheric / Ocean `float32` (`14_ocean_flow_hycom` & `f32`) | Mantissa noise tail + synoptic coupling | Lossless: `pcodec` `1.737x`, `blosc2` `1.523x`, `HYCOM` `3.66x`; Lossy: `sz3` `3.735 bpp`, `sperr` `4.850 bpp` | Bitwise mutual-info truncation + coupled state PDE priors (`3x–8x`; *Lit.-Synth.*) | Uncoupled variables & physical invariants [@ch42_klower2021; @ch42_jiao2022] |
+| Binary CAD & Sparse Masks (`11_cad_blueprints` + lidar) | Sparse occupancy + geometric runs | `gtiff_ccittfax4` `367.18x`; `gtiff_zstd_22` `729.52x` (`0.012 bpp` CAD) | `G-PCC` / learned 3D octrees for unordered point clouds (*Lit.-Synth.*) | Unordered 3D point-neighborhood indexing |
+
+: Synthesis of dominant redundancy bottlenecks, Phase 3 `Measured` baselines (`bench/results/`), and *Literature-Synthesized* theoretical/frontier headroom across corpus domains. {#tbl-ch42-gap-synthesis}
+
+Notice the stark architectural divide across rows in @tbl-ch42-gap-synthesis. For natural 2D images, learned variational autoencoders with scale hyperpriors [@ch42_balle2018] replace fixed linear orthogonal blocks (DCT) and hand-crafted scalar quantization tables with nonlinear analysis transforms $g_a(x)$, continuous-relaxation uniform noise quantization proxies during training, and per-latent Gaussian scale predictors $\sigma = h_s(\hat{z})$ conditioned on a compact side-information stream $\hat{z}$. When augmented with generative adversarial discriminators—as in High-Fidelity Generative Image Compression (HiFiC) [@ch42_mentzer2020]—such codecs push perceptual fidelity sharply downward in bitrate compared to block-transform codecs at sub-$0.25\text{ bpp}$ regimes.
+
+Yet those very same neural architectures struggle on high-dynamic-range (`float32`/`float64`) scientific rasters unless carefully redesigned:
+- Standard convolutional encoders assume bounded $[0, 1]$ inputs and smooth perceptual gradients, whereas scientific tensors span $10^{-12}$ to $10^{10}$ across channels (or include IEEE `NaN` land masks and `NoData` sentinels).
+- Neural networks offer no strict $L_{\infty}$ pointwise error bound without an explicit auxiliary residual correction pass, whereas scientific simulation restarts and archival compliance often require certified pointwise tolerances or exact derived Quantities of Interest (QoIs) [@ch42_ainsworth2019qoi; @ch42_jiao2022].
+
+::: {.callout-tip title="Compression Ratio vs. Speed Trade-off: Context Mixing vs. Vectorized Transforms"}
+Autoregressive pixel models and PAQ-style neural mixers can approach empirical Shannon bounds within a few percent, yet their serial bit-by-bit dependency chains throttle throughput to $O(0.1\text{–}10\text{ MB/s})$ per core. Conversely, ZFP's non-overlapping $4^d$ orthogonal block transforms [@ch42_lindstrom2014] and MGARD's multilevel $L^2$ projections [@ch42_ainsworth2019] sacrifice a small modeling margin in favor of embarrassingly parallel SIMD/GPU execution at tens of $\text{GB/s}$. Choosing between them depends on whether the bottleneck is **storage I/O / radio bandwidth** or **compute wall-clock time**.
+:::
+
+## 42.3 Multi-Variable 4D/5D Cross-Field Coupling and PDE-Constrained Compression [*] {#sec-ch42-physics-coupling}
+
+Scientific simulation outputs—climate reanalysis, direct numerical simulation (DNS) of turbulence, magnetohydrodynamics (MHD), seismic wavefields, and ocean circulation models—live in four or five dimensions: space $(x, y, z)$, time $t$, and physical variable index $m \in \{1, \dots, M\}$. When each scalar variable $u^{(m)}(\mathbf{x}, t)$ is passed independently into a compression library, two failures occur simultaneously:
+
+1. **Redundant bit allocation:** Coupled state variables share underlying eigenmodes (pressure gradients drive velocities; temperature and specific humidity co-vary along moist adiabats; electric and magnetic components satisfy Faraday's and Ampère's laws).
+2. **Broken physical invariants:** Independent quantization errors $\delta \mathbf{u} = \hat{\mathbf{u}} - \mathbf{u}$ do not lie in the nullspace of the governing differential operator $\mathcal{L}$, creating spurious sinks, sources, and non-zero divergence.
+
+### Exact Cross-Field Decomposition
+
+Suppose two fields $\mathbf{u} = (u, v)$ and scalar potential $p$ satisfy a linear (or linearized) physical coupling operator $\mathcal{G}$ such that
+
+$$
+\mathbf{u} = \mathcal{G}(p) + \mathbf{r},
+$$ {#eq-ch42-coupling}
+
+where $\mathbf{r}$ represents the **ageostrophic or non-balanced residual** (for example, internal gravity waves, boundary-layer friction, or subgrid forcing). In large-scale geophysical fluid dynamics, geostrophic balance links horizontal velocity to the horizontal gradient of pressure (or streamfunction $\psi \propto p / (\rho_0 f_0)$) via the skew-gradient operator $\nabla^{\perp} = (-\partial_y, \partial_x)$:
+
+$$
+u_{\mathrm{geo}} = -\frac{\partial \psi}{\partial y}, \qquad v_{\mathrm{geo}} = \frac{\partial \psi}{\partial x}.
+$$ {#eq-ch42-geostrophic}
+
+Notice the coding theorem consequence! First compress and transmit $\hat{p}$ (or $\hat{\psi}$) using any error-bounded codec. Then *both* encoder and decoder apply the deterministic finite-difference operator $\mathcal{G}_h(\hat{p})$ on the reconstructed pressure field to synthesize $\hat{\mathbf{u}}_{\mathrm{pred}} = \mathcal{G}_h(\hat{p})$. The encoder need only quantize and entropy-code the residual $\mathbf{r}_h = \mathbf{u} - \mathcal{G}_h(\hat{p})$. By the data-processing and conditional-entropy bounds [@ch42_cover2006], whenever $\operatorname{Var}(\mathbf{r}_h) \ll \operatorname{Var}(\mathbf{u})$, encoding $(p, \mathbf{r}_h)$ strictly saves differential entropy:
+
+$$
+h(p) + h(\mathbf{u} \mid p) \le h(p) + h(\mathbf{u}),
+$$ {#eq-ch42-cond-diff-entropy}
+
+with equality only when $\mathbf{u}$ and $p$ are statistically independent. Crucially, because the prediction uses the *reconstructed* $\hat{p}$ rather than unquantized $p$ (a **closed-loop DPCM** across physical variables), quantization drift in $\hat{p}$ does not accumulate into unbounded reconstruction error on $\mathbf{u}$: the decoder reconstructs $\hat{\mathbf{u}} = \mathcal{G}_h(\hat{p}) + \hat{\mathbf{r}}_h$ with exact control over $\|\hat{\mathbf{u}} - \mathbf{u}\|_{\infty}$.
+
+### Divergence-Free and PDE-Constrained Compression [*]
+
+Even when residual coding preserves pointwise tolerance $\|\hat{\mathbf{u}} - \mathbf{u}\|_{\infty} \le \tau$, discrete differentiation amplifies high-frequency quantization noise by $O(\tau / h)$, where $h$ is the grid spacing! Suppose an incompressible velocity field satisfies $\nabla_h \cdot \mathbf{u} = 0$, and an independent or residual quantizer introduces uncorrelated uniform error $\delta u_{i,j}, \delta v_{i,j} \in [-\tau, \tau]$ with variance $\tau^2 / 3$. Using central differences of step $2h$, the induced divergence variance at each interior cell is
+
+$$
+\operatorname{Var}\!\left(\nabla_h \cdot \delta \mathbf{u}\right) = \operatorname{Var}\!\left(\frac{\delta u_{i,j+1} - \delta u_{i,j-1}}{2h} + \frac{\delta v_{i+1,j} - \delta v_{i-1,j}}{2h}\right) = \frac{4 \cdot (\tau^2 / 3)}{4h^2} = \frac{\tau^2}{3h^2}.
+$$ {#eq-ch42-div-amplification}
+
+As grid resolution $h \to 0$ in exascale simulations, the RMS discrete divergence violation scales as $\tau / (\sqrt{3}\, h)$—exploding inversely with mesh spacing even when pointwise relative error looks tiny! Downstream particle tracers, vorticity budgets, and restart diagnostics immediately fail [@ch42_baker2014].
+
+How do modern PDE-constrained compressors defeat @eq-ch42-div-amplification? Three principled mathematical mechanisms exist:
+
+1. **Dual-potential / exact nullspace parameterization.** Instead of quantizing $(u, v)$ directly in 2D, represent the solenoidal component by a scalar streamfunction $\psi$ ($\mathbf{u}_{\mathrm{sol}} = \nabla_h^{\perp} \psi$) and the irrotational remainder by a scalar velocity potential $\phi$ (Helmholtz–Hodge decomposition: $\mathbf{u} = \nabla_h^{\perp}\psi + \nabla_h \phi$). Because discrete $\nabla_h \cdot \nabla_h^{\perp} \hat{\psi} \equiv 0$ identically on a compatible staggered or periodic stencil, any quantization of $\hat{\psi}$ *guaranteed* zero spurious divergence! In 3D, a vector potential $\mathbf{A}$ ($\mathbf{B} = \nabla_h \times \mathbf{A}$ on a Yee/staggered mesh) preserves $\nabla_h \cdot \mathbf{B} = 0$ identically for incompressible turbulence and MHD.
+2. **Hodge / $L^2$ projection post-filtering or constrained optimization.** If an upstream codec produces unconstrained $(\tilde{\mathbf{u}})$, solving a discrete Poisson problem $\nabla_h^2 \chi = \nabla_h \cdot \tilde{\mathbf{u}}$ and updating $\hat{\mathbf{u}} = \tilde{\mathbf{u}} - \nabla_h \chi$ projects $\tilde{\mathbf{u}}$ orthogonally onto the discrete divergence-free subspace $\ker(\nabla_h \cdot)$ in $L^2$, minimizing $\|\hat{\mathbf{u}} - \tilde{\mathbf{u}}\|_2$.
+3. **Multilevel QoI-aware error bounds (MGARD-QoI and SZ-QoI).** Rather than bounding voxel values uniformly, Ainsworth et al. [@ch42_ainsworth2019qoi] prove that for any continuous linear functional $Q(u) = \langle q, u \rangle$ (such as spatial integrals, flux averages, or finite-element moments), choosing multilevel coefficient tolerances weighted by dual-norm Riesz representers guarantees $|Q(u) - Q(\hat{u})| \le \varepsilon_Q$ at far lower bitrates than uniform $L_{\infty}$ bounds. Jiao et al. [@ch42_jiao2022] extend this rigorously to *nonlinear* derived Quantities of Interest (such as kinetic energy $E_k = \frac{1}{2}|\mathbf{u}|^2$, vorticity magnitude, or thermodynamic potential functions) using localized Taylor-series error propagation and adaptive variational tolerances during compression.
+
+::: {.callout-important title="Numerical Stability & Bit-Exactness: Closed-Loop Coupling Requires Identical Arithmetic"}
+When predicting $\hat{\mathbf{u}}_{\mathrm{pred}} = \mathcal{G}_h(\hat{p})$ inside a closed-loop cross-field compressor, the encoder and decoder MUST execute **bit-identical arithmetic** (or deterministic fixed-point arithmetic) for $\mathcal{G}_h$. If the encoder evaluates $\partial_x \hat{p}$ using FMA instructions in `float64` on x86-64 while the decoder runs a different compiler contraction or `float32` GPU kernel, tiny ULP discrepancies in $\hat{\mathbf{u}}_{\mathrm{pred}}$ break exact reconstruction guarantees unless the residual tolerance absorbs the drift.
+:::
+
+## 42.4 Task-Oriented and Semantic Rate-Distortion Theory [*] {#sec-ch42-task-rd}
+
+Even when physical invariants hold, scientific and visual data are rarely consumed solely to recover the original raw tensor $X$. More often, an analyst or machine-learning pipeline extracts a **target variable or task** $Y$—a storm center label, an anomaly score, a land-cover mask, or a low-dimensional climate index—or presents an image $\hat{X}$ to a human visual system that judges **perceptual naturalness** rather than pixelwise squared error. Both settings break classical $R(D)$ optimization in striking, mathematically exact ways.
+
+### The Information Bottleneck and Task-Oriented Compression
+
+Suppose source observation $X$ and downstream target $Y$ follow a known joint distribution $p(x, y)$. Rather than minimizing reconstruction distortion $d(X, \hat{X})$, Tishby, Pereira, and Bialek [@ch42_tishby2000] pose the **Information Bottleneck (IB)** objective: find a stochastic compressed representation $T$ formed via Markov chain $Y \leftrightarrow X \leftrightarrow T$ (meaning $T$ depends only on $X$, not directly on unencoded $Y$) that minimizes the Lagrangian
+
+$$
+\mathcal{L}_{\mathrm{IB}}[p(t \mid x)] = I(X; T) - \beta\, I(T; Y),
+$$ {#eq-ch42-ib-lagrangian}
+
+where $I(X; T)$ measures the compression rate (bits retained about the raw input $X$) and $I(T; Y)$ measures the mutual information preserved about the relevant variable $Y$, weighted by trade-off parameter $\beta > 0$.
+
+Notice the crucial structural implication for high-dimensional rasters: suppose $X = (X_{\mathrm{sig}}, X_{\mathrm{nuis}})$ contains independent high-variance background clutter $X_{\mathrm{nuis}}$ (say, ocean speckle or sensor grain) alongside a low-variance task signal $X_{\mathrm{sig}}$ with $Y = X_{\mathrm{sig}}$. A classical $L_2$ codec spends most of its rate budget on $X_{\mathrm{nuis}}$ because $\operatorname{Var}(X_{\mathrm{nuis}})$ dominates MSE. By contrast, the Information Bottleneck optimal encoder learns to project away $X_{\mathrm{nuis}}$ completely, achieving near-zero task distortion on $Y$ at a tiny fraction of the classical rate $R(D_X)$!
+
+### The Perception–Distortion Trade-off (Blau–Michaeli Theorem)
+
+A second fundamental departure from classical rate-distortion theory governs visual media and generative codecs. Define **distortion** as expected sample-level discrepancy $\Delta = \mathbb{E}[d(X, \hat{X})]$ (e.g., MSE or MAE) and **perceptual divergence** as a statistical distance $P = d_{\mathrm{div}}(p_X, p_{\hat{X}})$ between the true marginal data distribution $p_X$ and the reconstructed distribution $p_{\hat{X}}$ (e.g., total variation, KL divergence, or Wasserstein-2 distance).
+
+Blau and Michaeli [@ch42_blau2018] proved a universal **Perception–Distortion Trade-off**:
+
+1. For any fixed rate $R$, minimizing distortion alone (with $P$ unconstrained) requires outputting the conditional expectation $\hat{X}_{\mathrm{MMSE}} = \mathbb{E}[X \mid C(X)]$ under MSE.
+2. However, by Jensen's inequality / the law of total variance, $\operatorname{Var}(\mathbb{E}[X \mid C(X)]) = \operatorname{Var}(X) - \mathbb{E}[\operatorname{Var}(X \mid C(X))] < \operatorname{Var}(X)$ whenever the code $C(X)$ is lossy! Thus, **the MMSE estimator strictly violates distributional realism** ($p_{\hat{X}} \neq p_X$): it systematically averages away unpredictable fine texture, producing blurry reconstructions.
+3. Conversely, forcing **perfect perceptual quality** ($d_{\mathrm{div}}(p_X, p_{\hat{X}}) = 0$, e.g., by sampling $\hat{X}_{\mathrm{real}} \sim p_{X \mid C(X)}$ from the exact posterior distribution given the compressed bitstream) *necessarily* incurs higher MSE. In particular, for MSE distortion with *any* source and compressed code $C(X)$:
+
+$$
+\mathbb{E}\!\left[\|X - \hat{X}_{\mathrm{real}}\|_2^2\right] = \mathbb{E}\!\left[\|X - \hat{X}_{\mathrm{MMSE}}\|_2^2\right] + \mathbb{E}\!\left[\|\hat{X}_{\mathrm{MMSE}} - \hat{X}_{\mathrm{real}}\|_2^2\right],
+$$ {#eq-ch42-mmse-pythagoras}
+
+and when $\hat{X}_{\mathrm{real}}$ is drawn independently from the exact posterior $p_{X \mid C(X)}$, both conditional variance terms equal $\mathbb{E}[\operatorname{Var}(X \mid C(X))]$, yielding the exact factor-of-two penalty:
+
+$$
+D(P = 0) = 2\, D_{\mathrm{MMSE}} \quad (\text{3 dB PSNR ceiling loss under posterior sampling}).
+$$ {#eq-ch42-factor-two}
+
+@eq-ch42-factor-two explains a decades-old puzzle in neural and perceptual image compression [@ch42_mentzer2020]: why does an adversarial generative codec look dramatically sharper and more realistic to human observers at $0.1\text{ bpp}$ while scoring $2$–$3\text{ dB}$ *worse* on PSNR than an MSE-trained hyperprior codec at the exact same bitrate? Because PSNR measures $\mathbb{E}[\|X - \hat{X}\|_2^2]$, which mathematically penalizes hallucinating plausible high-frequency texture details whenever the exact stochastic pixel phase cannot be inferred from the compressed latent! When the bitstream omits phase, guessing a plausible phase improves perceptual realism ($P \to 0$) while doubling expected squared error relative to predicting zero high-frequency residual ($\hat{X}_{\mathrm{MMSE}}$).
+
+::: {.callout-warning title="Common Bug: Applying Generative / Perceptual Codecs to Scientific Measurements"}
+Hallucinating plausible texture via posterior sampling or GAN/diffusion decoders drives $d_{\mathrm{div}}(p_X, p_{\hat{X}}) \to 0$ for human eyes, making it tempting for remote sensing or medical viewing pipelines. Never run scientific inference, pixelwise change detection, or quantitative radiometry on a distribution-matched generative reconstruction without explicitly accounting for the $2\times$ MSE inflation (@eq-ch42-factor-two) and non-deterministic hallucinated features! Perceptual realism and quantitative radiometric fidelity are fundamentally competing axes on the Rate–Distortion–Perception plane.
+:::
+
+## Worked Example: Physics-Coupled Residual Coding and Perception–Distortion Bounds {#sec-ch42-worked-example}
+
+To ground @eq-ch42-coupling through @eq-ch42-factor-two in executable numbers, consider our companion demonstration script [`demo_physics_rd.py`](../../code/ch42/demo_physics_rd.py), which runs two controlled synthetic experiments with deterministic seeds.
+
+### Part A: 2D Geostrophic Coupled Fields $(u, v, p)$
+
+We construct a $64 \times 64$ periodic domain $[0, 2\pi)^2$ populated by smooth multi-mode streamfunctions $\psi(x,y)$, defining pressure $p = \psi + \varepsilon_p$ and near-geostrophic velocity components $(u, v) = (-\partial_y \psi, \partial_x \psi) + (\varepsilon_u, \varepsilon_v)$ with small ageostrophic Gaussian noise ($\sigma = 0.02$). Uniform scalar quantization at step size $\Delta = 0.01$ followed by `zlib` entropy coding serves as the baseline.
+
+- **Independent coding:** Compressing $u$, $v$, and $p$ separately yields $13{,}929\text{ B}$ total with velocity reconstruction RMSE $\approx 0.00286$.
+- **Physics-coupled closed-loop coding:** Compressing $\hat{p}$ first, computing predicted geostrophic velocities $(\hat{u}_{\mathrm{pred}}, \hat{v}_{\mathrm{pred}}) = \nabla_h^{\perp} \hat{p}$ at both encoder and decoder, and encoding only the quantized residuals $(u - \hat{u}_{\mathrm{pred}}, v - \hat{v}_{\mathrm{pred}})$ cuts total payload to $11{,}515\text{ B}$—a **$17.3\%$ bitrate reduction** at identical velocity RMSE ($0.00288$), even when the remaining uncompressible ageostrophic Gaussian noise has standard deviation $2\times$ the quantization step! When the underlying dynamics follow exact balance ($\sigma_{\mathrm{ageo}} \to 0$), the residual collapses completely toward zero entropy.
+
+### Part B: Exact Verification of the $2\times$ Perception–Distortion Factor and Task Bottleneck
+
+Next, the script samples $N = 20{,}000$ realizations of a unit-variance Gaussian source $X \sim \mathcal{N}(0, 1)$ observed through a noisy measurement channel $Z = X + \eta$ ($\sigma_\eta = 0.75$, modeling quantized latent transmission):
+
+1. **MMSE estimator ($\hat{X}_{\mathrm{MMSE}} = \alpha Z$, $\alpha = 1 / (1 + \sigma_\eta^2) \approx 0.64$):** Achieves empirical MSE $D_{\mathrm{MMSE}} = 0.3643$ (matching the analytical posterior variance $\sigma_\eta^2 / (1 + \sigma_\eta^2) = 0.36$), but collapses output variance to $0.638\times$ the true source variance ($\operatorname{Var}(\hat{X}_{\mathrm{MMSE}}) < \operatorname{Var}(X)$), visibly attenuating signal amplitude.
+2. **Distribution-matched posterior sample ($\hat{X}_{\mathrm{real}} \sim \mathcal{N}(\alpha Z, \sigma_{\mathrm{post}}^2)$):** Restores marginal variance cleanly to $0.992\times$ the true source ($p_{\hat{X}} \approx p_X$, near-zero distributional divergence), at empirical MSE $D_{\mathrm{real}} = 0.7225 = 1.983\, D_{\mathrm{MMSE}}$—verifying Blau and Michaeli's $2\times$ factor (@eq-ch42-factor-two) to within Monte Carlo sampling error.
+3. **Task-oriented bottleneck:** On a two-component source $(X_{\mathrm{sig}}, X_{\mathrm{nuis}}) \sim \mathcal{N}(0, I_2)$ with downstream task $Y = X_{\mathrm{sig}}$, discarding $X_{\mathrm{nuis}}$ completely achieves $\mathrm{MSE}(Y) = 0.0000$ while incurring $\mathrm{MSE}(X) = 0.5072$—proving that optimizing for $Y$ allows massive rate savings invisible to $d(X, \hat{X})$.
+
+## Benchmark Spotlight {#sec-ch42-benchmark}
+
+To evaluate claims about future codec headroom cleanly, empirical benchmarks must separate *modeling gains*, *bit-truncation sensitivity*, and *downstream physics error* on a fixed reproducible corpus. In the completed Phase 3 suite accompanying this book (`bench/results/`, `run_id = 20261216T014044Z_5362d8c0`), `50` datasets across all `16` categories are benchmarked deterministically across **`80` codec configurations (`3,736` total timing rows, including `62` lossless codecs / `1,750` single-thread lossless rows in `bench_results.parquet`)** and `28` lossy codecs (`1,231` rows in `distortion_results.parquet`).
+
+| Evaluation Dimension | Classical Codec Behavior (`Measured` Phase 3) | Physics-Coupled / Neural Future (*Literature-Synthesized*) | Verification Status & Empirical Evidence |
+| :--- | :--- | :--- | :--- |
+| Lossless on smooth 8-bit rasters | `png_filter4` `40.48x` (`u8`), `webp_lossless` `99.90x` (`9`-dataset `lossless: true` `u8`), `jxl_modular` `9.08x` | Diminishing returns (`<10%–20%` context headroom) at high CPU cost | **Verified (`bench_results.parquet`)**: UI hits `379.3x`; camera noise floors saturate Shannon entropy |
+| Floating-point turbulent grids (`float32`) | Stalled near `1.14x` (`gtiff_zstd_9`), `1.523x` (`blosc2`), `1.737x` (`pcodec`) lossless | Bitwise `xbitinfo` / `SZ3` error-bounded compression hits `3.76 bpp` (`8.5x`) | **Verified (`bench_results.parquet` / `distortion_results.parquet`)**: `bitround_zstd` `89.86 dB`, `sz3` `3.735 bpp` all / `3.761` `f32` |
+| Multi-variable 4D fields (`u, v, p, T`) | Independent channels risk $\nabla \cdot \mathbf{u}$ artifacts (`HYCOM` `SSIM rho = -0.543`) | Closed-loop coupling + Hodge/QoI bounds preserve PDE invariants | **Verified (`hvs_science_correlations.csv` & `code/ch42`)**: `divergence_rmse` decouples from `SSIM` (`MS-SSIM rho = -0.086`) |
+| Sub-`0.2 bpp` perceptual imagery | `avif` `0.099 bpp` (`48.72 dB` `u8` cohort); `jxl_vardct` `0.099 bpp` (`43.28 dB`) | Hyperprior + adversarial decoding hits $P \approx 0$ near $2 D_{\mathrm{MMSE}}$ ceiling | **Verified (`distortion_results.parquet` & `code/ch42`)**: `0.03–0.10 bpp` visual winners break scientific $L_{\infty}$ (`21–47` counts) |
+
+: Benchmark spotlight linking verified Phase 3 classical measurements (`bench/results/`) to physics- and perception-aware frontier horizons. {#tbl-ch42-benchmark-spotlight}
+
+## Media, Hardware, and Ecosystem Context {#sec-ch42-ecosystem}
+
+Where are these research directions actively shipping in production formats and hardware, rather than remaining whiteboard curiosities?
+
+- **Image standardization (JPEG AI and learned codecs):** Unlike traditional CPU-oriented block transforms, emerging learned coding standards such as JPEG AI prioritize neural latent spaces directly consumable by downstream vision models (classification, segmentation, enhancement) without full pixel decoding—a concrete deployment of task-oriented rate-distortion (@sec-ch42-task-rd). The overarching practical bottleneck today is **decoder compute parity**: whereas hardware-accelerated AV1, HEVC, and JPEG decoders burn tens of milliwatts, heavy convolutional hyperpriors require dedicated NPU/tensor-core acceleration to match mobile decode latency.
+- **Climate and HPC archiving (CF-NetCDF, Zarr, GRIB2 + Xbitinfo/MGARD/SZ3):** Operational weather centers such as ECMWF already deploy adaptive precision quantization (e.g., CCSDS/GRIB packing and bitwise real-information rounding via Klöwer et al.'s `xbitinfo` methodology [@ch42_klower2021]) before standard Zstandard or AEC (`libaec`) entropy coding, cutting petabyte forecast archives severalfold without modifying forecasting skill. Exascale HPC storage stacks (ADIOS2, HDF5 filter plugins) increasingly ship SZ3, ZFP, and MGARD-QoI as drop-in chunk filters.
+
+::: {.callout-note title="Hardware/Memory Access Pattern: Cross-Field Coupling vs. Chunk Locality"}
+In chunked Zarr or HDF5 stores, storing variables `u`, `v`, and `p` in separate datasets forces a cross-field decoder to touch three disjoint object-store keys or disk blocks before reconstructing a single velocity tile. Co-locating tightly coupled state variables inside a single interleaved chunk (or small variable group) ensures that decoding $\hat{p}$ and $\hat{\mathbf{r}}_h$ shares L2/L3 cache residency and amortizes object-store latency—analogous to Band-Interleaved-by-Pixel (`BIP`) or chunked `BSQ` trade-offs in multispectral EO formats.
+:::
+
+## Failure, Security, and Numerical Hazards {#sec-ch42-hazards}
+
+Pushing codecs closer to physical models and learned task objectives introduces distinct operational hazards not seen in classical byte-stream compressors:
+
+1. **Silent non-determinism across accelerator architectures:** Neural codecs whose entropy-coding hyperprior CDF tables depend on `float32` neural network outputs can diverge by $1\text{ ULP}$ between GPU driver versions or CPU vs. NPU backends, causing arithmetic or ANS decoders to desynchronize and corrupt the entire bitstream [@ch42_balle2018]. Production learned codecs *must* quantize probability-table parameters or use integer-only deterministic inference for the CDF predictor!
+2. **Broken `NaN` / `NoData` sentinel masks in coupled transforms:** Applying a finite-difference gradient $\nabla_h^{\perp} \hat{p}$ across coastal masks or `NaN` fill values spreads `NaN` pollution across adjacent valid ocean cells unless masked one-sided stencils or harmonic inpainting precedes prediction.
+3. **Adversarial fragility and covariate shift in task bottlenecks:** A task-oriented compressor trained with an Information Bottleneck (@eq-ch42-ib-lagrangian) tuned solely for daytime urban detection discards spectral cues needed for nighttime thermal anomalies or out-of-distribution climate extremes; once thrown away at the sensor, those bits can never be recovered for unforeseen downstream science.
+
+## Try It Yourself {#sec-ch42-try-it}
+
+Run the deterministic Chapter 42 physics and rate-distortion-perception demonstration in your environment:
+
+```bash
+.venv/bin/python code/ch42/demo_physics_rd.py
+.venv/bin/pytest -v code/ch42/test_ch42.py
+```
+
+Try modifying three parameters in `code/ch42/demo_physics_rd.py`:
+1. Sweep `ageostrophic_sigma` down from `0.02` to `0.002` inside `benchmark_coupled_fields` and observe how the bitrate savings from cross-field pressure prediction climb sharply as balanced physics dominates residual noise.
+2. Inspect `indep_div_rms` vs. `coupled_div_rms`, then replace the residual velocity coding with direct streamfunction quantization $\hat{\psi}$ ($\hat{\mathbf{u}} = \nabla_h^{\perp} \hat{\psi}$) to verify zero discrete divergence violation up to machine epsilon.
+3. Sweep `noise_std` in `perception_vs_task_tradeoff` from `0.2` to `2.0` and confirm that `real_mse / mmse_mse` remains tightly locked near $2.0$ across every noise level while `mmse_var_ratio` collapses as noise grows.
+
+## Key Takeaways {#sec-ch42-takeaways}
+
+- **Lossless ceilings are near on clean 8-bit images, not on raw floats:** Context-mixing codecs already track empirical entropy closely on clean 8-bit rasters, whereas raw IEEE 754 scientific arrays waste massive capacity on incompressible turbulent or truncation noise in low-order mantissa bits [@ch42_klower2021].
+- **Closed-loop physical coupling saves bits and preserves invariants:** Predicting coupled state fields from decoded potentials ($\hat{\mathbf{u}}_{\mathrm{pred}} = \mathcal{G}_h(\hat{p})$) reduces conditional residual entropy while dual-potential or Hodge/QoI parameterizations prevent $O(\tau / h)$ discrete divergence blow-up [@ch42_ainsworth2019qoi; @ch42_jiao2022].
+- **Perceptual naturalness costs up to $2\times$ MSE:** Under the Perception–Distortion trade-off, matching the true data distribution ($P = 0$) via posterior sampling incurs exact factor-of-two MSE ($3\text{ dB}$ PSNR loss) relative to the blurry MMSE conditional mean [@ch42_blau2018].
+- **Task bottlenecks beat reconstruction bottlenecks:** Preserving mutual information $I(T; Y)$ with a downstream target rather than minimizing pixelwise $d(X, \hat{X})$ sheds high-variance nuisance clutter—at the cost of discarding information needed for unforeseen future tasks [@ch42_tishby2000].
+
+## Exercises {#sec-ch42-exercises}
+
+### Novice
+
+1. **Entropy-Rate vs. Bit-Truncation Audit:** Explain in your own words why Zstandard compresses a raw `float32` ocean velocity field by only $\sim 1.2\times$, whereas rounding off non-informative trailing mantissa bits (leaving $10$ significant mantissa bits) jumps lossless compression to $> 5\times$ without hurting forecast verification. How does this relate to @eq-ch42-crossentropy-gap and Klöwer et al.'s bitwise mutual information criterion [@ch42_klower2021]?
+2. **PSNR vs. Generative Sharpness:** A colleague rejects a learned generative image codec because its PSNR at $0.15\text{ bpp}$ is $2.8\text{ dB}$ lower than a standard VVC/HEVC Intra anchor, even though side-by-side visual inspection overwhelmingly favors the generative decode. Using @eq-ch42-mmse-pythagoras and @eq-ch42-factor-two [@ch42_blau2018], explain mathematically why this $2.8\text{ dB}$ gap is expected rather than a training bug.
+
+### Intermediate
+
+3. **Discrete Divergence Scaling Derivation:** Derive @eq-ch42-div-amplification step by step assuming independent quantization noise $\delta u, \delta v \sim \mathcal{U}[-\tau, \tau]$ on a uniform 2D grid of spacing $h$ using second-order central differences. If a climate simulation doubles spatial resolution ($h \to h/2$) while keeping the same pointwise error bound $\tau$, by what factor must $\tau$ be tightened to keep RMS discrete divergence constant? How does encoding a streamfunction $\hat{\psi}$ eliminate this scaling?
+4. **Closed-Loop Cross-Field Predictor Implementation:** Extend `code/ch42/demo_physics_rd.py` to test hydrostatic coupling in 3D or Helmholtz–Hodge decomposition ($\mathbf{u} = \nabla_h^{\perp}\psi + \nabla_h \phi$) on the same periodic grid. Compare bitrate and RMS divergence between (a) independent $(u, v)$, (b) pressure-predicted residuals, and (c) quantized $(\hat{\psi}, \hat{\phi})$ potentials across $\tau \in \{0.005, 0.01, 0.05\}$.
+
+### Expert
+
+5. **Gaussian Information Bottleneck vs. Classical Water-Filling [*]:** Let $X = (X_1, X_2)^T \sim \mathcal{N}(0, \operatorname{diag}(\sigma_1^2, \sigma_2^2))$ with $\sigma_1^2 = 10, \sigma_2^2 = 1$, and suppose the downstream task variable is $Y = X_2 + \eta$ ($\eta \sim \mathcal{N}(0, 0.1)$), completely independent of the high-variance mode $X_1$. Contrast the bit allocation of a classical MSE rate-distortion optimal codec at total rate $R = 2\text{ bits/sample}$ against an Information Bottleneck codec optimizing @eq-ch42-ib-lagrangian [@ch42_tishby2000]. Compute both $\mathbb{E}[\|X - \hat{X}\|_2^2]$ and $I(T; Y)$ for each strategy, and identify a concrete remote-sensing scenario where discarding $X_1$ creates an irreversible failure hazard.
+6. **Bit-Exact Neural Hyperprior Determinism [*]:** Design a specification for integerizing the scale hyperprior decoder $h_s(\hat{z})$ in a variational image codec [@ch42_balle2018] so that two different hardware platforms (say, an ARM NPU and an x86 AVX-512 host) produce bit-identical cumulative probability tables for rANS decoding. Prove what maximum ULP or integer-quantization precision bound on $\sigma_i$ is required so that no nonzero-probability symbol ever collapses to zero frequency in a $12$-bit rANS table.
+
+## References {#sec-ch42-references}
+
+::: {#refs}
+:::

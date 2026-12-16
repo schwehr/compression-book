@@ -1,0 +1,211 @@
+---
+title: "Compressed-Domain Computing and Hardware-Software Co-Design"
+subtitle: "Computing answers without decompressing bytes, near-data interconnects, and century-scale archival media"
+---
+
+**In this chapter.** Every traditional analytics pipeline wastes enormous memory bandwidth and energy decoding gigabytes of raster chunks back into raw arrays only to discard 99% of those pixels during filtering, aggregation, or machine inference. We examine how compressed-domain computing eliminates unnecessary decompression by exploiting algebraic transform invariants (such as linear DCT and wavelet inner products), block-level summary metadata (`LERC`, `ZFP`, and `COG` tile headers), and dual-purpose neural latents (`JPEG AI`). Next, we trace how hardware-software co-design pushes decompression and filtering out of host CPUs onto computational storage drives (`SmartSSDs` under the SNIA model) and coherent memory-pool fabrics (`Compute Express Link`, `CXL`). Finally, we show how SIMD- and GPU-first chunk layouts (`Zarr v3`, `Pcodec`, fixed-rate `ZFP`) eliminate serial entropy bottlenecks, and contrast today's magnetic/flash hierarchy against emerging century-scale archival media: DNA Fountain biochemical storage and 3D borosilicate phase-voxel glass (`Project Silica`).
+
+## Core Intuition {#sec-ch44-intuition}
+
+Consider a routine scientific query on a 40-terabyte global Digital Elevation Model (DEM) stored in Cloud Optimized GeoTIFF (`COG`) with Limited Error Raster Compression (`LERC`) [@ch44_ogc_cog2023; @ch44_lerc]: *"How many square kilometers of coastal terrain lie above $800\text{ m}$ inside this watershed polygon?"*
+
+Under a conventional decode-first pipeline, the query engine issues HTTP range requests to fetch compressed tiles, feeds every chunk through zlib/Zstd and inverse quantization to materialize millions of `float32` elevation pixels in DRAM, compares each pixel against `800.0`, sums the count, and immediately throws away the entire reconstructed array. Nine out of ten tiles—say, every deep-ocean chunk and flat alluvial valley sitting strictly below $400\text{ m}$—never needed to be decoded at all!
+
+**Compressed-domain computing** turns that architecture inside out: instead of treating compression as an opaque shipping envelope unwrapped prior to computation, it designs formats and algorithms so that **indexing, filtering, linear algebra, and even neural inference execute directly on the compressed bitstream or block headers**. Three complementary mechanisms make this work:
+
+1. **Header-level summary pruning:** Each independent block stores lightweight metadata—minimum, maximum, validity bitmask, bit-depth, or offset pointer—so queries skip whole tiles in $O(1)$ without touching sample payloads [@ch44_lerc; @ch44_lindstrom2014].
+2. **Algebraic transform invariance:** Because orthonormal transforms ($8 \times 8$ DCT-II [@ch44_ahmed1974], Haar/biorthogonal wavelets, or ZFP's block transforms [@ch44_lindstrom2014]) preserve inner products and scale linearly, block means, spatial downsampling, brightness scaling, and cross-correlation filters can be evaluated directly on transform coefficients without running an inverse transform!
+3. **Near-data and memory-coherent offload:** Even when entropy decoding *is* required, moving the LZ77/Zstd/LERC decompressor into the NVMe drive's FPGA (`SmartSSD` [@ch44_snia2023]) or memory controller (`CXL` [@ch44_cxl2025]) avoids saturating PCIe lanes and host DRAM caches with transient raw pixels.
+
+## 44.1 Computing Answers Without Decompressing Bytes {#sec-ch44-analytics}
+
+What operations can legitimately run directly inside compressed representations—and where does exactness break down when entropy coding sits on top? It helps to classify compressed formats by **random-access granularity** and **entropy coupling**.
+
+### The Three Tiers of Compressed-Domain Computability
+
+| Representation Tier | Examples | Random Access & Header Visibility | Operations Without Full Decode | Operations Blocked Without Entropy Decode |
+| :--- | :--- | :--- | :--- | :--- |
+| **Fixed-rate & header-indexed blocks** | `ZFP` fixed-rate [@ch44_lindstrom2014], `BC1`–`BC7`, `LERC` blocks [@ch44_lerc] | $O(1)$ byte offset per block; explicit `min`/`max`/mask headers | Spatial slicing, min/max predicate pruning, bit-plane truncation (progressive precision) | Arbitrary non-affine per-pixel nonlinearities across boundary tiles |
+| **Linear transform coefficients** | `JPEG` `DCT-II` [@ch44_ahmed1974], `JP2K` `HTJ2K`, `MGARD` [@ch44_ainsworth2019] | Packet / tile-part headers + progressive resolution layers (`RLCP`/`RPCL`) | Spatial downsampling ($1/2^k$ resolution), DC block averages, linear filtering & inner products | Pixel-domain threshold masks ($x > \tau$) unless inverse transform runs |
+| **Variable-length entropy / neural streams** | `Zstd`, `LZMA`, `GZIP`, `JPEG AI` [@ch44_jpegai2025] | Chunk-level seek tables (`Zarr v3` sharding [@ch44_zarr3], `COG` IFD offsets [@ch44_ogc_cog2023]) | Chunk-level HTTP range pruning; in `JPEG AI`, direct vision tasks on latent $\hat{y}$ | Byte-level random pixel reads inside a single LZ77/ANS stream |
+
+: Three-tier classification of compressed-domain computability across scientific and imaging formats. {#tbl-ch44-computability-tiers}
+
+Look closely at row 2 of @tbl-ch44-computability-tiers. **Parseval's theorem** for an orthonormal transform $T$ ($T^T T = I$) guarantees exact preservation of $L_2$ energy and inner products between two $B \times B$ blocks $\mathbf{x}, \mathbf{w}$:
+
+$$
+\langle \mathbf{x}, \mathbf{w} \rangle = \sum_{r,c=0}^{B-1} x_{r,c}\, w_{r,c} = \langle T\mathbf{x}, T\mathbf{w} \rangle = \sum_{u,v=0}^{B-1} X_{u,v}\, W_{u,v}.
+$$ {#eq-ch44-parseval-dot}
+
+Two immediate computational shortcuts follow directly from @eq-ch44-parseval-dot. First, **exact block mean from the DC coefficient**: taking $w_{r,c} = 1 / B^2$ (constant filter) concentrates all weight into the $(0,0)$ DC basis function, whose orthonormal 2D DCT coefficient is $W_{0,0} = (1 / B^2) \cdot B = 1 / B$ [@ch44_ahmed1974]. Hence the exact spatial block mean equals $\bar{x} = X_{0,0} / B$—readable in a single memory lookup without touching the remaining $B^2 - 1$ AC coefficients or computing an inverse 2D DCT! Second, **exact low-pass thumbnailing and sub-resolution pyramids**: dropping high-frequency DCT blocks (keeping only the top-left $k \times k$ sub-block and applying a $k \times k$ IDCT) or decoding only the `LL` coarse subband packets in JPEG 2000 / `MGARD` [@ch44_ainsworth2019] produces an exact $1/4$ or $1/8$ resolution overview at $16\times$–$64\times$ lower arithmetic and bandwidth cost.
+
+### Compressed-Domain Linear Algebra and Neural Latent Reuse
+
+Beyond single-block means, linearity allows **pointwise linear rescaling, scalar addition, and cross-correlation** directly inside quantized transform coefficients. Adding a constant brightness offset $c$ to every pixel inside a block modifies *only* the DC coefficient ($X'_{0,0} = X_{0,0} + B c$), leaving all $B^2 - 1$ AC coefficients untouched. Multiplying image contrast by $\alpha$ scales every DCT or wavelet coefficient uniformly ($X'_{u,v} = \alpha X_{u,v}$). Even more dramatically, when zero-run-length or sparse high-frequency coefficients sit identically equal to zero, evaluating a dot product against a known filter $W_{u,v}$ skips zero entries altogether—turning a $O(B^2)$ spatial multiply-accumulate pass into $O(K_{\text{nnz}})$ operations over only the $K_{\text{nnz}}$ nonzero quantized modes!
+
+In neural coding pipelines such as `JPEG AI` [@ch44_jpegai2025], this compressed-domain principle extends to nonlinear representations: because the transmitted latent tensor $\hat{y}$ already captures multi-scale semantic edge and texture features at $16\times$ lower spatial dimensions than the full RGB pixel raster, downstream classification and segmentation heads operate directly on $\hat{y}$ after entropy decoding, eliminating both the entire neural synthesis decoder $g_s(\hat{y})$ and the early stem stages of a downstream vision backbone.
+
+### Progressive Precision and Fixed-Rate Array Access (`ZFP`) [*]
+
+While variable-length entropy streams (`Zstd`, `DEFLATE`) pack symbols greedily and forbid intra-block random access, **fixed-rate `ZFP`** [@ch44_lindstrom2014] partitions a $d$-dimensional floating-point array into disjoint $4^d$ blocks, maps each block to a common exponent, applies a reversible near-orthogonal decorrelating transform, and writes bit-planes from most-significant bit (`MSB`) down to least-significant bit (`LSB`) until hitting an exact per-block byte budget $B_{\text{fixed}}$.
+
+Because every $4^d$ block sits at deterministic byte offset $\text{block\_id} \times B_{\text{fixed}}$:
+1. Random memory accesses in PDE solvers and ray tracers compute the target address in two integer shifts without consulting a side-table index!
+2. Reading only the first half of each block's bits acts as **compressed-domain precision truncation**, returning an instant coarse approximation while saving memory-bus bandwidth, and reading the remainder refines full precision on demand.
+
+::: {.callout-note title="Standards Check: OGC COG 1.0 Range-Request Mechanics"}
+The OGC Cloud Optimized GeoTIFF (`COG`) 1.0 standard (`OGC 21-026` [@ch44_ogc_cog2023]) enables HTTP compressed-domain spatial and pyramid pruning by requiring all Image File Directories (`IFDs`) and tile byte-offset/byte-count arrays (`TileOffsets`, `TileByteCounts`) to sit at the **beginning** of the file before pixel payloads, accompanied by prebuilt downsampled overviews. Clients fetch the header once (`1–2` HTTP `Range` GETs) and subsequently request *only* the exact compressed tile byte spans intersecting the user's bounding box and zoom level.
+:::
+
+## 44.2 Computational Storage (`SmartSSDs`) and `CXL` Memory-Pool Compression {#sec-ch44-near-data}
+
+When an analytical workload cannot skip payloads via header metadata—for instance, running a full-scan `WHERE` predicate or decompressing numeric `Zarr v3` chunks for matrix multiplication—the primary system bottleneck is rarely ALU speed on the host CPU. Instead, it is **data movement**: moving raw bytes from flash storage over PCIe into host DRAM, bouncing them across CPU L1/L2/L3 caches, and evicting useful model weights in the process. Two hardware-software standards attack this bottleneck directly: **Computational Storage (`SNIA`)** and **Compute Express Link (`CXL`)**.
+
+### Computational Storage Drives (`SmartSSDs`)
+
+Under the Storage Networking Industry Association (**SNIA**) *Computational Storage Architecture and Programming Model* [@ch44_snia2023], a **Computational Storage Drive (CSD)** embeds programmable compute—typically an FPGA or low-power ARM/RISC-V SoC—alongside NAND flash memory inside the drive enclosure itself (e.g., commercial `SmartSSD` U.2/E1.S drives). The host offloads Computational Storage Functions (`CSFs`) directly onto drive-resident memory:
+
+1. **In-drive decompression + predicate pushdown:** Suppose an NVMe flash array stores $100\text{ TB}$ of `LZ4`- or `Zstd`-compressed `LERC` elevation tiles or `Pcodec` [@ch44_pcodec] telemetry chunks. Rather than pulling compressed streams across PCIe to saturate host cores, the CSD FPGA reads internal NAND channels at full internal bandwidth, decompresses blocks locally inside drive DRAM, evaluates the spatial bounding box or threshold filter, and returns *only* matching rows or block aggregates across PCIe to the host!
+2. **Transparent line-rate storage compression:** CSD controllers also execute hardware `LZ4`/`Deflate`/`Zstd` pipelines transparently between host logical block addresses and physical flash pages, reducing flash write amplification (preserving SSD P/E endurance) without burning host CPU cycles.
+
+### Coherent Memory Expansion and Hardware Memory Compression (`CXL`)
+
+While NVMe SSDs sit across block I/O stacks at tens of microseconds latency, **Compute Express Link (`CXL` 2.0 / 3.0 / 3.1 [@ch44_cxl2025])** extends coherent load/store memory semantics (`CXL.mem` and `CXL.cache`) over the PCIe physical layer to external DRAM pools, accelerators, and memory-compression appliances.
+
+Why does `CXL.mem` matter for multidimensional matrix compression?
+- **Hardware-transparent memory-pool compression:** A `CXL` Type 3 memory expander sits directly in the CPU's physical address space. An inline FPGA or ASIC compressor on the CXL controller intercepts cache-line writes (`64 B` or aggregated `512 B`–`4 KB` pages), applies ultra-low-latency compressors (zero-page run elimination, `LZ4`, dictionary/delta packing, or `Bfloat16` exponent grouping), and expands DRAM capacity $1.5\times$–$2.5\times$ transparently for giant climate ensembles or AI KV-caches without refactoring application pointers!
+- **Coherent zero-copy accelerator sharing:** Under `CXL.cache` and `CXL 3.x` multi-host fabric pooling, a GPU, host CPU, and smart NIC share the same compressed tile buffer in memory without staging copies across host DMA rings, allowing compressed-domain metadata indexing (`TileOffsets`, `Zarr` shard tables [@ch44_zarr3]) on CPU while GPU warps decode independent chunks directly in parallel.
+
+::: {.callout-tip title="Compression Ratio vs. Speed Trade-off: Serial High-Ratio Streams vs. Parallel Hardware Offload"}
+High-ratio adaptive models such as `LZMA` or serial `Zstd` `Huffman+FSE` single streams achieve superior disk density yet bottleneck FPGA and GPU parallel decoders because every decoded symbol depends sequentially on the prior decoder state. Hardware-co-designed formats deliberately partition chunks into small **independent parallel lanes** (`4^d` `ZFP` blocks [@ch44_lindstrom2014], `64 KB` interleaved `rANS` / `Zarr v3` sharded inner chunks [@ch44_zarr3], or `nvCOMP`-friendly batched `LZ4`/`Bitcomp` pages) so dozens of FPGA pipelines or thousands of GPU threads achieve tens to hundreds of $\text{GB/s}$ line rates.
+:::
+
+## 44.3 SIMD/GPU-First Format Co-Design and Century-Scale Archival Horizons {#sec-ch44-co-design-archival}
+
+### Designing Formats for Vector Lanes and Sharded Cloud Stores
+
+Traditional container formats evolved in an era of single-core CPUs and spinning hard disks: variable-length Huffman streams with bit-by-bit state machines, small unaligned chunk requests that flood object stores with metadata RPCs, and interleaved byte headers. Modern co-designed formats invert those defaults:
+
+1. **Sharded cloud layouts (`Zarr v3` [@ch44_zarr3]):** Storing $10{,}000 \times 10{,}000$ rasters as tiny $64 \times 64$ objects kills S3/GCS throughput via millions of `GET` calls; conversely, giant $200\text{ MB}$ chunks kill random slice queries. **Zarr v3 sharding** solves both simultaneously: pack thousands of small independently compressed inner chunks (each $O(16\text{–}64\text{ KB})$ for L2 cache residency and `AVX-512`/`GPU` parallelism) inside a single large $O(16\text{–}128\text{ MB})$ outer shard file indexed by a compact trailing footer! Clients read the shard index once and fetch individual sub-chunks via HTTP byte-range reads.
+2. **Vectorized numerical codecs (`Pcodec` [@ch44_pcodec] & `ZFP` [@ch44_lindstrom2014]):** Instead of treating IEEE 754 `float32`/`float64` arrays as opaque byte bags for byte-level LZ77, `Pcodec` exploits contiguous order-preserving integer bit mappings, adaptive finite-difference order selection, and **binned interleaved tANS** structured specifically so decoding vectorizes cleanly across `SIMD` lanes.
+3. **Codec-pipeline fusion:** Inside GPU-accelerated pipelines (`NVIDIA nvCOMP` / Vulkan compute), combining byte-transposition or delta prediction directly into a single fused shared-memory warp kernel alongside entropy decoding eliminates intermediate global VRAM round-trips—cutting DRAM bandwidth demand in half.
+
+::: {.callout-note title="Hardware/Memory Access Pattern: Warp Coalescing vs. Bit-Unpacking Divergence"}
+On GPUs, naive variable-length Huffman or arithmetic decoding causes severe **warp divergence** because thread 0 advances 3 bits while thread 31 advances 19 bits inside the same 32-thread warp. Hardware-friendly GPU formats align independent sub-streams (`4–64 KB` blocks or fixed-rate `ZFP` blocks) to thread-block boundaries or interleave $K$-way parallel `rANS` state machines so all lanes within a warp execute uniform vector operations without serialized stalls.
+:::
+
+### Century-to-Millennium Archival Horizons: DNA and 5D Optical Glass
+
+Zooming out from nanoseconds to millennia reveals a startling truth about digital preservation: **neither magnetic tape (`LTO`, 15–30 year rated media stability) nor NAND flash (charge leakage over years unpowered) survives a single human lifetime without continuous active migration and electricity.** Two radically different physical storage media rewrite archival trade-offs over 100- to 10,000-year horizons—and both depend fundamentally on compression and error-correcting source coding:
+
+1. **Synthetic DNA Data Storage (`DNA Fountain`, Erlich & Zielinski 2017 [@ch44_erlich2017]):**
+   - Binary compressed archives are encoded into synthetic oligonucleotide sequences over alphabet $\{\mathrm{A}, \mathrm{C}, \mathrm{G}, \mathrm{T}\}$ ($2\text{ bits/nucleotide}$ maximum theoretical). Because biochemical synthesis and sequencing reject long homopolymer runs (e.g., `AAAA`) and extreme `GC` ratios, Erlich and Zielinski [@ch44_erlich2017] used **Luby Transform (`LT`) fountain codes** coupled with biochemical screening—rejecting candidate droplets violating homopolymer or `GC`-content constraints before synthesis, plus Reed–Solomon outer parity—achieving error-free recovery at **$215\text{ PB/g}$** ($1.6\text{ bits/nt}$) information density!
+   - Why is aggressive compression non-negotiable for DNA? Because oligonucleotide chemical synthesis remains orders of magnitude slower and costlier per byte than semiconductor storage; every $2\times$ reduction in payload size via lossless compression (`JXL`, `Pcodec`, `Zstd`) literally halves biochemical synthesis cost, while **fountain erasure coding** protects compressed streams against arbitrary oligonucleotide dropout during PCR amplification.
+2. **3D Phase-Voxel Optical Glass Storage (`Project Silica`, Microsoft Research 2026 [@ch44_silica2026]):**
+   - Using femtosecond laser pulses focused inside a solid **$120 \times 120 \times 2\text{ mm}$ borosilicate glass plate**, Project Silica writes multi-level 3D phase voxels (encoding multiple bits per voxel via refractive-index modification across **$301$ stacked layers**) reaching **$4.8\text{ TB}$ per plate** at **$1.59\text{ Gbit/mm}^3$** volumetric density [@ch44_silica2026].
+   - Accelerated aging experiments indicate **$> 10{,}000$-year passive environmental stability** (surviving boiling, electromagnetic pulses, and flooding with zero electrical power). Just as in DNA Fountain, error-correcting LDPC/polar codes paired with compact self-describing compressed formats (like `COG` + `Zstd`/`PNG`/`FITS` with embedded decoder specifications) turn 3D optical glass into a true "write-once, read-across-civilizations" scientific vault.
+
+| Storage & Compute Tier | Typical Access Latency | Sequential Read Bandwidth | Active Power / Refresh Needed? | Rated Passive Retention | Primary Compression Role |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Host HBM / DDR5 DRAM** | $\sim 10$–$100\text{ ns}$ | $100$–$3{,}000\text{ GB/s}$ | Continuous refresh | Volatile | Fixed-rate `ZFP` / SIMD cache footprint reduction [@ch44_lindstrom2014] |
+| **`CXL.mem` Compressed Pool** | $\sim 150$–$400\text{ ns}$ | $30$–$128\text{ GB/s}$ / link | Continuous refresh | Volatile | Inline page/cache-line compression ($1.5\times$–$2.5\times$) [@ch44_cxl2025] |
+| **NVMe SSD / `SmartSSD` CSD** | $\sim 10$–$100\ \mu\text{s}$ | $3$–$14\text{ GB/s}$ / drive | Periodic scrub | $\sim 1$–$5\text{ yr}$ unpowered | In-drive decompress + predicate filter (`SNIA`) [@ch44_snia2023] |
+| **Magnetic Tape (`LTO-9`)** | $\sim 10$–$100\text{ s}$ seek | $400\text{ MB/s}$ native | Climate-controlled vault + migrate | $\sim 15$–$30\text{ yr}$ | Disable drive LZ on pre-compressed streams to prevent shoe-shining |
+| **3D Borosilicate Glass (`Silica`)** | Seconds (plate mount + optical scan) | $\sim$tens $\text{MB/s}$ optical read [@ch44_silica2026] | **Zero** passive power | **$> 10{,}000\text{ yr}$** | High-density WORM + LDPC ECC + standardized container headers |
+| **Synthetic DNA (`DNA Fountain`)** | Hours–days (wet-lab PCR + seq) | Batch sequencing throughput | **Zero** cold dry storage | Centuries–millennia | Maximize bits/nt under homopolymer/GC constraints (`215 PB/g`) [@ch44_erlich2017] |
+
+: Comparison of storage-hierarchy media from nanosecond coherent memory pools to 10,000-year passive archival glass and DNA. {#tbl-ch44-storage-hierarchy}
+
+## Worked Example: Header-Pruned Tile Filtering and Transform DC Aggregation {#sec-ch44-worked-example}
+
+Our companion Python script [`compressed_domain_demo.py`](../../code/ch44/compressed_domain_demo.py) implements a self-describing, `LERC`-inspired tiled floating-point container storing per-tile $20$-byte headers (`min_val`, `max_val`, `mean_val`, `step`, `payload_bytes`) before `uint16`-quantized $16 \times 16$ pixel payloads, and verifies two exact compressed-domain queries on a $128 \times 128$ synthetic Gaussian terrain (`64` tiles, $34{,}060\text{ B}$ compressed total vs. $65{,}536\text{ B}$ raw `float32`).
+
+### Part A: Zero-Decompression Threshold Pruning (`count_exceeding_compressed_domain`)
+
+We ask: *"How many grid cells exceed $800.0\text{ m}$ elevation?"*
+1. The compressed-domain scanner seeks across the $64$ tile headers sequentially, checking `[t_min, t_max]` against `threshold = 800.0`:
+   - **`58` tiles (`90.6%`)** satisfy `t_max < 800.0` and are pruned immediately with **zero payload reads and zero dequantization FLOPs**.
+   - **`0` tiles** satisfy `t_min >= 800.0` (which, when present on high plateaus, add `256` pixels in $O(1)$ without payload decoding).
+   - Only **`6` straddling boundary tiles** (`t_min < 800.0 <= t_max`) actually have their `uint16` payloads decoded!
+2. **Exactness and I/O savings:** Both the header-pruned compressed-domain query and the full-array decode return **`489` pixels**, while the pruned scanner reads only **`4{,}364` bytes out of `34{,}060` bytes (`12.8%`)**—nearly an $8\times$ reduction in payload I/O and decompression work! On realistic petabyte global datasets where hot zones cover $< 1\%$ of Earth's surface, I/O savings exceed $50\times$–$100\times$.
+
+### Part B: Exact Transform-Domain Spatial Means (`dct_dc_mean_equivalence`)
+
+Second, `dct_dc_mean_equivalence` transforms every $16 \times 16$ tile using SciPy's orthonormal 2D DCT-II (`dctn(..., type=2, norm="ortho")`), extracts solely the single `(0, 0)` DC coefficient divided by $B = 16$, and compares it against `np.mean(block)`: across all `64` tiles, maximum absolute discrepancy is **`6.10e-05`** (pure single-precision `float32` rounding noise), confirming @eq-ch44-parseval-dot directly without ever executing a single inverse 2D transform!
+
+## Benchmark Spotlight {#sec-ch44-benchmark}
+
+Evaluating compressed-domain and hardware-offloaded architectures requires measuring **effective end-to-end query throughput (GB/s scanned per watt)** rather than isolated codec compression ratios alone:
+
+| Workload Pattern | Decode-First Host CPU Pipeline | Compressed-Domain / Offloaded Pipeline | Dominant Bottleneck Eliminated |
+| :--- | :--- | :--- | :--- |
+| Sparse spatial bounding box on global `COG` (`LERC`/`Zstd`) | Downloads & decodes overlapping coarse strips | `OGC 21-026` IFD header seek + `1`–`4` tile `Range` GETs [@ch44_ogc_cog2023] | Excess network egress + unnecessary strip decode |
+| Threshold counting on `LERC`/`ZFP` summary-headed tiles | Full `uint16`/bitstream decode across all tiles | Header `[min, max]` pruning (`12.8%` bytes read in demo) | Unnecessary payload I/O & pixel dequantization |
+| Sub-resolution visual browse & tile thumbnails | Full inverse wavelet/DCT + Lanczos downscale | Direct DCT DC extraction or `RPCL` coarse wavelet packet [@ch44_ahmed1974] | Inverse transform FLOPs ($16\times$–$64\times$) |
+| Selective scan over compressed NVMe arrays | Pulls raw compressed stream across PCIe to host DRAM | `SNIA` CSD (`SmartSSD`) FPGA filter pushdown [@ch44_snia2023] | PCIe host-bus saturation + CPU L3 eviction |
+
+: Workload-level contrast between decode-first CPU processing and compressed-domain or near-data architectures. {#tbl-ch44-benchmark-spotlight}
+
+## Media, Hardware, and Ecosystem Context {#sec-ch44-ecosystem}
+
+Where do these co-design patterns already govern production standards?
+- **Geospatial cloud storage (`COG` + `Zarr v3`):** `OGC 21-026` [@ch44_ogc_cog2023] and `Zarr v3` sharding [@ch44_zarr3] have largely displaced monolithic FTP ZIP archives across NASA Earthdata, AWS Open Data, and Planetary Computer precisely because cloud analytics workloads issue selective spatial/band range reads rather than linear whole-file downloads.
+- **High-throughput telemetry and scientific storage (`Pcodec` & `ZFP`):** Modern columnar and scientific engines adopt `Pcodec` [@ch44_pcodec] and `ZFP` [@ch44_lindstrom2014] inside Arrow/Parquet/HDF5/ADIOS2 stacks because vectorized SIMD/GPU decoding matches multi-gigabyte-per-second NVMe and InfiniBand links where legacy single-threaded `bzip2`/`LZMA` throttles entire clusters.
+- **Ultra-cold archival planning:** Even though DNA synthesis [@ch44_erlich2017] and femtosecond laser glass writing [@ch44_silica2026] require specialized laboratory or optical facilities today, archival architects designing 100-year formats already follow the exact prerequisite rule: **pair open, self-describing compressed containers with zero external SDK lock-in** so future readers armed only with an optical microscope or sequencer and a 2-page specification can recover the entire dataset!
+
+::: {.callout-important title="Numerical Stability & Bit-Exactness: Compressed Headers Must Reflect Post-Quantization Bounds"}
+Notice a subtle invariant implemented inside `encode_tiled_blocks` in `code/ch44/compressed_domain_demo.py`: the header stores `np.min(recon)` and `np.max(recon)` computed from the **reconstructed quantized pixels**, NOT the raw pre-quantization inputs! If quantization rounds a pixel upward from `799.98` to `800.01`, storing the pre-quantization `max = 799.98` in the tile header would falsely allow a `>= 800.0` query to skip that tile and undercount! Header bounds MUST strictly enclose the *decoded* values.
+:::
+
+## Failure, Security, and Numerical Hazards {#sec-ch44-hazards}
+
+1. **Stale or forged summary metadata (TOCTOU & header spoofing):** A corrupted or malicious tile header advertising `[min=0, max=0]` while concealing large out-of-range spikes inside its compressed payload silently corrupts pruned scientific queries—and can mask NaN/Inf sentinels unless a dedicated validity bitmask flag accompanies `[min, max]`. Never trust unauthenticated third-party tile statistics without checksum or integrity verification where adversarial inputs are possible.
+2. **Entropy-amplified error propagation in erasure media:** In both DNA Fountain [@ch44_erlich2017] and optical glass [@ch44_silica2026], storing *compressed* data multiplies the blast radius of a single uncorrected bit flip: 1 flipped bit inside an arithmetic or LZ77 stream corrupts every subsequent pixel in the chunk. Ultra-long-term storage therefore requires **short independent framing blocks** wrapped inside strong outer erasure/LDPC codes (`LT` fountain droplets or Reed–Solomon + LDPC).
+3. **Cache-coherency and endianness pitfalls across CXL/SmartSSD:** Offloading decompression onto an embedded ARM/FPGA drive controller or external CXL appliance assumes shared agreement on IEEE-754 endianness, struct alignment, and `NaN` bit patterns. Explicitly tagging endianness in self-describing headers (`COG`/Zarr metadata) prevents silent byte-swapped telemetry across heterogeneous accelerators.
+
+::: {.callout-warning title="Common Bug: Storing Pre-Quantization Min/Max in Compressed Tile Headers"}
+Using original unquantized `min`/`max` statistics in block metadata while returning lossy quantized pixels violates exact equivalence between compressed-domain pruning and full decompression whenever rounding nudges boundary pixels across a query threshold. Always compute summary bounds over the actual *reconstructed* block values (`recon`), or widen pruning intervals symmetrically by $\pm \epsilon_{\max}$ [@ch44_lerc].
+:::
+
+## Try It Yourself {#sec-ch44-try-it}
+
+Run the deterministic Chapter 44 compressed-domain pruning and transform-average demonstration:
+
+```bash
+.venv/bin/python code/ch44/compressed_domain_demo.py
+.venv/bin/pytest -v code/ch44/test_ch44.py
+```
+
+Try modifying three parameters in `code/ch44/compressed_domain_demo.py`:
+1. Change `threshold=800.0` to `threshold=150.0` (a much denser elevation contour covering most of the terrain) and observe how `pruned_above_tiles` jumps upward while `decoded_boundary_tiles` remains small—still proving exact `count_exceeding_compressed_domain == count_exceeding_full_decode`.
+2. Switch `tile_size` from `16` to `8` (4$\times$ more headers) vs. `32` (4$\times$ fewer, coarser tiles) and trace the header-overhead vs. pruning-precision trade-off (`TILE_HEADER_SIZE = 20 B` per tile).
+3. Add a deterministic `tile_sum` check that sums `mean_val * tile_pixels` directly across all tile headers to compute the global domain mean in $O(\text{num\_tiles})$ time without reading a single byte of payload!
+
+## Key Takeaways {#sec-ch44-takeaways}
+
+- **Compute on headers and transforms, not raw pixels:** Self-describing block headers (`LERC`, `ZFP`, `COG` IFDs [@ch44_ogc_cog2023]) prune uninformative tiles in $O(1)$, while Parseval invariance (@eq-ch44-parseval-dot) extracts block means and coarse pyramids directly from DCT/wavelet coefficients [@ch44_ahmed1974; @ch44_ainsworth2019].
+- **Header bounds must match reconstructed values:** Computing `[min, max]` over *post-quantization* arrays (or padding by $\pm \epsilon_{\max}$) guarantees zero silent false negatives on pruned threshold predicates.
+- **Near-data hardware shifts the bandwidth wall:** Computational Storage (`SNIA` `SmartSSD` [@ch44_snia2023]) and coherent `CXL` memory expanders [@ch44_cxl2025] push filtering and parallel decompression off host PCIe/CPU bottlenecks—provided codecs use chunk-parallel lanes (`Zarr v3` shards [@ch44_zarr3], `Pcodec` [@ch44_pcodec], fixed-rate `ZFP` [@ch44_lindstrom2014]).
+- **Millennium media amplify the value of compression + framing:** DNA Fountain (`215 PB/g` [@ch44_erlich2017]) and 5D optical borosilicate glass (`4.8 TB/plate`, $> 10{,}000\text{ yr}$ [@ch44_silica2026]) rely on maximum pre-compression paired with strong outer erasure/LDPC codes and self-contained open specifications.
+
+## Exercises {#sec-ch44-exercises}
+
+### Novice
+
+1. **Header Overhead vs. Tile Granularity:** In `code/ch44/compressed_domain_demo.py`, each tile header occupies $20\text{ bytes}$ (`4` `float32` + `1` `uint32`). For a $4096 \times 4096$ `float32` raster quantized to `uint16`, calculate the header percentage overhead for square tile sizes $B \in \{4, 8, 16, 32, 64\}$. Why is $B = 4$ generally attractive only for fixed-rate hardware registers like `ZFP` (`16` bytes/block without extra pointer headers) rather than explicitly offset-indexed `COG` tiles?
+2. **DNA Synthesis Cost vs. Compression Ratio:** Suppose synthesizing $1\text{ MB}$ of raw scientific float data in DNA under a realistic net coding density of $1.5\text{ bits/nt}$ (after `LT` fountain overhead [@ch44_erlich2017]) requires $N_{\mathrm{nt}}$ nucleotides. Compute $N_{\mathrm{nt}}$ for raw `float32` vs. a $4\times$ compressed `Pcodec` stream, and explain why losing even $0.1\%$ of distinct oligonucleotide strands requires outer fountain coding rather than raw bitstream concatenation.
+
+### Intermediate
+
+3. **Zarr v3 Shard Sizing Calculation:** A satellite archive stores a $16{,}384 \times 16{,}384$ `uint16` raster split into $256 \times 256$ inner chunks (each compressing $\sim 2.5\times$ via `Zstd`). Compare (a) unsharded object storage (total object count and S3 `GET` requests for a $512 \times 512$ spatial window) against (b) `Zarr v3` sharding [@ch44_zarr3] grouping $16 \times 16$ inner chunks per shard file (shard file size, inner-chunk index size at `16 B`/entry, and HTTP `Range` fetches needed for the same $512 \times 512$ window).
+4. **Extending `compressed_domain_demo.py` to Interval Histograms:** Add a `compressed_histogram(stream, bin_edges)` function to `code/ch44/compressed_domain_demo.py` that places any tile whose `[t_min, t_max]` falls completely inside a single histogram bin $[b_k, b_{k+1})$ directly into `hist[k] += tile_pixels` without decoding its payload, decoding only tiles straddling bin edges. Verify exact equivalence with `np.histogram(decode_full(stream), bins=bin_edges)` and report the byte-savings percentage.
+
+### Expert
+
+5. **Parseval Cross-Correlation in the DCT Domain [*]:** Prove @eq-ch44-parseval-dot for an arbitrary $B \times B$ orthonormal 2D DCT-II block $T$. Using this identity, design an algorithm that computes the exact zero-lag normalized cross-correlation between a $B \times B$ query template $w$ and every aligned $B \times B$ JPEG block inside a compressed image **without running a single IDCT** on blocks whose quantized high-frequency coefficients are sparse—and analyze exact FLOP savings as a function of quantized coefficient sparsity $s \in (0, 1]$.
+6. **Hardware Co-Design for Parallel `rANS` on `SmartSSD` FPGAs [*]:** A single `rANS` decoder state transition requires a table lookup and multiplication per symbol, imposing a serial loop latency of $L$ clock cycles per symbol. Derive the minimum number of interleaved independent `rANS` lanes $K$ required inside a `Zarr v3` inner-chunk format to saturate a $25\text{ GB/s}$ internal NAND bus on an FPGA clocked at $250\text{ MHz}$ (producing 1 byte/symbol per lane per $L$-cycle pipeline), and explain what happens to compression efficiency if $K$ grows too large relative to chunk size $M$.
+
+## References {#sec-ch44-references}
+
+::: {#refs}
+:::

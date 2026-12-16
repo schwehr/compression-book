@@ -1,0 +1,59 @@
+---
+title: "Appendix G: Standards, Specifications, and Patent/IPR Directory"
+subtitle: "Normative specifications, royalty-free licensing charters, and verified patent expiration records"
+---
+
+This directory indexes the normative standards, open royalty-free charters, and historical compression patents that shaped modern raster, geospatial, scientific, and media codecs. All filing, grant, and expiration dates follow US Patent Term transition rules: pre-1995-06-08 utility filings expire $\max(\text{grant} + 17\text{ yr}, \text{earliest non-provisional filing} + 20\text{ yr})$; filings on or after 1995-06-08 expire 20 years from earliest filing subject to statutory adjustments.
+
+## G.1 Normative Standards and Specifications Index {#sec-app-g-standards}
+
+| Standard / Specification | Scope & Codec Family | Primary Reference |
+| :--- | :--- | :--- |
+| `ITU-T T.81` / `ISO/IEC 10918-1` | Baseline/Progressive/Lossless DCT JPEG | [@app_g_t81] |
+| `ITU-T T.87` / `ISO/IEC 14495-1` | JPEG-LS (`LOCO-I` / `MED` + `NEAR` bounded error) | [@app_g_t87] |
+| `ITU-T T.800` / `ISO/IEC 15444-1` | JPEG 2000 Core (`CDF 5/3` lossless, `CDF 9/7` lossy, `EBCOT`) | [@app_g_t800] |
+| `ITU-T T.814` / `ISO/IEC 15444-15` | High-Throughput JPEG 2000 (`HTJ2K` / `FBCOT`) | [@app_g_t814] |
+| `ISO/IEC 21122` (Parts 1–5) | JPEG XS ultra-low-latency lightweight mezzanine codec | [@app_g_jpegxs] |
+| `ISO/IEC 18181` (Parts 1–4) | JPEG XL (`VarDCT` + `Modular` + lossless JPEG transcoding) | [@app_g_jpegxl] |
+| `ISO/IEC 6048` / `ITU-T T.840` | JPEG AI learning-based image coding (Parts 1–5) | [@app_g_jpegai] |
+| `W3C PNG` (3rd Ed.) / `ISO/IEC 15948` | Portable Network Graphics (`DEFLATE` + `cICP` + `APNG`) | [@app_g_png3] |
+| `ITU-T T.88` / `ISO/IEC 14492` | JBIG2 bi-level coding (lossy symbol-matching vs. refinement) | [@app_g_t88] |
+| `IETF RFC 1951` | DEFLATE compressed data format (`LZ77` + Huffman) | [@app_g_rfc1951] |
+| `IETF RFC 8878` | Zstandard (`Zstd`: `LZ77` + `FSE`/`tANS` + Huffman) | [@app_g_rfc8878] |
+| `IETF RFC 9043` | FFV1 lossless archival video codec (v0, v1, v3) | [@app_g_rfc9043] |
+| `OGC 19-008r4` | GeoTIFF 1.1 georeferencing tags and projections | [@app_g_geotiff] |
+| `OGC 21-026` | Cloud Optimized GeoTIFF (`COG` 1.0) HTTP range-request layout | [@app_g_cog] |
+| `IAU FITS 4.0` | Flexible Image Transport System + tiled image compression | [@app_g_fits] |
+| `DICOM PS3.5` | Medical imaging transfer syntaxes (`JPEG-LS`, `HTJ2K`, `RLE`) | [@app_g_dicom5] |
+| `CCSDS 650.0-M-2` / `ISO 14721` | Open Archival Information System (`OAIS`) preservation reference | [@app_g_oais] |
+
+: Verified normative standards index across still image, geospatial, scientific, medical, and archival compression. {#tbl-app-g-standards}
+
+Note the critical distinction enforced across this book: **`ITU-T T.814` is High-Throughput JPEG 2000 (`HTJ2K`, `ISO/IEC 15444-15`)**, whereas **JPEG XS is standardized exclusively under `ISO/IEC 21122`** [@app_g_t814; @app_g_jpegxs].
+
+## G.2 Historical Patent Families and Expiration Records {#sec-app-g-patents}
+
+| Patent ID | Official Patent Title | Inventors / Assignee | Filing Date | Grant Date | US Expiration | Ecosystem Impact |
+| :--- | :--- | :--- | :---: | :---: | :---: | :--- |
+| `US4122440A` | *Method and means for arithmetic string coding* | Langdon & Rissanen (IBM) | 1977-03-04 | 1978-10-24 | **1997-03-04** | Early arithmetic coding claim [@app_g_us4122440] |
+| `US4464650A` | *Apparatus and method for compressing data signals and restoring the compressed data signals* (`LZ78`) | Eastman, Lempel, Ziv & Cohn (Sperry) | 1981-08-10 | 1984-08-07 | **2001-08-10** | Steered open tools toward `LZ77` / `DEFLATE` [@app_g_us4464650] |
+| `US4558302A` | *High speed data compression and decompression apparatus and method* (`LZW`) | Welch (Sperry / Unisys) | 1983-06-20 | 1985-12-10 | **2003-06-20** | Unisys GIF royalty enforcement directly spurred `PNG` [@app_g_us4558302] |
+| `US4698672A` | *Coding system for reducing redundancy* (Forgent `JPEG` assertion) | Chen & Klenke (Compression Labs / Forgent) | 1986-10-27 | 1987-10-06 | **2006-10-27** | 2004 JPEG litigation; PUBPAT re-exam & expiration [@app_g_us4698672] |
+| `US4814746A` | *Data compression method* (IBM `LZW` variant) | Miller & Wegman (IBM) | 1986-08-11 *(priority 1983-06-01)* | 1989-03-21 | **2006-03-21** | Parallel dictionary claim overlapping Unisys `LZW` [@app_g_us4814746] |
+| `US4905297A` | *Arithmetic coding encoder and decoder system* (IBM `Q-Coder`) | Langdon, Mitchell, Pennebaker & Rissanen (IBM) | 1988-11-18 | 1990-02-27 | **2008-11-18** | Blocked royalty-free arithmetic mode in early `libjpeg` [@app_g_us4905297] |
+| `US5710835A` | *Storage and retrieval of large digital images* (`MrSID`) | Jonathan N. Bradley (UC / LizardTech) | 1995-11-14 | 1998-01-20 | **2015-11-14** | Locked early multi-res geospatial wavelets to proprietary SDK [@app_g_us5710835] |
+| `US6201897B1` | *Transformation and selective inverse transformation of large digital images* (`ECW`) | Stuart William Nixon (ER Mapper) | 1998-11-09 | 2001-03-13 | **2018-11-09** | Core ECW wavelet tiling patent restricting open encoders [@app_g_us6201897] |
+| `US6633688B1` | *Method system and apparatus for providing image data in client/server systems* (`ECWP`) | Nixon, Cope & Sheridan (ER Mapper) | 2000-04-28 | 2003-10-14 | **2020-04-28** | Client/server ECWP streaming protocol patent [@app_g_us6633688] |
+| `US6778709B1` | *Embedded block coding with optimized truncation* (`EBCOT` / `JP2K`) | David S. Taubman (Hewlett-Packard; later Dolby) | 1999-03-12 | 2004-08-17 | **2019-03-12** | Expiration coincided with open `HTJ2K` (`ISO/IEC 15444-15`) launch [@app_g_us6778709] |
+
+: Verified US compression patent records, exact titles, inventors/assignees, and URAA-computed expirations. {#tbl-app-g-patents}
+
+## G.3 Royalty-Free Licensing Charters and Modern IPR Status {#sec-app-g-royalty-free}
+
+- **Alliance for Open Media (`AOMedia` Patent License 1.0):** Binding royalty-free patent cross-license backed by hardware and browser vendors governing `AV1` video and `AVIF` still imagery, explicitly built in response to `HEVC` patent-pool fragmentation [@app_g_aom].
+- **Open Web & IETF Specifications (`PNG`, `DEFLATE`, `Zstd`, `FFV1`, `COG`):** Maintained under IETF/W3C/OGC royalty-free licensing policies alongside permissive open-source reference codebases (`zlib`, `libdeflate`, `zstd`, `OpenJPEG`, `OpenJPH`, `libjxl`, `pcodec`, `lerc`, `zfp`).
+
+## References {#sec-app-g-references}
+
+::: {#refs}
+:::

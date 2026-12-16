@@ -1,0 +1,149 @@
+---
+title: "Appendix B: Complete Codec and Container Quick-Reference Matrix"
+subtitle: "Part XII — Engineering References and Appendices"
+---
+
+This appendix provides a unified specification reference across more than 60 raster codecs, scientific array compressors, preconditioning filters, and random-access storage containers discussed throughout Parts I–XI. Every table distinguishes normative specification identifiers, patent/licensing posture, dimensionality and dtype support, internal algorithmic stages, random-access and HTTP range mechanics, bit-error resilience, and practical ecosystem support across `GDAL 3.13.2`, `imagecodecs 2026.11.11`, `hdf5plugin`, and `Zarr 3.4.1`.
+
+::: {.callout-note title="Reading the Matrix Columns"}
+**Dtypes** abbreviate bit widths (`1b` bilevel, `u8`/`i8` through `u64`/`i64`, `f16`/`f32`/`f64`). **Random Access & Streaming** indicates whether arbitrary tiles/chunks decode independently (`Tile`/`Chunk`) or require linear stream rewind (`Stream`). **Resilience** notes isolation boundaries (segment/tile/restart markers) vs. whole-stream collapse on single-bit flips.
+:::
+
+---
+
+## B.1 `libtiff`, GeoTIFF, and General-Purpose Lossless Codecs {#sec-app-b-tiff-lossless}
+
+| Codec / TIFF Tag (`259`) | Standard / Spec & License | Max Dims & Dtypes | Transform / Predictor + Entropy | Random Access & HTTP Range | Bit-Error Resilience | GDAL / Python Support |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **`NONE` (`1`)** | TIFF 6.0 [@app_b_tiff6]; Public Domain | 2D (+ multi-IFD); any byte/bit width | Identity byte dump (`0` transform) | Exact byte offset per strip/tile (`O(1)`) | Bit error affects single pixel only | `GDAL GTiff`/`COG`, `imagecodecs`, `tifffile` |
+| **`PACKBITS` (`32773`)** | TIFF 6.0 [@app_b_tiff6]; Public Domain | 2D; `u8` (byte-run) | Byte-level `1D` RLE (`[-127..127]` control byte) | Per strip/tile IFD offset | Propagates to end of strip/tile | `GDAL GTiff`, `imagecodecs` |
+| **`CCITTRLE` (`2`)** | TIFF 6.0 [@app_b_tiff6]; Public Domain | 2D; `1b` bilevel | Modified Huffman `1D` run-length | Per strip/tile | Recovers at EOL or strip boundary | `GDAL GTiff`, `imagecodecs` |
+| **`CCITTFAX3` (`3`)** | ITU-T T.4; Royalty-free | 2D; `1b` bilevel | `1D` MH / `2D` MR (`k=2,4`) + EOL sync | Per strip/tile; line resync | `EOL` markers isolate single scanlines | `GDAL GTiff`, `imagecodecs` |
+| **`CCITTFAX4` (`4`)** | ITU-T T.6; Royalty-free | 2D; `1b` bilevel | `2D` MMR (zero EOLs until EOFB) | Per strip/tile | Single-bit flip corrupts rest of strip | `GDAL GTiff`, `imagecodecs` |
+| **`LZW` (`5`)** | TIFF 6.0 [@app_b_tiff6]; Patents expired (`2003–2006`) | 2D; `u8`/`u16`/byte streams | Optional `PREDICTOR=2/3` + `9–12`-bit `LZW` | Per strip/tile (`CLEAR` reset) | Corrupts remainder of strip | `GDAL GTiff`/`COG`, `imagecodecs` |
+| **`ADOBE_DEFLATE` (`8`)** / `32946` | RFC 1951 [@app_b_rfc1951]; BSD/zlib (`libdeflate` MIT [@app_b_libdeflate]) | Arbitrary 1D byte stream; `PREDICTOR=2/3` | Optional predictor + `LZ77` (`32 KiB`) + Huffman + `Adler32` | Per strip/tile (`<= 12` in `libdeflate`) | Stream collapse to strip end; checksum detects | `GDAL GTiff`/`COG`, `imagecodecs`, `PNG`, `HDF5` |
+| **`JBIG` (`34661`)** | ITU-T T.82 / ISO 11544; Patents expired | 2D progressive; `1b` / bitplanes | Adaptive context templates + QM coder | Stripe / resolution layers | Arithmetic state corrupts stripe | `libtiff`, `imagecodecs` (`jbig`) |
+| **`LZMA2` (`34925`)** | XZ / 7z [@app_b_xz_lzma]; Public Domain | 1D byte stream; `PREDICTOR=2/3` | Optional predictor + `LZMA` + range coder | Per strip/tile (`preset 0–9`) | Range coder stalls at strip end | `GDAL GTiff`, `imagecodecs` (`lzma`) |
+| **`ZSTD` (`50000`)** | RFC 8878 [@app_b_rfc8878]; BSD (`Zstandard`) | 1D byte stream; any via predictors | Optional predictor + `LZ77` (`<= 128 MiB`) + `FSE` (tANS) + Huffman | Per strip/tile/chunk (`ZSTD_LEVEL 1–22`) | Frame `XXH64` detects; corrupts block | `GDAL GTiff`/`COG`, `imagecodecs`, `hdf5plugin`, `Zarr` |
+| **`LZ4` / `LZ4HC`** | Frame Format (BSD-2) | 1D byte stream; any via filters | `64 KiB` `LZ77` token byte matches (no entropy) | Per chunk (`64 KiB–4 MiB`) | Optional `xxHash32`; corrupts block | `imagecodecs`, `hdf5plugin`, `Zarr`, `Blosc2` |
+| **`Brotli` / `Bzip2` / `Snappy`** | RFC 7932 / BSD / Apache-2.0 | 1D byte stream | `Brotli`: `LZ77`+Huffman+static dict; `Bzip2`: `BWT`+`MTF`+Huffman; `Snappy`: fast `LZ77` | Per chunk / container block | Container CRC / frame header checks | `imagecodecs`, `hdf5plugin` (`bzip2`) |
+
+: `libtiff`, GeoTIFF, and general-purpose lossless compression codecs. {#tbl-app-b-tiff}
+
+---
+
+## B.2 Web, Consumer, HDR, and Cinema Image Codecs {#sec-app-b-web-hdr}
+
+| Codec / Variant | Standard / Spec & License | Max Dims & Dtypes | Transform / Predictor + Entropy | Random Access & Progressive | Bit-Error Resilience | GDAL / Python Support |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **`PNG` (3rd Ed.)** | W3C PNG 3rd Ed. [@app_b_png3]; Royalty-free | 2D (`2^31-1`); `1..16b` gray/RGB/RGBA, palette | Spatial `Filter 0..4` (`None, Sub, Up, Avg, Paeth`) + `DEFLATE` | `Adam7` 2D interlace; whole-`IDAT` decode | `CRC-32` per chunk detects corruption | `GDAL PNG`, `imagecodecs` (`png`), `Pillow` |
+| **`GIF89a`** | CompuServe (1989); Patents expired (`2003–2006`) | 2D (`65535^2`) + animation; `1–8b` palette (`256` colors) | Palette indexing + variable-bit `LZW` | Interlaced 4-pass rows; frame stream | Corrupts sub-block to image terminator | `GDAL GIF`, `imagecodecs` (`gif`), `Pillow` |
+| **`QOI`** | Quite OK Image [@app_b_qoi]; MIT | 2D (`2^32-1`); `u8` RGB/RGBA | Running `64`-entry color hash + diff/luma/run opcodes | Single linear pass (zero tiling) | Propagates to 8-byte `EOF` marker | `imagecodecs` (`qoi`), C single header |
+| **`JPEG` (`SOF0/1/2`, Tag `7`)** | ITU-T T.81 / ISO 10918-1 [@app_b_t81]; Patents expired | 2D (`65535^2`); `8b` & `12b` (`SOF1`) | `YCbCr` + chroma subsample + `8x8` `DCT-II` + Q-table + Huffman (`AC/DC`) | Progressive spectral/SA (`SOF2`); MCU `RST` markers | `RSTm` (`0xFFD0–D7`) bounds bit-flips to MCU interval | `GDAL GTiff`/`COG`/`JPEG`, `imagecodecs` |
+| **`JPEG Lossless` (`SOF3`)** | ITU-T T.81 [@app_b_t81]; Royalty-free | 2D; `2–16b` integer | `7` spatial DPCM predictors + Huffman (`0` distortion) | Per `SOF3` scan; `RST` intervals | `RST` markers recover predictors | `imagecodecs` (`ljpeg`), `DICOM` (`1.2.840.10008.1.2.4.57/70`) |
+| **`JPEG-LS` (`LOCO-I`)** | ITU-T T.87 / ISO 14495-1 [@app_b_t87]; Royalty-free | 2D; `2–16b` integer | `MED` edge predictor + `365` contexts + `NEAR` error (`0` = lossless) + Golomb-Rice | `RST` markers / line-interleaved | Line/restart markers isolate flips | `imagecodecs` (`jpegls` / `CharLS`), `DICOM` |
+| **`JPEG XR`** | ITU-T T.832 / ISO 29199-2; Royalty-free | 2D; `u8/u16/f16/f32` | Reversible lapped biorthogonal `4x4` `PCT`/`POT` + adaptive VLC | Tiled & spatial sub-bands (`frequency` / `spatial`) | Independent tiles isolate faults | `imagecodecs` (`jpegxr`) |
+| **`WebP Lossy` (`VP8`, `50001`)** | IETF RFC 6386 / RFC 9649 [@app_b_webp; @app_b_rfc9649]; BSD | 2D (`16383^2`); `u8` `YUV 4:2:0` (+ `ALPH`) | Intra `4x4`/`16x16` + `4x4` `DCT`/`WHT` + boolean arithmetic | Single frame (partitioned macroblocks) | Arithmetic state loses sync inside partition | `GDAL GTiff`/`WEBP`, `imagecodecs` (`webp`) |
+| **`WebP Lossless` (`VP8L`, `50001`)** | IETF RFC 9649 / Google WebP [@app_b_webp; @app_b_rfc9649]; BSD | 2D (`16383^2`); `u8` RGBA | `4` transforms (`Predictor`, `Color`, `SubtractGreen`, `ColorIndexing`) + `LZ77` + 5-stream prefix codes | Single image/tile stream | Entropy collapse within tile/frame | `GDAL GTiff` (`WEBP` lossless), `imagecodecs` |
+| **`HEIC` / `HEIF`** | ISO/IEC 23008-12; MPEG-LA/HEVC patent pools | 2D grid tiles; `8–12b` YUV/mono | `HEVC` intra `4x4..32x32` `DCT`/`DST` + `CABAC` | Grid-tiled `HEIF` items (`O(1)` tile decode) | Independent tiles limit slice errors | `imagecodecs` (`heif`), `libheif` |
+| **`AVIF`** | AOMedia AVIF [@app_b_avif]; Royalty-free (AOM 1.0) | 2D (`65536^2` tiles); `8/10/12b` YUV/RGB | `AV1` intra + `4x4..64x64` `DCT/ADST` + `CDEF` + multi-symbol EC | Tile grid (`AVIF` `grid`) + progressive layers | Independent AV1 tiles isolate corruption | `imagecodecs` (`avif`), `libavif` |
+| **`JPEG XL` (`ISO 18181`)** | JPEG XL [@app_b_jpegxl]; Royalty-free (`BSD` `libjxl`) | 2D (`2^30-1`); `u8/u16/f16/f32` | `XYB` + `VarDCT` (`2x2..256x256`) or `Modular` (`RCT`+`Squeeze`+`MA`) + `ANS`/`LZ77` | `256x256` LF/HF groups + lossless `JPEG-1` recompression! | Group index isolates `HF` group flips | `imagecodecs` (`jpegxl`), `libjxl` |
+| **`OpenEXR PIZ`** | OpenEXR [@app_b_openexr]; BSD-3 | 2D scanlines/tiles; `f16/f32/u32` | `16`-bit Haar wavelet + `LUT` remap + Huffman (`lossless` `f16/f32`) | `32`-scanline blocks or arbitrary tiles | Block-isolated (`32` scanlines/tile) | `imagecodecs` (`exr`), `OpenEXR` |
+| **`OpenEXR B44/DWAA/PXR24`** | OpenEXR [@app_b_openexr]; BSD-3 | 2D; `f16` (`B44` fixed `4x4`), `f16/f32` (`DWAA`, `PXR24`) | `B44`: `4x4` fixed `14 B`; `DWAA`: `DCT`+`Zlib`; `PXR24`: `24b` float + delta + `Zlib` | Fixed `32`/`256` scanlines or tiles; `B44` constant offset | Block-isolated per scanline band/tile | `imagecodecs` (`exr`), `OpenEXR` |
+| **`PIXARLOG` (`32909`)** | `libtiff` (`tif_pixarlog.c`); BSD | 2D; `u8/u16/f32` -> `11`-bit log | Logarithmic perceptual companding (`11b`) + `PREDICTOR` + `DEFLATE` | Per TIFF strip/tile | Strip/tile-isolated (`DEFLATE` CRC) | `libtiff`, `imagecodecs` (`pixarlog`) |
+| **`SGILOG` / `SGILOG24`** | Larson 1998 [@app_b_logluv]; TIFF `34676/34677` | 2D; `f32` HDR RGB -> `32b`/`24b` `LogLuv` | $\log_2(Y)$ luminance + `(u', v')` CIE chromaticity + byte-run `RLE` | Per TIFF strip/tile | Strip/tile-isolated | `libtiff`, `tifffile` |
+
+: Web, consumer, HDR, and cinema still-image compression codecs. {#tbl-app-b-web-hdr}
+
+---
+
+## B.3 Wavelet, Broadcast Mezzanine, and GPU/Video Hardware Codecs {#sec-app-b-wavelet-gpu}
+
+| Codec / Variant | Standard / Spec & License | Max Dims & Dtypes | Transform / Predictor + Entropy | Random Access & Streaming | Bit-Error Resilience | GDAL / Python Support |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **`JPEG 2000 Part 1` (`34712`)** | ITU-T T.800 / ISO 15444-1 [@app_b_t800]; Part 1 RF | 2D (`2^32-1`); `1–38b` int/signed | `RCT`/`ICT` + `CDF 5/3` (lossless) or `9/7` DWT + `EBCOT` Tier-1 `MQ` | Tiles + `64x64` codeblocks + `RLCP/RPCL` progressive JPIP | `SOP`/`EPH` markers, `SEGMARK`, `JPWL` | `GDAL JP2OpenJPEG`, `imagecodecs` (`jpeg2k`) |
+| **`HTJ2K` (`Part 15`)** | ITU-T T.814 / ISO 15444-15 [@app_b_t814]; RF baseline | 2D; `1–38b` int/signed | `CDF 5/3` or `9/7` DWT + **`FBCOT`** (`MEL`+`VLC`+`MagSgn`, `1–3` passes) | Full Part 1 progressive & JPIP compatibility; lossless transcode | `SOP`/`EPH` + fixed cleanup codeblock isolation | `imagecodecs` (`htj2k` / `OpenJPH`), `hdf5plugin` |
+| **`JPEG XS` (`ISO 21122`)** | ISO/IEC 21122 [@app_b_jpegxs]; Royalty-bearing/open SDKs | 2D (`1–2` vertical DWT levels); `8–16b` | Shallow `5/3` DWT (`1–2V`, `5H`) + lightweight bitplane coding | Sub-frame **`< 1–32` scanline latency** (`ST 2110` IP) | Slice/precinct packet headers (`CBR` rate control) | `SVT-JPEG-XS`, FPGA mezzanine IP |
+| **`ECW` / `MrSID`** | Proprietary (Hexagon / Extensis); Patent/SDK gated | 2D (`terapixel`); `u8/u16` | `ECW`: multi-level `9/7` DWT + quantization; `MrSID`: DWT + arithmetic | Multi-resolution spatial pyramid random block decode | Tile/block packet headers | `GDAL` proprietary plugins (`read`-mostly) |
+| **`BC1`–`BC5` (`DXT` / `RGTC`)** | DirectX / OpenGL / Vulkan; RF hardware | 2D textures (`4x4` texel blocks); `u8/snorm8` | Fixed `64b` (`BC1/4`) or `128b` (`BC3/5`) `1D` endpoint + `2b`/`3b` indices | **$O(1)$ hardware `TMU` texel random access** (`4–8 bpp`) | Strictly isolated to single `4x4` block (`64/128` bits!) | GPU hardware, `KTX2` / `nvtt` |
+| **`BC6H` / `BC7` (`BPTC`)** | DirectX 11 / OpenGL; RF hardware | 2D (`4x4` blocks); `f16` (`BC6H`), `u8` RGBA (`BC7`) | `8` partition modes (`BC7`), `14` HDR modes (`BC6H`), `128b` fixed | **$O(1)$ hardware `TMU` random access** (`8 bpp`) | Strictly isolated per `4x4` block | GPU hardware, `astc-encoder` / `bc7enc` |
+| **`ASTC`** | Khronos / Arm [@app_b_astc]; RF hardware | 2D/3D (`4x4..12x12` -> `128b`); `LDR`/`HDR` | `BISE` bounded integer sequence encoding + multi-partition endpoints | **$O(1)$ random block access** (`0.89–8.0 bpp`) | Strictly isolated per block | GPU hardware, `ARM astc-encoder` |
+| **`KTX2` (`Basis Universal`)** | Khronos [@app_b_ktx]; Apache-2.0 | 2D/3D/cubemap + mipmaps; GPU textures | `ETC1S` VQ + `Zstd` or `UASTC` + `Zstd` transcodable supercompression | Mip-level range access; fast GPU transcode to `BC7`/`ASTC` | Container chunk checks | `KTX-Software`, `Cesium` / `three.js` |
+| **`FFV1` (`RFC 9043`)** | IETF RFC 9043; Royalty-free | 2D+T video; `8–16b` RGB/YUV | Median/quantized `3`-neighbor context + Golomb-Rice / Range coder | Intra-frame GOP=1 / multi-slice threads | Per-slice `CRC-32` (`v3`) isolates flips | `FFmpeg`, `imagecodecs` (`ffv1` via wrappers) |
+| **`H.264` / `HEVC` / `AV1`** | ITU-T H.264/H.265 / AOMedia `AV1` (RF) | 2D+T; `8/10/12b` YUV (`4:2:0/4:2:2/4:4:4`) | Motion vectors + `DCT`/`DST`/`ADST` + `CAVLC`/`CABAC`/multi-symbol EC | `IDR` keyframe seek + tile grid (`HEVC`/`AV1`) | `NAL` / `OBU` slices + `IDR` refresh | `NVENC`/`NVDEC`, `FFmpeg`, `PyAV` |
+
+: Wavelet, broadcast mezzanine, GPU texture, and video compression codecs. {#tbl-app-b-wavelet-gpu}
+
+---
+
+## B.4 Remote Sensing, Geospatial Near-Lossless, Medical, and Astronomy {#sec-app-b-domain}
+
+| Codec / Profile | Standard / Spec & License | Max Dims & Dtypes | Transform / Predictor + Entropy | Random Access & Streaming | Bit-Error Resilience | GDAL / Python Support |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **`LERC` (`34887`) / `LERC_DEFLATE` / `LERC_ZSTD`** | Esri LERC2 [@app_b_lerc]; Apache-2.0 | 2D+bands; `i8..f64` + validity bitmask | Tile bitmask + uniform max-error quantization (`MAX_Z_ERROR`) + bit-pack (`+ DEFLATE/ZSTD`) | Per TIFF tile/block (`O(1)`); multi-resolution overviews | Tile-isolated (`LERC` header bounds checks in v4.2+) | `GDAL GTiff`/`COG`, `imagecodecs` (`lerc`), `LERC` C/JS |
+| **`CCSDS 121.0-B-3` (`libaec`/`SZIP`)** | CCSDS 121.0-B-3; BSD-2 (`libaec` [@app_b_libaec]) | 1D sample stream (`8/16/32b` int) | Unit-delay / zero DPCM preprocessor + Adaptive Extended-Rice (`J=8..64`, `RSI <= 4096` blocks) | Packetized via Reference Sample Interval (`RSI`) | `RSI` headers bound bit-flip corruption cleanly | `GDAL` (via `HDF5`/`GRIB2`), `imagecodecs` (`aec`), `hdf5plugin` |
+| **`CCSDS 122.0-B-2`** | CCSDS 122.0-B-2; Public spec | 2D; `u8/u16` (`<= 25b/28b` integer) space imagery | `3`-level `2D` `IWT` (`9/7M`) or `FPW` (`9/7`) + Bit-Plane Encoder (`BPE`) | `16`-block independent `segments`; rolling line buffers | Segment headers prevent cascade beyond 16 blocks | Spaceborne FPGA IP, `ESA` software |
+| **`CCSDS 123.0-B-1/B-2`** | CCSDS 123.0-B-2 [@app_b_shyloc]; Public spec | 3D hyperspectral cubes; `u8/u16/i16` | `3D` causal spectral-spatial LMS adaptive predictor + in-loop quant (`B-2`) + Rice / hybrid EC | `BIP`/`BSQ`/`BIL` streaming; segment resets | Packet resets / `SHyLoC` `TMR`+`ECC` in orbit | `SHyLoC 2.0` VHDL/IP, ESA/NASA reference |
+| **`SAR BAQ` / `FDBAQ`** | Sentinel-1 / Magellan / NISAR specs | 1D/2D `I/Q` complex raw radar | Block-Adaptive Quantization (`2/3/4/5`-bit non-uniform `Lloyd-Max` per echo block) | Independent fixed-size echo range packets | Block-isolated (`SNR` local per block) | Spacecraft ASIC / ground L0 processors |
+| **`NASA ICER` / `HiRISE FELICS`** | JPL Mars Rover / MRO specs | 2D (`ICER` image segments); `u8..i16` | `ICER`: `2D` DWT + reversible color + bitplane; `FELICS`: `2`-neighbor context + Golomb | Rectangular wavelet segments (`ICER`) | Independent spatial segments bound Deep-Space RF losses | Mars ground pipelines (`PDS`) |
+| **`DICOM` Transfer Syntaxes** | DICOM PS3.5 [@app_b_dicom_ps35]; Open std | 2D/3D/multi-frame; `u8/u16/i16` | `RLE`, `JPEG-1` (`8/12b`), `JPEG Lossless`, `JPEG-LS`, `J2K`/`HTJ2K`, `MPEG/HEVC` | Per-frame Basic/Extended Offset Table (`BOT`/`EOT`) | Frame-isolated inside DICOM PixelData fragments | `pydicom`, `gdcm`, `OpenJPEG`/`OpenJPH` |
+| **`FITS` Tile Compression** | IAU FITS v4.0 [@app_b_fits]; Open std | 2D/ND FITS image HDUs (`u8..f64`) | `RICE_1` (subtractive dither on floats), `GZIP_1`/`GZIP_2` (byte-shuffle), `PLIO_1`, `HCOMPRESS_1` | Binary table `ZIMAGE` rows -> independent tile `O(1)` decode | Tile-isolated (`HCOMPRESS` / `RICE` per tile) | `Astropy`, `CFITSIO` |
+| **`GRIB2` Templates `5.x`** | WMO / NCEP GRIB2 [@app_b_grib2]; Open std | 2D weather grids; `f32` packed bits | `5.0`/`5.2`/`5.3` complex packing + spatial diff; `5.40` `J2K`; `5.41` `PNG`; `5.42` `CCSDS 121` | Per `GRIB2` message/field (`Section 5/7`) | Message-level bitmap & packing limits | `GDAL GRIB`, `ecCodes` / `cfgrib` |
+
+: Remote sensing, geospatial near-lossless, medical, and astronomy compression standards. {#tbl-app-b-domain}
+
+---
+
+## B.5 Scientific Array Compressors and Preconditioners {#sec-app-b-scientific}
+
+| Compressor / Filter | Primary Source & License | Dimensionality & Dtypes | Transform / Predictor + Entropy | Random Access & Guarantees | Bit-Error Resilience | Python / HDF5 / Zarr Support |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **`Blosc2`** | `Blosc/c-blosc2` [@app_b_blosc2]; BSD-3 | `1D..ND` super-chunks; any dtype | `SHUFFLE` / `BITSHUFFLE` / `DELTA` / `TRUNC_PREC` + `BLOSCLZ`/`LZ4`/`ZLIB`/`ZSTD`/`ZFP` | L1/L2 cache-resident inner blocks (`B2ND` double-chunking) | Per-block checksums (`CRC`/`XXH`) supported | `blosc2`, `imagecodecs`, `hdf5plugin`, `Zarr` |
+| **`Bitshuffle`** | `kiyo-masui/bitshuffle` [@app_b_bitshuffle]; MIT | `1D..ND` arrays; fixed-width types | Bit-level matrix transposition (`N x b` bits) + `LZ4`/`ZSTD` | Chunked blocks (`HDF5` filter `32008`) | Block-isolated | `bitshuffle`, `imagecodecs`, `hdf5plugin` |
+| **`TIFF PREDICTOR=2/3`** | TIFF 6.0 [@app_b_tiff6] / `libtiff`; BSD | 2D scanlines/tiles; `u8/u16/u32` (`2`), `f16/f32/f64` (`3`) | `2`: horizontal `delta`; `3`: IEEE-754 byte-plane transpose + horizontal `delta` | Per TIFF strip/tile (must pair with `DEFLATE`/`ZSTD`/`LZW`) | Strip/tile-isolated | `GDAL GTiff`/`COG`, `tifffile` |
+| **`Pcodec` (`pco`)** | `pcodec/pcodec` [@app_b_pcodec]; Apache-2.0 | 1D/chunked numerical streams (`i16..f64`) | Latent-bin quantization (`Classic/Mult/FloatQuant/Dict`) + `Consecutive/Lookback/Conv1` delta + `4`-way `tANS` | `256`-value pages (`O(page)` seek), pure lossless! | Frame/page bounds checks | `pcodec` (Rust/PyO3), `numcodecs`, `imagecodecs` |
+| **`FPZIP`** | Lindstrom & Isenburg 2006 [@app_b_fpzip]; BSD | `1D..4D`; `f32`/`f64` | Monotonic sign-mag float map + `Lorenzo` predictor + leading-zero bitplane coder | Chunked (`HDF5`/`Zarr`); lossless or mantissa bit-truncate | Corrupts chunk remainder | `fpzip`, `imagecodecs` (`fpzip`) |
+| **`FPC`** | Burtscher & Ratanaworabhan 2009 [@app_b_fpc]; BSD | 1D streams; `f64` | Dual hash predictors (`FCM` + `DFCM`) XOR + zero-byte nibble encode | Chunked stream (zero cross-chunk deps) | Stream-isolated per chunk | `FPC` C, HPC streaming tools |
+| **`Gorilla` / `Chimp`** | Pelkonen 2015 / Liakos 2022 [@app_b_chimp]; Apache-2.0 | 1D time series; `f64`/`f32` | Sequential XOR + leading/trailing zero-bit run encoding (`Chimp128` ring buffer) | Per time-series block (`e.g. 2-hour` window) | Block-isolated | `TimescaleDB`/`Prometheus`/TSDB |
+| **`ALP`** | Afroozeh et al. 2023 [@app_b_alp]; MIT | Columnar `f32`/`f64` vectors (`1024`-tuple) | Decimal $10^e \cdot 10^{-s}$ scaling to ints + Frame-of-Reference + bit-pack + exceptions (`ALP_RD` for non-decimal) | `1024`-value vector SIMD blocks; random-access reads | Vector-block isolated | `cwida/ALP` (`DuckDB`), `Vortex` |
+| **`ZFP`** | Lindstrom 2014 [@app_b_zfp]; BSD-3 | `1D..4D` (`4^d` blocks); `f32`/`f64`/`i32`/`i64` | Lifted near-orthogonal $4^d$ block transform + negabinary embedded bitplanes | **$O(1)$ random block access in `fixed-rate` mode** (`fixed-rate/precision/accuracy/reversible`) | Block-isolated in fixed-rate (`CUDA`/`cuZFP` friendly) | `zfpy`, `imagecodecs` (`zfp`), `hdf5plugin` |
+| **`SZ3` / `cuSZ`** | Liang et al. 2023 [@app_b_sz3]; BSD-3 | `1D..4D`; `f32`/`f64` | Dynamic `Lorenzo`/cubic-spline/regression + linear quant + Huffman + `Zstd` + exact outlier bypass | Strict pointwise $L_\infty$, `REL`, `PSNR`; GPU `cuSZ` dual-quant | Chunk-isolated | `hdf5plugin` (`sz`, `sz3`), `libpressio` |
+| **`MGARD`** | Ainsworth et al. 2019 [@app_b_mgard]; BSD-3 | `1D..4D` uniform & curvilinear grids; `f32`/`f64` | Multilevel $L^2$-orthogonal finite-element hierarchy + quant + Huffman/`Zstd` | Strict $L_\infty$, $L_2$, and **linear `QoI`** functional bounds | Chunk-isolated | `MGARD` (`CUDA`/`HIP`), `ADIOS2` |
+| **`SPERR`** | Li et al. 2023 [@app_b_sperr]; BSD-3 | `2D` & `3D`; `f32`/`f64` | `CDF 9/7` DWT + `SPECK` bitplane wavelet coding + optional `Linf` outlier correction | Progressive embedded bitplane truncation + strict `ABS`/`PSNR`/`BPP` | Chunk/slice-isolated | `imagecodecs` (`sperr`), `hdf5plugin` (`sperr`) |
+| **`TTHRESH`** | Ballester-Ripoll et al. 2020 [@app_b_tthresh]; BSD-3 | `3D+` dense tensors; `u8..f64` | Higher-Order `SVD` (`HOSVD` Tucker core + factor matrices) + bitplane/RLE/`Zlib` | Strict global RMSE / `L2` / `PSNR` (whole-block tensor decode) | Block/tensor isolated | `rballester/tthresh`, `libpressio` |
+| **`BitRound` (`Xbitinfo`)** | Klöwer et al. 2021 [@app_b_bitround]; MIT | `1D..ND` float arrays (`f16/f32/f64`) | Mutual-information `preserve_bits` analysis + IEEE-754 mantissa zeroing (before `Zstd`/`Zlib`) | Zero runtime decode overhead (remains standard `float32`!) | Identical to underlying lossless codec | `xbitinfo`, `numcodecs.BitRound`, `Zarr` |
+
+: Scientific floating-point lossless and error-bounded lossy array compressors. {#tbl-app-b-scientific}
+
+---
+
+## B.6 Containers, Cloud-Native Stores, and Sparse/Non-Euclidean Grids {#sec-app-b-containers}
+
+| Container / Grid | Primary Standard / Repo | Layout & Hierarchy | Chunking / Sharding / Overviews | HTTP Range & Cloud Model | Built-In Integrity Checks | GDAL / Python Stack |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **Classic `TIFF` / `BigTIFF`** | TIFF 6.0 [@app_b_tiff6] / BigTIFF [@app_b_bigtiff] | Linked IFD chain (`32b` offsets `< 4 GiB`; `64b` `version=43` in BigTIFF) | Strips or rectangular Tiles (`TileWidth x TileLength`); optional pyramid IFDs | Naive TIFF fails HTTP if IFDs lie at EOF; requires tiling + leading IFDs | None on payload (no whole-file CRC) | `GDAL GTiff`, `libtiff`, `tifffile` |
+| **`GeoTIFF` / `COG` v1.0** | OGC `21-026` [@app_b_cog_ogc] / `19-008r4` | IFDs + `GeoKeyDirectory` packed at **file head**, full-res first or overview-ordered IFD offsets | Power-of-2 tiles (`256/512`) + `2x` overviews; optional `TileOffsets` ghost header | **2–3 HTTP `Range` GETs** (`16–64 KiB` header + tile byte ranges) | Relies on codec (`DEFLATE`/`ZSTD`) or `TLS` | `GDAL COG`/`/vsicurl/`, `rasterio`, `titiler` |
+| **`HDF5` / `NetCDF-4`** | `HDFGroup/hdf5` [@app_b_hdf5]; `NetCDF-C` [@app_b_netcdf4] | Hierarchical B-tree groups & datasets inside single POSIX file | $N$-D chunked datasets + filter pipeline (`DEFLATE`, `SZIP/aec`, `hdf5plugin` `32000+`) | Poor native S3 range latency (`B-tree` scattered metadata); improved via `Page Buffering`/`Kerchunk` | Optional **`Fletcher32`** per-chunk checksum | `h5py`, `xarray`, `netCDF4`, `GDAL HDF5/netCDF` |
+| **`Zarr v2` / `Zarr v3`** | Zarr v3 Core [@app_b_zarr3]; MIT | Directory/prefix object hierarchy (`zarr.json` in v3, `.zarray` in v2) | $N$-D chunks; **v3 `Sharding`** packs thousands of inner chunks + binary index into `1` object! | Native **S3/GCS/HTTP object GET / suffix `Range` GET** (zero central B-tree bottleneck) | Optional **`crc32c`** codec per chunk/shard | `zarr 3.4.1`, `xarray`, `GDAL Zarr` |
+| **`OpenVDB` / `NanoVDB`** | Museth 2013 [@app_b_openvdb]; MPL-2.0 | Sparse **`5-4-3`** B+ tree (`32^3 -> 16^3 -> 8^3` voxels) | Bitmask active-voxel pruning + `Blosc`/`ZIP`/half-float quantization | `NanoVDB` linearizes tree into **zero-pointer GPU memory blob** | Per-node active bitmasks & version headers | `openvdb`, `pyopenvdb`, Blender/Houdini |
+| **`HEALPix`** | Górski et al. 2005 [@app_b_healpix]; GPL/BSD (`healpy`) | Equal-area curvilinear spherical pixels (`12 * Nside^2` pixels) | **`NESTED`** hierarchical Z-order curve preserves 2D locality for `Blosc`/`Zstd`/`JPEG2K` vs. **`RING`** | Stored inside FITS tables or Zarr chunked `NESTED` arrays | Inherited from FITS / Zarr container | `healpy`, `astropy-healpix` |
+| **`Uber H3` / `Google S2`** | `h3geo.org` [@app_b_h3] / `s2geometry.io` [@app_b_s2]; Apache-2.0 | Hierarchical aperture-7 hexagons (`H3`) / cube-sphere Hilbert quads (`S2`) | Prefix-compressed `64`-bit integer cell IDs + Delta/Varint/`Zstd`/`Parquet` | Point/polygon spatial index queries over GeoParquet/HTTP range | Cell-ID validation bitfields | `h3-py`, `s2sphere`, `DuckDB` / `GeoParquet` |
+
+: Multidimensional storage containers, cloud-native array formats, and sparse/spherical grids. {#tbl-app-b-containers}
+
+---
+
+## B.7 Verified Local Workstation Capabilities (`GDAL 3.13.2`, `imagecodecs`, `hdf5plugin`, `zarr`) {#sec-app-b-local-caps}
+
+To distinguish upstream format theory from what is directly executable in this book's reference environment (`GDAL 3.13.2 "Iowa City", released 2026/07/20`), the local environment exposes:
+
+* **`GDAL GTiff` `COMPRESS=` values (inspected via `gdalinfo --format GTiff` [@app_b_gdal_gtiff]):** `NONE`, `LZW`, `PACKBITS`, `JPEG`, `CCITTRLE`, `CCITTFAX3`, `CCITTFAX4`, `DEFLATE`, `LZMA`, `ZSTD`, `WEBP`, `LERC`, `LERC_DEFLATE`, `LERC_ZSTD`, plus `PREDICTOR={1,2,3}` and `MAX_Z_ERROR`.
+* **`hdf5plugin` registered filters (inspected in `.venv`):** `blosc`, `blosc2`, `bshuf`, `bzip2`, `fcidecomp`, `htj2k`, `lz4`, `sperr`, `sz`, `sz3`, `zfp`, `zstd`.
+* **`imagecodecs 2026.11.11` & `zarr 3.4.1`:** `89` compiled `*_encode` codecs spanning `deflate`/`zlib`/`zlibng`/`isal`, `zstd`, `lz4`, `blosc2`, `lerc`, `jpeg2k`, `htj2k` (`OpenJPH`), `jpegls`, `jpegxl`, `avif`, `webp`, `exr`, `pcodec`, `fpzip`, `zfp`, `sperr`, and `aec` (`libaec`).
+
+---
+
+## References {#sec-app-b-references}
+
+::: {#refs}
+:::

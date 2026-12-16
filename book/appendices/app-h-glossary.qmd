@@ -1,0 +1,268 @@
+---
+title: "Appendix H: Glossary of Terms, Acronyms, and Mathematical Notation"
+subtitle: "Cross-domain reference spanning information theory, raster codecs, containers, hardware, forensics, and neural coding"
+---
+
+This glossary consolidates core terms, acronyms, container tags, and metrics across Parts I–XI [@app_h_cover2006; @app_h_rfc8878; @app_h_t800; @app_h_cog; @app_h_lindstrom2014; @app_h_balle2018]. Lettered sections carry stable `#sec-app-h-<letter>` anchors for cross-referencing.
+
+## A {#sec-app-h-a}
+
+- **`A-law`:** Piecewise logarithmic companding law standardized in `ITU-T G.711` ($A = 87.6$) mapping wide-dynamic-range voice amplitudes into 8-bit samples.
+- **`AAC` / `AEC`:** Adaptive Entropy Coding; `libaec` implements `CCSDS 121.0-B-3` adaptive Golomb-Rice (`SZIP` lossless scientific compression).
+- **`Accuracy_Log`:** FSE table logarithm $R$ in `RFC 8878` §4.1 ($R \in [5, 9]$ for match/literal lengths, $[5, 8]$ for offsets, $[5, 6]$ for Huffman weights) [@app_h_rfc8878].
+- **`AC` Coefficients:** Non-zero-frequency `(u, v) != (0, 0)` basis coefficients inside a DCT or block transform.
+- **`Adam7`:** Seven-pass 2D interlacing grid specified by `PNG` allowing progressive coarse-to-fine display over streaming connections.
+- **`ADIOS2`:** Adaptable I/O System v2 providing drop-in compression operators (`SZ3`, `ZFP`, `MGARD`) for HPC simulation workflows.
+- **`AEP` (Asymptotic Equipartition Property):** Theorem proving long i.i.d. sequences concentrate overwhelmingly in the typical set of size $\approx 2^{nH(X)}$.
+- **`AFBC` / `UBWC`:** ARM Frame Buffer Compression (`AFBC`) and Qualcomm Universal Bandwidth Compression (`UBWC`) hardware tile-lossless/lossy display memory codecs reducing GPU/SoC DRAM traffic.
+- **`ALP`:** Adaptive Lossless floating-Point compression projecting decimal-friendly floats via powers of 10 into compact frame-of-reference integers.
+- **`ANS` (Asymmetric Numeral Systems):** Entropy coding family (`rANS`, `tANS`/`FSE`) storing probability state in a single integer to match arithmetic coding density at Huffman speeds.
+- **`AOMedia` / `AV1` / `AVIF`:** Alliance for Open Media royalty-free video codec (`AV1`) and ISOBMFF-wrapped still image format (`AVIF`).
+- **`APNG`:** Animated PNG extension standardized in PNG Third Edition using `acTL`, `fcTL`, and `fdAT` chunks.
+- **`Arithmetic Coding`:** Variable-length entropy coder mapping messages onto nested sub-intervals $[L, L+R)$ of $[0, 1)$, approaching Shannon entropy without per-symbol integer length rounding.
+- **`ASCII` / `UTF-8` Text Overhead:** Uncompressed XML/JSON metadata headers (`FITS` cards, `TIFF` ASCII tags, `Zarr` JSON) that dominate tiny chunk metadata budgets.
+- **`ASIC` (Application-Specific Integrated Circuit):** Fixed-function silicon hardware codec (`NVENC`, `NVDEC`, `QAT`, `SSD` controllers) delivering peak energy efficiency per decoded pixel.
+- **`ASTC`:** Adaptive Scalable Texture Compression supporting variable GPU block dimensions ($4 \times 4$ through $12 \times 12$) at fixed bitrates.
+- **`Autoregressive Context Model`:** Causal spatial probability predictor estimating latent distributions conditioned on previously decoded neighbor latents.
+- **`AVIRIS` / `AVIRIS-NG`:** Airborne Visible/Infrared Imaging Spectrometer hyperspectral instruments (`AVIRIS`: 224 bands; `AVIRIS-NG`: $\approx 425$ bands).
+- **`AVX2` / `AVX-512`:** x86 256-bit and 512-bit SIMD vector extensions accelerating byte shuffling, Paeth filtering, and transform kernels.
+
+## B {#sec-app-h-b}
+
+- **`b` / `B`:** Lowercase `b` denotes **bit**; uppercase `B` denotes **byte** ($8\text{ bits}$).
+- **`BAQ` / `FDBAQ` / `BFPQ` / `ECBAQ`:** Spaceborne raw SAR echo quantizers: Block Adaptive Quantization (`BAQ`), Flexible Dynamic BAQ (`FDBAQ`, Sentinel-1), Block Floating-Point Quantization (`BFPQ`), and Entropy-Constrained BAQ (`ECBAQ`).
+- **`Basis Universal` / `KTX2`:** GPU-ready container (`KTX2`) wrapping supercompressed universal texture intermediate formats (`ETC1S`, `UASTC`) transcodable at load time to `BCn`/`ASTC`.
+- **`BC1`–`BC7`:** Fixed-rate $4 \times 4$-texel GPU Block Compression formats (`DXT1`–`BPTC`) supporting $O(1)$ hardware random sampling.
+- **`BCW`:** Block-based predictive or bidirectional context weighting used in lossless raster coding.
+- **`BER` (Bit Error Rate):** Probability per transmitted bit of inversion across noisy RF, optical, or storage channels.
+- **`bfloat16` (`bf16`):** 16-bit brain floating-point format (1 sign, 8 exponent, 7 significand bits) trading mantissa precision for full `fp32` dynamic range.
+- **`BigTIFF`:** 64-bit extension of the TIFF container (`version = 43`) lifting the classic 4 GiB offset ceiling.
+- **`BIL` / `BIP` / `BSQ`:** Multi-band raster memory orders: Band Interleaved by Line (`[H][B][W]`), Band Interleaved by Pixel (`[H][W][B]`), and Band Sequential (`[B][H][W]`).
+- **`binary16` / `binary32` / `binary64`:** IEEE-754 standard half-, single-, and double-precision binary floating-point formats.
+- **`Bit-Plane Coding`:** Coding integers or fixed-point transform coefficients sequentially from MSB down to LSB for embedded progressive truncation (`EBCOT`, `ZFP`).
+- **`Bitcomp`:** Proprietary NVIDIA `nvCOMP` GPU lossless and fixed-error floating-point compression codec.
+- **`BitRound` (`Xbitinfo`):** Adaptive IEEE-754 mantissa rounding that zeros trailing bit planes whose spatial mutual information drops to random noise.
+- **`Bitshuffle`:** Byte/bit transposition filter grouping bit $k$ across consecutive elements into contiguous streams prior to `LZ4`/`Zstd`.
+- **`Blahut–Arimoto`:** Iterative alternating minimization algorithm computing discrete rate-distortion curves $R(D)$ and Information Bottleneck solutions.
+- **`Blau–Michaeli Theorem`:** Universal Perception–Distortion trade-off proving perfect marginal realism ($P = 0$) doubles MSE distortion ($2 D_{\mathrm{MMSE}}$) under posterior sampling.
+- **`Blosc2`:** Blocked meta-compressor combining SIMD byte/bit shuffles with fast codecs (`LZ4`, `Zstd`, `Zlib`) sized to fit CPU L1/L2 caches.
+- **`bpp` / `bpv` / `bps`:** Bits per pixel (`bpp`), bits per voxel (`bpv`), and bits per sample (`bps`).
+- **`BRAM` (Block RAM):** Dedicated on-chip SRAM memory blocks inside FPGAs bounding streaming wavelet line-buffer heights.
+- **`Brotli` / `Snappy`:** General-purpose dictionary codecs: high-density web stream compressor (`Brotli`, RFC 7932) and ultra-fast low-ratio compressor (`Snappy`).
+- **`BT.601` / `BT.709` / `BT.2020` / `BT.2100`:** ITU-R colorimetry and HDR (`PQ`/`HLG`) standards defining luma/chroma matrices and dynamic range curves.
+- **`Butteraugli`:** Google/JPEG XL psychovisual error metric modeling spatial masking, opponent color pathways, and high-frequency ringing visibility.
+- **`BWT` (Burrows–Wheeler Transform):** Reversible block permutation sorting cyclic rotations lexicographically so locally similar contexts cluster together (`bzip2`).
+
+## C {#sec-app-h-c}
+
+- **`C2PA`:** Coalition for Content Provenance and Authenticity specification embedding cryptographically signed asset provenance (`c2pa.transcoded`, `c2pa.repackaged`).
+- **`CABAC`:** Context-Based Adaptive Binary Arithmetic Coding used in `H.264/AVC`, `HEVC`, and `VVC`.
+- **`CALIC`:** Context-based, Adaptive, Lossless Image Coding featuring Gradient-Adjusted Prediction (`GAP`).
+- **`CAVLC`:** Context-Adaptive Variable-Length Coding used in baseline `H.264`.
+- **`CCITT T.4` / `T.6`:** 1D/2D Modified Huffman (`MH`), Modified READ (`MR`), and Modified Modified READ (`MMR`, Group 4) bi-level fax codecs.
+- **`CCN` / `NLOC` / `SLOC` / `Lizard`:** Software complexity census metrics measuring McCabe Cyclomatic Complexity Number (`CCN`) and non-comment source lines of code (`NLOC`/`SLOC`) via `Lizard`.
+- **`CCSDS 121.0` / `122.0` / `123.0`:** Consultative Committee for Space Data Systems lossless (`121.0`), 2D wavelet (`122.0`), and multispectral/hyperspectral (`123.0`) spacecraft compression standards.
+- **`CDC` (Conditional Diffusion Compression):** Learned generative codec conditioning reverse denoising diffusion steps on compact entropy-coded content latents.
+- **`CDF 5/3` / `CDF 9/7`:** Cohen–Daubechies–Feauveau integer reversible (`5/3`) and irreversible floating-point (`9/7`) biorthogonal wavelets standardized in JPEG 2000 [@app_h_t800].
+- **`CF Conventions`:** Climate and Forecast metadata conventions governing NetCDF/Zarr scientific axes, units, and masks.
+- **`Chimp` / `Chimp128`:** Lossless floating-point time-series XOR encoders improving leading/trailing-zero tracking over `Gorilla`.
+- **`Chroma Subsampling` (`4:4:4`, `4:2:2`, `4:2:0`):** Decimating chrominance channels spatially relative to luma, hazardous on sharp text or indexed categorical labels.
+- **`cICP`:** Coding-Independent Code Points signaling color primaries, transfer characteristics (`PQ`/`HLG`/`sRGB`), and matrix coefficients across PNG, HEIF, AVIF, and video streams.
+- **`CIELAB` / `CIE 015` / `CIEDE2000`:** Uniform-ish perceptual $L^*a^*b^*$ color space and color-difference metric $\Delta E_{2000}$.
+- **`CMIX`:** Experimental ultra-high-ratio lossless context-mixing archiver prioritizing compression density over runtime speed.
+- **`COG` (Cloud Optimized GeoTIFF):** `OGC 21-026` GeoTIFF layout placing all IFDs, tile indices, and pyramid overviews at file start for HTTP `Range` requests [@app_h_cog].
+- **`COIN` / `COOL-CHIC`:** Coordinate-based Implicit Neural Representation image codecs storing per-image quantized MLP weights (plus multi-resolution grids in `COOL-CHIC`).
+- **`Compressed Sensing`:** Acquiring sparse signals via $m \ll N$ incoherent random linear measurements reconstructed by $\ell_1$ minimization under Restricted Isometry (`RIP`).
+- **`CompressAI`:** Open-source PyTorch library implementing variational hyperprior and autoregressive neural image codecs.
+- **`Context Mixing`:** Blending predictions from dozens of specialized context models (order-$k$, match, sparse, LSTM) to drive an arithmetic coder (`PAQ`).
+- **`CRC-32` / `CRC32C`:** 32-bit cyclic redundancy checks (`CRC-32` in `PNG`/`ZIP`, Castagnoli `CRC32C` in `Zarr v3` shard indexes).
+- **`CSF` (Contrast Sensitivity Function):** Human visual bandpass sensitivity curve peaking near $2$–$5\text{ cycles/degree}$ and falling off sharply at high spatial frequencies.
+- **`CUDA` / `cuSZ` / `cuZFP` / `nvCOMP`:** NVIDIA GPU compute ecosystem and GPU-accelerated compression libraries (`cuSZ`, `cuZFP`, `nvCOMP`).
+- **`CXL` (Compute Express Link):** High-speed cache-coherent interconnect (`CXL.mem`, `CXL.cache`) enabling pooled compressed memory and zero-copy accelerator sharing.
+
+## D {#sec-app-h-d}
+
+- **`D8` Flow Routing:** Eight-neighbor steepest-descent hydrological drainage direction algorithm sensitive to sub-meter elevation quantization sinks.
+- **`DC` Coefficient:** Zero-frequency `(0, 0)` block transform coefficient proportional to the exact spatial block mean.
+- **`DCT-II` / `IDCT` / `DWT`:** Forward and inverse Discrete Cosine Transform (`DCT-II`/`IDCT`) and Discrete Wavelet Transform (`DWT`) decompositions.
+- **`DEFLATE` (`RFC 1951`):** Classic `LZ77` + canonical Huffman lossless stream powering `gzip`, `zlib`, `libdeflate`, `PNG`, and `TIFF` deflate.
+- **`DEM` (Digital Elevation Model):** Floating-point or integer 2D terrain grid requiring slope, aspect, and hydrological sink preservation.
+- **`DICOM PS3.5` / `PS3.18` / `PACS`:** Medical imaging encoding syntax (`PS3.5`), `DICOMweb` REST retrieval (`PS3.18`), and Picture Archiving and Communication Systems (`PACS`).
+- **`Differential Entropy` ($h(X)$):** Continuous entropy integral $-\int f(x)\log_2 f(x)\,dx$; scale-dependent ($h(aX) = h(X) + \log_2 |a|$) and permitted negative values.
+- **`DISTS`:** Deep Image Structure and Texture Similarity neural metric balancing texture statistics against spatial structure.
+- **`DLM` (Detail Loss Metric):** Contrast-masking detail fidelity component fused with `VIF` and motion inside `VMAF`.
+- **`DNA Fountain`:** Biochemical archival scheme pairing lossless pre-compression with Luby Transform (`LT`) fountain erasure coding over oligonucleotide alphabets.
+- **`DPCM` (Differential Pulse Code Modulation):** Closed-loop sequential predictor encoding quantized residuals relative to previously reconstructed samples.
+- **`DQT` / `DHT` / `DRI` / `RSTn`:** JPEG-1 marker segments defining Quantization Tables, Huffman Tables, Restart Intervals, and Restart resynchronization points.
+- **`DRAM` / `HBM` / `SRAM`:** Memory hierarchy tiers spanning dense socket main memory (`DRAM`), stacked 3D high-bandwidth accelerator memory (`HBM`), and fast on-chip `SRAM`.
+
+## E–F {#sec-app-h-e}
+
+- **`EBCOT` / `FBCOT`:** Embedded Block Coding with Optimized Truncation (`JPEG 2000` bit-plane arithmetic tier) and Fast Block Coding with Optimized Truncation (`HTJ2K`).
+- **`ECC` (Error-Correcting Code):** Forward redundancy (`Reed–Solomon`, `LDPC`, `Fountain`) enabling recovery from media bit flips or packet erasure.
+- **`ECW` (Enhanced Compression Wavelet):** Geospatial wavelet format enabling selective inverse spatial streaming.
+- **`ENL` (Equivalent Number of Looks):** SAR speckle smoothness estimator $(\mu/\sigma)^2$ sensitive to lossy spatial smoothing bias.
+- **`Entropy Rate` ($H_\infty$):** Limiting per-symbol conditional entropy $\lim_{n\to\infty} H(X_n \mid X_1,\dots,X_{n-1})$ of a stationary stochastic process [@app_h_cover2006].
+- **`FEC` (Forward Error Correction):** Adding parity symbols prior to noisy channel transmission (`CCSDS`, `LDPC`, `UEP`).
+- **`FELICS`:** Fast, Efficient, Lossless Image Compression System (Howard & Vitter 1993) used in spaceborne FPGA payloads such as Mars Reconnaissance Orbiter `HiRISE`.
+- **`FFV1` (`RFC 9043`):** Frame-based lossless archival video codec using median spatial prediction with Golomb-Rice or range coding.
+- **`FITS 4.0`:** Flexible Image Transport System astronomy format supporting tiled compression (`RICE_1`, `GZIP_1`, `GZIP_2`, `HCOMPRESS_1`, `PLIO_1`) and subtractive dithering.
+- **`FLIP`:** NVIDIA's alternating-image perceptual metric combining Hunt-adjusted opponent space, `HyAB` color distance, and edge/feature maps.
+- **`FORCEDENTRY` (`CVE-2021-30860`):** Zero-click spyware exploit executing a logic-gate virtual machine inside PDF `JBIG2` streams, motivating sandboxed and memory-safe parsers.
+- **`FSE` (Finite State Entropy):** Table-driven `tANS` entropy coder standardized in `Zstd` (`RFC 8878`) eliminating division instructions [@app_h_rfc8878].
+- **`FSIM`:** Feature Similarity Index weighting phase congruency and gradient magnitude.
+- **`FTL` (Flash Translation Layer):** SSD firmware controller translating logical block addresses to NAND physical pages and managing garbage collection write amplification (`WAF`).
+
+## G–H {#sec-app-h-g}
+
+- **`GAP` (Gradient-Adjusted Predictor):** Nonlinear edge-adaptive predictor in `CALIC` using local horizontal/vertical neighbor differences.
+- **`GDAL`:** Geospatial Data Abstraction Library providing unified read/write drivers (`GTiff`, `COG`, `JP2OpenJPEG`, `NITF`) and predictor/error creation options.
+- **`GeoTIFF` (`OGC 19-008r4`):** TIFF container augmented with standardized coordinate reference system (`CRS`) and affine geotransform tags.
+- **`GIF89a`:** 8-bit indexed palette raster format using `LZW` compression, historically central to early software patent disputes.
+- **`Gish–Pierce Gap`:** Universal high-rate asymptotic penalty $\frac{1}{2}\log_2(\pi e/6) \approx 0.2546\text{ bits/sample}$ ($\approx 1.533\text{ dB}$) of entropy-coded scalar quantization relative to continuous `SLB`.
+- **`Golomb–Rice Code`:** Optimal prefix code for geometric / Laplacian distributions splitting quotient (unary) and $k$-bit binary remainder ($M = 2^k$).
+- **`Gorilla`:** High-speed floating-point time-series XOR lossless encoder storing variable-length leading/trailing zero runs.
+- **`GPUDirect Storage`:** Direct NVMe-to-GPU VRAM DMA data path bypassing host CPU bounce buffers during high-throughput compressed tensor loading.
+- **`GRIB2` (`WMO FM 92`):** World Meteorological Organization operational meteorological container packing 2D fields via grid-point, `CCSDS AEC`, or `JPEG 2000` templates.
+- **`HDR` (High Dynamic Range):** Imagery exceeding standard SDR peak white ($100\text{ cd/m}^2$), coded with `PQ`, `HLG`, or scene-linear `float16`/`float32` (`OpenEXR`).
+- **`HEALPix` / `H3` / `S2`:** Hierarchical Equal-Area spherical and hexagonal/quadrilateral Discrete Global Grid Systems (`DGGS`) indexing planetary data without polar rectangular singularities.
+- **`HEIF` / `HEVC` / `H.264` / `VVC`:** Video and still-image coding standards featuring intra-block prediction, transform coding, and `CABAC`.
+- **`HiFiC`:** High-Fidelity Generative Image Compression pairing hyperprior autoencoders with PatchGAN adversarial realism losses.
+- **`Highway`:** Portable C++ SIMD abstraction library (`google/highway`) dynamically dispatching optimal `AVX2`/`AVX-512`/`NEON`/`RVV` vector paths (`libjxl`).
+- **`Hilbert Curve`:** Continuous self-similar space-filling curve mapping 2D coordinates to 1D indices while eliminating power-of-two quadrant jumps.
+- **`HLG` (Hybrid Log-Gamma):** Backward-compatible scene-referred HDR transfer function combining square-root toe with logarithmic shoulder.
+- **`HLS` (High-Level Synthesis):** Compiling C/C++ hardware kernels into Verilog/VHDL RTL for `FPGA` and `ASIC` compression pipelines.
+- **`Hodge Decomposition`:** Splitting vector fields into solenoidal ($\nabla^\perp \psi$) and irrotational ($\nabla \phi$) components to enforce discrete $\nabla\cdot\mathbf{u} = 0$.
+- **`HTJ2K` (`ISO/IEC 15444-15` / `ITU-T T.814`):** High-Throughput JPEG 2000 replacing serial `EBCOT` bit-plane arithmetic coding with single-pass `FBCOT` (`MagSgn`/`MEL`/`VLC`).
+- **`Huffman Coding`:** Optimal symbol-by-symbol integer-length prefix code constructed via greedy frequency tree merging.
+- **`Hyperprior`:** Secondary learned compressed latent stream $\hat{z}$ signaling spatially varying scale/mean entropy parameters for primary latents $\hat{y}$ [@app_h_balle2018].
+
+## I–K {#sec-app-h-i}
+
+- **`ICER`:** Progressive wavelet spaceborne image compressor developed by NASA JPL for Mars rovers with localized spatial error containment.
+- **`ICT` / `RCT`:** Irreversible (floating-point YCbCr) and Reversible (exact integer) JPEG 2000 Color Transforms [@app_h_t800].
+- **`IFD` (Image File Directory):** Linked metadata table structure inside Classic `TIFF` (`32-bit` offsets) and `BigTIFF` (`64-bit` offsets).
+- **`Information Bottleneck`:** Task-oriented rate-distortion principle minimizing $I(X; T) - \beta I(T; Y)$ relative to target variable $Y$.
+- **`INR` (Implicit Neural Representation):** Representing rasters as continuous coordinate-to-value neural networks (`SIREN`, `COIN`, `COOL-CHIC`).
+- **`JBIG` (`T.82`) / `JBIG2` (`T.88`):** Bi-level document standards; lossy `JBIG2` pattern matching risks semantic glyph substitution unless lossless refinement is enforced.
+- **`JEP 508`:** JDK 25 Vector API incubator enhancement enabling portable Java SIMD vector execution across x86 and ARM64 targets.
+- **`JPEG-1` (`T.81`) / `JPEG-LS` (`T.87`) / `JPEG XL` (`ISO 18181`) / `JPEG XS` (`ISO 21122`) / `JPEG AI` (`ISO 6048` / `ITU-T T.840.1`):** Major JPEG committee standards spanning DCT, `LOCO-I`, lossless/perceptual hybrid, ultra-low-latency mezzanine, and neural coding.
+- **`JSCC` (Joint Source-Channel Coding):** Co-optimizing source quantization and channel error resilience across noisy transmission links.
+- **`Kerchunk` / `VirtualiZarr`:** Virtual reference stores exposing legacy `HDF4`/`HDF5`/`NetCDF-4`/`GRIB2` byte ranges on cloud object storage (`S3`/`GCS`) as Zarr arrays without re-encoding.
+- **`KiB` / `MiB` / `GiB` / `KB` / `MB` / `GB`:** IEC binary prefixes ($2^{10}, 2^{20}, 2^{30}$) versus SI decimal prefixes ($10^3, 10^6, 10^9$).
+- **`KL Divergence` ($D_{\mathrm{KL}}(p \| q)$):** Modeling redundancy penalty paid when coding source $p$ using mismatch probability model $q$.
+- **`KLT` (Karhunen–Loève Transform) / `PCA`:** Data-dependent orthogonal eigenbasis diagonalizing covariance optimally across spectral bands or channels.
+- **`Kolmogorov Complexity` ($K(x)$):** Shortest universal Turing machine program generating string $x$; uncomputable conceptual limit behind generator-based MDL compression.
+- **`Kraft–McMillan Inequality`:** Necessary and sufficient length condition $\sum D^{-\ell_i} \le 1$ for uniquely decodable codes.
+
+## L–M {#sec-app-h-l}
+
+- **`L2` / `L_inf` ($L_{\infty}$):** Root-mean-square energy distortion versus hard worst-case pointwise maximum absolute error bound.
+- **`LDPC` (Low-Density Parity-Check):** Capacity-approaching linear error-correcting codes deployed in storage, space links, and Project Silica glass.
+- **`LERC` (Limited Error Raster Compression):** Esri tiled floating-point/integer codec guaranteeing strict user-defined per-pixel `MaxZError` and validity bitmasking.
+- **`libdeflate` / `zlib`:** Fast whole-buffer SIMD-tuned DEFLATE (`libdeflate`) versus classic streaming `zlib`.
+- **`Lloyd–Max Quantizer`:** Optimal non-uniform scalar quantizer satisfying nearest-neighbor threshold and conditional-centroid reconstruction conditions.
+- **`LOCO-I` / `MED`:** Median Edge Detector non-linear edge predictor powering `JPEG-LS`.
+- **`Lorenzo Predictor`:** $d$-dimensional causal finite-difference inclusion-exclusion predictor canceling polynomials of total degree $< d$ and additively separable fields.
+- **`LPIPS`:** Learned Perceptual Image Patch Similarity measuring L2 distance across deep VGG/AlexNet feature activations.
+- **`LSB` / `MSB`:** Least-Significant Bit versus Most-Significant Bit inside integer or floating-point binary layouts.
+- **`LTO` / `LTFS`:** Linear Tape-Open enterprise magnetic tape (`LTO-8`/`LTO-9`) and Linear Tape File System (`LTFS`), requiring sustained host rates above speed-matching floors to prevent shoe-shining.
+- **`LZ77` / `LZ78` / `LZW` / `LZ4` / `LZMA`:** Sliding-window and explicit-dictionary lossless compression families spanning sub-nanosecond (`LZ4`) to high-ratio range-coded streams (`LZMA`).
+- **`MDCT` (Modified DCT):** Lapped $50\%$-overlapping transform with time-domain aliasing cancellation eliminating block discontinuities.
+- **`MDL` (Minimum Description Length):** Statistical model-selection principle balancing model complexity $L(\theta)$ against conditional data length $L(x \mid \theta)$.
+- **`MGARD`:** Multilevel Grid Adaptive Reduction of Data supporting hierarchical $L^2$/Sobolev projections and derived Quantity of Interest (`QoI`) bounds.
+- **`MJ2` (`ISO/IEC 15444-3` / `ITU-T T.802`):** Motion JPEG 2000 video/sequence container wrapping sequences of independent JPEG 2000 frames.
+- **`Morton Z-Order`:** Coordinate bit-interleaving traversal mapping multidimensional arrays to 1D memory with dyadic quadrant locality.
+- **`MQ Coder`:** Multiplier-free binary adaptive arithmetic entropy coder standardized in `JPEG 2000` `EBCOT` and `JBIG2`.
+- **`MrSID`:** Multi-resolution Seamless Image Database proprietary geospatial wavelet format.
+- **`MSE` / `RMSE` / `MAE` / `PSNR`:** Mean Squared Error, Root Mean Squared Error, Mean Absolute Error, and Peak Signal-to-Noise Ratio (`10 log10(L^2 / MSE)`).
+- **`MS-SSIM`:** Multi-Scale Structural Similarity pooling contrast/structure comparisons across five dyadic resolution scales.
+- **`Mutual Information` ($I(X; Y)$):** Bits of statistical dependence shared between two random variables or adjacent bit planes.
+
+## N–Q {#sec-app-h-n}
+
+- **`NaN` / `NoData` Sentinel:** Non-numeric missing-data flags (`float NaN` payloads or `-9999` fill constants) that induce catastrophic ringing if blended into continuous transforms.
+- **`NDVI`:** Normalized Difference Vegetation Index `(NIR - Red) / (NIR + Red)`, nonlinearly sensitive to multi-band lossy quantization.
+- **`NEON` / `SVE2` / `RVV`:** ARM (`NEON`, Scalable Vector Extension `SVE2`) and RISC-V Vector (`RVV`) hardware SIMD instruction sets.
+- **`NetCDF-4` / `HDF4` / `HDF5`:** Self-describing scientific hierarchical array containers supporting chunked `DEFLATE`, `SZIP`, `Bitshuffle`, `ZFP`, and `SZ3` filters.
+- **`NITF 2.1` (`MIL-STD-2500C`):** Defense and intelligence geospatial imagery container wrapping `JPEG 2000` (`NPJE`/`EPJE` profiles) and `JPEG`.
+- **`NVENC` / `NVDEC` / `QAT` / `NXU`:** Dedicated hardware compression accelerators: NVIDIA video codecs (`NVENC`/`NVDEC`), Intel QuickAssist (`QAT`), and IBM Nest Accelerator Unit (`NXU`).
+- **`OAIS` (`ISO 14721` / `CCSDS 650.0-M-2`):** Open Archival Information System preservation architecture defining `SIP`, `AIP`, and `DIP` archival packages.
+- **`OKLab`:** Modern perceptual color space (`M1` + cube root + `M2`) correcting `CIELAB` blue-purple hue nonlinearity.
+- **`OME-TIFF`:** Open Microscopy Environment XML-augmented multi-dimensional bioimaging `TIFF` format.
+- **`OpenEXR`:** Industrial visual-effects HDR container supporting `fp16`/`fp32`/`uint32` channels and `PIZ`, `B44`, `PXR24`, `DWAA`/`DWAB`, and `HTJ2K` codecs.
+- **`OpenJPEG` / `OpenJPH` / `openjphjs` / `lerc-wasm`:** Official reference `JPEG 2000` library (`OpenJPEG`), fast `HTJ2K` implementation (`OpenJPH`), and WebAssembly browser builds (`openjphjs`, `lerc-wasm`).
+- **`OSS-Fuzz`:** Google continuous coverage-guided fuzzing infrastructure hardening open-source compression parsers (`libtiff`, `libpng`, `libjxl`, `OpenJPEG`, `GDAL`).
+- **`Paeth Filter`:** Nonlinear planar gradient-selection predictor standardized as `PNG` filter type 4.
+- **`PAQ`:** Context-mixing neural/logistic probability mixer family setting lossless density benchmarks at low throughput.
+- **`Parseval's Theorem`:** Energy and inner-product conservation under unitary/orthonormal transforms ($T^T T = I$) enabling compressed-domain linear analytics.
+- **`Pcodec`:** Order-preserving integer quantization, delta order selection, and vectorized binned `tANS` lossless numerical array compressor.
+- **`PCRD-opt`:** Post-Compression Rate-Distortion Optimization allocating `EBCOT` code-block truncation points across quality layers in `JPEG 2000` [@app_h_t800].
+- **`PerCo`:** Perceptual Generative Compression using vector-quantized/diffusion synthesis models at sub-$0.05\text{ bpp}$ bitrates.
+- **`Pixel Flood` / `Decompression Bomb`:** Maliciously crafted tiny compressed payloads expanding into multi-gigabyte raw allocations unless bounded (`MAX_IMAGE_PIXELS`).
+- **`PIXARLOG` / `SGILOG`:** Logarithmic `uint11`/LogLuv encoding modes in `libtiff` for high-dynamic-range imagery.
+- **`PMTiles`:** Single-file cloud-native map tile pyramid indexed via a 127-byte header and Hilbert-ordered root/leaf directories inside an initial $16\text{ KiB}$ prefetch window.
+- **`PNG` (`W3C Third Edition`):** Royalty-free lossless raster format combining 2D row filters (`0`–`4`) with `DEFLATE` compression and `cICP` color metadata.
+- **`PPM` (Prediction by Partial Matching):** Adaptive variable-order Markov context statistical compressor.
+- **`PQ` (`SMPTE ST 2084`):** Perceptual Quantizer absolute luminance transfer curve spanning $0.0001$ to $10{,}000\text{ cd/m}^2$.
+- **`Project Silica`:** Microsoft Research 3D borosilicate optical glass archival storage writing multi-bit phase voxels across hundreds of layers for $> 10{,}000$-year passive stability.
+- **`PSD` (Power Spectral Density):** Spatial frequency distribution diagnosing ringing, high-frequency smoothing, and periodic grid aliasing.
+- **`QoI` (Quantity of Interest):** Downstream physical metric or derived functional (`KE`, vorticity, integrated flux) explicitly error-bounded during compression.
+- **`QOI` (Quite OK Image):** Minimalist single-pass lossless RGB/RGBA codec combining a 64-entry running pixel hash with run-length, diff, and luma opcodes.
+
+## R–S {#sec-app-h-r}
+
+- **`Range Coder`:** Byte-renormalized variant of arithmetic coding avoiding patent-encumbered binary QM-coder logic.
+- **`rANS` / `tANS`:** Range-based (division/multiply) versus Table-based (`FSE`) Asymmetric Numeral Systems.
+- **`Rate–Distortion Theory` ($R(D)$):** Minimum achievable mutual-information rate needed to reconstruct a source within average distortion $D$.
+- **`Reed–Solomon`:** Maximum Distance Separable algebraic block code correcting burst erasures and symbol errors (`JPWL`, `DNA`, optical media).
+- **`Reverse Water-Filling`:** Optimal Gaussian bit-allocation rule matching error variance $D_k = \min(\lambda, \sigma_k^2)$ equally across active eigenmodes.
+- **`RLE` (Run-Length Encoding):** Replacing consecutive identical symbols (`PackBits`, `RLE` masks) with `(count, value)` pairs.
+- **`RPCL` / `LRCP` / `RLCP`:** JPEG 2000 progression orders interleaving Resolution, Position, Component, and Quality Layer packets [@app_h_t800].
+- **`SAM` / `SID`:** Spectral Angle Mapper and Spectral Information Divergence comparing hyperspectral pixel vectors independently of illumination scale.
+- **`SAR` (Synthetic Aperture Radar):** Active coherent microwave imaging storing unfocused raw I/Q echoes (`BAQ`/`FDBAQ`) or detected/SLC backscatter.
+- **`Shannon Lower Bound` (`SLB`):** Universal MSE lower bound $h(X) - \frac{1}{2}\log_2(2\pi e D)$ tight for Gaussian sources.
+- **`Shoe-Shining`:** Tape drive backhitching mechanical wear triggered when host supply rate divided by drive compression ratio falls below minimum tape speed.
+- **`SHyLoC`:** ESA IP core family implementing `CCSDS 121.0` and `CCSDS 123.0` compression in radiation-hardened space-grade FPGAs.
+- **`SIMD128`:** WebAssembly 128-bit vector instruction extension accelerating browser-native decoders (`openjphjs`, `lerc-wasm`).
+- **`SIREN`:** Sinusoidal Representation Network enabling coordinate MLPs to fit sharp edges and high-order PDE derivatives.
+- **`Slepian–Wolf` / `Wyner–Ziv`:** Distributed lossless and lossy source coding theorems using side information available exclusively at the decoder [@app_h_cover2006].
+- **`SmartSSD` / `CSD`:** SNIA Computational Storage Drive integrating an embedded FPGA/SoC directly alongside flash NAND to run in-drive decompression and filtering.
+- **`SMR` (`ZBC` / `ZAC`):** Shingled Magnetic Recording hard drives requiring append-only sequential writes across zones under `ZBC`/`ZAC` command sets.
+- **`Sparse` / `COO` / `CSR` / `OpenVDB`:** Sparse matrix and hierarchical `5-4-3` volumetric grid representations storing only active non-background blocks.
+- **`SPERR`:** 3D wavelet `SPECK` error-bounded scientific floating-point compressor with adaptive outlier coding.
+- **`sRGB` (`IEC 61966-2-1`):** Standard display-referred RGB transfer function (~$2.2$ effective gamma with linear toe below $0.0031308$).
+- **`SSIM` / `SSIMULACRA2`:** Structural Similarity (`SSIM`) and Cloudinary's multi-scale perceptual compression metric (`SSIMULACRA2`).
+- **`STAC` (SpatioTemporal Asset Catalog):** JSON spatial asset catalog linking cloud-hosted `COG` and `Zarr` endpoints cleanly via atomic catalog flips.
+- **`SZ3`:** Modular error-bounded scientific lossy compressor coupling Lorenzo/spline/regression predictors with Huffman/Zstd residuals.
+
+## T–Z {#sec-app-h-t}
+
+- **`TBW` / `WAF`:** SSD endurance rating in Terabytes Written (`TBW`) and Flash Translation Layer Write Amplification Factor (`WAF`), improved by inline or chunk compression.
+- **`TCO` (Total Cost of Ownership):** Unified lifecycle financial and energy cost combining storage residency, egress transfer, API `GET`/`PUT` volume, and encode/decode compute.
+- **`TIFF` (`Tag 259`, `Tag 317`):** Tagged Image File Format declaring compression scheme (`259`: `DEFLATE=8`, `ZSTD=50000`, `LERC=34887`, `LZMA=34925`) and predictor (`317`: `2=Horizontal`, `3=FloatingPoint`).
+- **`TTHRESH`:** High-ratio multidimensional tensor compressor combining Tucker/HOSVD decomposition with bit-plane coding under RMSE/relative bounds.
+- **`Tucker` / `HOSVD`:** Higher-Order Singular Value Decomposition factorizing $d$-way tensors into orthogonal mode matrices and a compact core tensor.
+- **`Two-Part MDL`:** Description length decomposing cost into explicit model parameters $L(\theta)$ plus residual data $L(x \mid \theta)$.
+- **`UEP` (Unequal Error Protection):** Assigning stronger forward error protection to critical packet headers and coarse wavelet layers than fine high-frequency tails.
+- **`ULP` (Unit in the Last Place):** Spacing $2^{(e-B)-p}$ between adjacent representable IEEE-754 floating-point values near exponent $e$.
+- **`VarDCT` / `Modular`:** JPEG XL's dual coding modes combining variable-block-size `XYB` DCT (`VarDCT`) with integer lossless/squeeze context coding (`Modular`).
+- **`VIF` (Visual Information Fidelity):** Information-theoretic full-reference perceptual metric ($\mathrm{VIF} \ge 0$, $= 1$ for identical images, $> 1$ possible under contrast enhancement).
+- **`VMAF`:** Video Multimethod Assessment Fusion combining `VIF`, `DLM`, and temporal motion (`Motion`/`Motion2`) via an SVM regressor.
+- **`VQ` (Vector Quantization):** Jointly quantizing blocks of $d$ samples onto Voronoi cells, closing the $0.2546\text{ bits/sample}$ Gish–Pierce space-filling gap.
+- **`VP8` / `VP8L`:** Lossy (`DCT`) and lossless (4 spatial/color/subgreen/palette transforms + backward-reference LZ77) codecs inside `WebP`.
+- **`Warp Divergence`:** GPU SIMD penalty incurred when adjacent threads inside a 32-thread warp follow differing variable-length Huffman/arithmetic bit-consumption paths.
+- **`Wavelet Lifting`:** In-place split-predict-update factorization enabling exact integer-to-integer reversible transforms (`CDF 5/3`).
+- **`Wuffs`:** Memory-safe zero-unsafe-pointer programming language ("Wrangling Untrusted File Formats Safely") proving bounds safety at compile time for `PNG`/`GIF`/`DEFLATE`/`JPEG` decoders.
+- **`XYB`:** JPEG XL internal perceptual opponent space derived from cube-rooted LMS cone responses.
+- **`YCbCr` / `YIQ`:** Opponent luma-chroma representations exploiting lower human spatial acuity for chromatic channels.
+- **`Zarr v3` (`ZEP0002`):** Cloud-native chunked multidimensional array specification introducing trailing-footer **sharding** (`sharding_indexed`) to bundle thousands of inner chunks per object.
+- **`ZFP`:** Lindstrom's fixed-rate, fixed-precision, or fixed-accuracy $4^d$ floating-point block array codec supporting $O(1)$ random reads [@app_h_lindstrom2014].
+- **`Zigzag Mapping`:** Bijection mapping signed residuals $r \in \mathbb{Z}$ (`0, -1, +1, -2, +2, ...`) to non-negative integers `0, 1, 2, 3, 4, ...`.
+- **`ZNS` (Zoned Namespaces):** NVMe SSD interface exposing sequential append-only flash zones directly to hosts to eliminate FTL garbage-collection write amplification (`WAF`).
+- **`Zstd` (`RFC 8878`):** Modern `LZ77` + `FSE`/`Huffman` lossless compressor balancing rapid `SIMD` decompression against tunable ratios [@app_h_rfc8878].
+
+## References {#sec-app-h-references}
+
+::: {#refs}
+:::

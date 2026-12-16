@@ -1,0 +1,54 @@
+---
+title: "Notation, Units, and Bit-Ordering Conventions"
+subtitle: "Front Matter (FM-2) — Precision Standards Across Chapters"
+---
+
+Compression engineering bridges information theory, signal processing, IEEE-754 computer arithmetic, and systems storage—disciplines that notoriously collide over units (`Mb` vs. `MB` vs. `MiB`), bit-numbering direction, and matrix indexing. This reference fixes every symbol, prefix, and bit-ordering convention used across the book.
+
+## FM-2.1 Bits, Bytes, Compression Rates, and SI vs. IEC Prefixes {#sec-fm02-units}
+
+We distinguish strictly between **bits** (`b`) and **bytes** (`B`, where $1\text{ B} = 8\text{ b}$), and between **SI decimal** prefixes ($10^3$ powers, standard for network bandwidth and disk capacities) and **IEC binary** prefixes ($2^{10}$ powers, standard for DRAM, pages, and chunk powers of two) (@tbl-fm02-units).
+
+| Symbol / Unit | Exact Definition | Primary Usage in Book |
+| :--- | :--- | :--- |
+| `b`, `B` | $1\text{ bit}$, $1\text{ byte} = 8\text{ bits}$ | Raw bitstream widths, header field offsets |
+| `KB`, `MB`, `GB`, `TB` | $10^3$, $10^6$, $10^9$, $10^{12}\text{ B}$ (SI) | Network/disk throughput (`MB/s`), cloud object billing, LTO capacity |
+| `KiB`, `MiB`, `GiB`, `TiB` | $2^{10}$, $2^{20}$, $2^{30}$, $2^{40}\text{ B}$ (IEC) | Tile/chunk buffers, peak RSS memory, Zarr/HDF5 RAM caches |
+| `bps`, `kbps`, `Mbps`, `Gbps` | Bits per second (SI $10^3$ powers) | Spacecraft RF links, Ethernet, PCIe/memory link budgets |
+| `bpp` | **Bits per pixel** ($8 \cdot B_{\text{comp}} / (H \cdot W)$) | 2D raster rates (summed across channels/bands unless noted per-channel) |
+| `bpv` | **Bits per value** ($8 \cdot B_{\text{comp}} / N_{\text{elems}}$) | Multidimensional scalar/scientific arrays (`ZFP`, `SZ3`, `Pcodec`, `LERC`) |
+| **Compression Ratio ($R_c$)** | $\text{Raw Bytes} / \text{Compressed Bytes}$ (e.g., $4.0\times$) | Higher means smaller compressed output ($R_c < 1\times$ means expansion) |
+| **Space Savings** | $1 - (\text{Compressed Bytes} / \text{Raw Bytes})$ (e.g., $75\%$) | Always specify alongside $R_c$ or `bpp` to avoid ambiguity |
+
+: Units, binary/decimal prefixes, and compression rate conventions. {#tbl-fm02-units}
+
+## FM-2.2 Endianness, Bit Numbering, and Memory Strides {#sec-fm02-endian}
+
+1. **Byte Order (Endianness):**
+   * **Big-endian (network order):** Most significant byte (`MSB`) at the lowest byte offset (`PNG`, `JPEG`, `JPEG 2000`, `QOI`, `FITS`, `GRIB2`).
+   * **Little-endian:** Least significant byte (`LSB`) at the lowest byte offset (`Zstandard`, `LZ4`, `LERC`, `Pcodec`, `OpenEXR`, x86-64/ARM64 native `Zarr`).
+   * **Dual-endian containers:** `TIFF` declares byte order explicitly in bytes `0..1` (`"II"` = `0x4949` little-endian; `"MM"` = `0x4D4D` big-endian); `HDF5` and `DICOM` record endianness per header/transfer syntax.
+2. **Bit Numbering Inside a Byte:** Unless a specific standard's bit-level diagram states otherwise (`CCITT`/`DEFLATE` pack bits LSB-first within bytes; `JPEG`/`JPEG 2000`/`QOI` pack bits MSB-first), we label bit `0` as the least significant bit ($2^0$) and bit `k-1` as the most significant bit ($2^{k-1}$) of a $k$-bit integer.
+3. **Array Axis Ordering & Interleaving:**
+   * 2D rasters are indexed row-first: `arr[r, c]` with shape `(H, W)` (height $H$ rows, width $W$ columns), matching C-order / NumPy / GDAL conventions.
+   * 3D multi-band rasters distinguish explicitly between **`BSQ`** (`(B, H, W)` Band Sequential / `INTERLEAVE=BAND`), **`BIL`** (`(H, B, W)` Band Interleaved by Line), and **`BIP`** (`(H, W, B)` Band Interleaved by Pixel / `INTERLEAVE=PIXEL`).
+   * 4D spatiotemporal volumes follow **`(T, Z, Y, X)`** (time, depth/vertical, latitude/row, longitude/column).
+
+## FM-2.3 Signal, Matrix, and Norm Notation {#sec-fm02-math}
+
+* **Original vs. Reconstructed Arrays:** $x$ (or bold vector $\mathbf{x} \in \mathbb{R}^N$, tensor $\mathcal{A}$) denotes original data; $\hat{x}$ denotes the decoded/reconstructed approximation; $e = x - \hat{x}$ (or residual $r = x - \tilde{x}$ after prediction $\tilde{x}$) denotes error.
+* **Discrete Signal & Transform Notation:** $x[n]$ or $x[r, c]$ indexes discrete samples; $X[k]$ or $X[u, v]$ denotes frequency/transform coefficients (DFT, DCT, DWT). $\lfloor u \rfloor$, $\lceil u \rceil$, and $\operatorname{round}(u)$ denote floor, ceiling, and round-to-nearest.
+* **Vector & Array Norms (over $N$ valid unmasked elements):**
+  $$\|e\|_1 = \sum_{i=1}^N |e_i|, \qquad \|e\|_2 = \sqrt{\sum_{i=1}^N e_i^2}, \qquad \|e\|_\infty = \max_{1 \le i \le N} |e_i|.$$
+  Pointwise error metrics derived from these norms are $\mathrm{MAE} = \frac{1}{N}\|e\|_1$, $\mathrm{MSE} = \frac{1}{N}\|e\|_2^2$, $\mathrm{RMSE} = \sqrt{\mathrm{MSE}}$, and peak signal-to-noise ratio $\mathrm{PSNR} = 20\log_{10}(L / \mathrm{RMSE})$.
+* **Entropy & Information Measures:** Logarithms in information-theoretic formulas use base $2$ ($\log_2$, yielding **bits**) unless $\ln$ (natural logarithm, yielding **nats**) is written explicitly. $H(X)$ denotes discrete Shannon entropy, $h(X)$ differential entropy, $H(Y \mid X)$ conditional entropy, $I(X; Y)$ mutual information, $D_{\mathrm{KL}}(p \| q)$ Kullback-Leibler divergence, $K(x)$ prefix Kolmogorov complexity, and $R(D)$ Shannon's rate-distortion function.
+* **Physical Vector Operators:** For 2D/3D fluid velocity $\mathbf{u} = (u, v)$, $\nabla \cdot \mathbf{u} = \frac{\partial u}{\partial x} + \frac{\partial v}{\partial y}$ denotes horizontal divergence and $\zeta = \frac{\partial v}{\partial x} - \frac{\partial u}{\partial y}$ relative vorticity.
+
+## FM-2.4 IEEE-754 Floating-Point Bit Field Conventions {#sec-fm02-float}
+
+When dissecting floating-point encodings (`binary16`/`fp16`, `bfloat16`/`bf16`, `binary32`/`fp32`, `binary64`/`fp64`), we write binary layouts MSB-to-LSB grouped as `sign_exponent_mantissa` (e.g., `0_10000000_10010010000111111010000` for `float32(3.14159)` = `0x40490fd0`):
+* **$s \in \{0, 1\}$:** Sign bit ($0$ positive, $1$ negative; note `-0.0` has $s=1, e=0, m=0$).
+* **$e$ ($w_e$ bits, bias $B = 2^{w_e - 1} - 1$):** Biased exponent ($0 < e < 2^{w_e}-1$ for normal numbers; $e = 0, m \neq 0$ for subnormals; $e = 2^{w_e}-1$ for $\pm\infty$ [$m=0$] and `NaN` [$m \neq 0$]).
+* **$m$ ($p$ explicit mantissa/significand bits):** Fractional bits following the implicit leading `1.` (normal) or `0.` (subnormal).
+* **`ULP(x)`:** Spacing to the adjacent representable float at unbiased exponent $E$, equal to $2^{E - p}$.
+* **Masked / `NoData` Values:** Sentinels such as `GDAL_NODATA = -9999` or IEEE `NaN` are always excluded from statistical distortion norms ($\mathrm{MAE}$, $\mathrm{RMSE}$, $\mathrm{PSNR}$) and tracked separately via mask-preservation accuracy.

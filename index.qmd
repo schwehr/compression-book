@@ -1,30 +1,64 @@
 # Preface {.unnumbered}
 
-**Compression for Raster Images and Multidimensional Matrices: From Information Theory and Analog Foundations to Cloud-Native, Scientific, and Hardware-Accelerated Systems** is an open, reproducible, novice-to-expert handbook and empirical benchmark suite.
+**Compression for Raster Images and Multidimensional Matrices: From Information Theory and Analog Foundations to Cloud-Native, Scientific, and Hardware-Accelerated Systems** is an open, reproducible, novice-to-expert reference book, deterministic benchmark suite, and executable companion codebase spanning 11 Parts, 44 Chapters, Front Matter (`FM-1`–`FM-3`), and 10 Appendices (`A`–`J`).
 
-## Why This Book Exists
+## Why This Book Exists {#sec-preface-why}
 
-Raster and $N$-dimensional ($N$D) array compression spans isolated communities:
+Raster and multidimensional ($N$D) array compression spans communities that rarely talk to one another:
 
-- **Information theorists** analyze Shannon entropy $H(X)$ and rate-distortion bounds $R(D)$ without connecting them to IEEE-754 mantissas, GeoTIFF predictors, or Zarr chunk boundaries.
-- **Photography and web engineers** optimize for the Human Visual System (HVS), where chroma subsampling and perceptual smoothing are beneficial—yet silently corrupt scientific measurements.
-- **Geospatial, remote-sensing, and HPC engineers** navigate `libtiff`, GDAL, COGs, `LERC`, `szip`/`libaec`, JPEG 2000, HTJ2K, CCSDS spaceborne standards, HDF5, Zarr, ZFP, SZ3, and MGARD without unified cross-domain empirical comparisons.
-- **Systems, security, and preservation engineers** deal with SIMD/GPU/FPGA/ASIC tradeoffs, storage-medium physics, parser CVEs and decompression bombs, blind lossy forensics, steganography, and format obsolescence.
+- **Information theorists** derive Shannon entropy $H(X)$, Kolmogorov complexity $K(x)$, and rate-distortion limits $R(D)$ without connecting them to IEEE-754 mantissa noise, GeoTIFF predictors, or `Zarr v3` shard indices.
+- **Photography, web, and media engineers** optimize for the Human Visual System (HVS), where `4:2:0` chroma subsampling, perceptual quantization, and generative texture synthesis raise viewer satisfaction—yet silently destroy scientific invariants, terrain drainage, and medical diagnostic accuracy.
+- **Geospatial, remote-sensing, and HPC scientists** navigate `libtiff`, `GDAL`, Cloud Optimized GeoTIFFs (`COG`), `LERC`, `libaec` (`SZIP`), JPEG 2000, `HTJ2K`, `CCSDS` spaceborne standards, `HDF5`, `NetCDF-4`, `Zarr`, `ZFP`, `SZ3`, `MGARD`, and `SPERR` without a unified empirical benchmark under identical hardware and distortion rules.
+- **Systems, security, and digital preservation engineers** confront SIMD/GPU/FPGA/ASIC acceleration bottlenecks, storage-medium physics (`NVMe`, `CXL`, `LTO-9` tape), parser CVEs and decompression bombs, blind lossy forensics, steganography, software patent expirations, and century-scale archival media.
 
-This book unifies those domains onto one four-stage conceptual model (*Preconditioner/Predictor → Transform → Quantizer → Entropy Coder*) backed by reproducible benchmarks in `bench/` and primary-source research dossiers in `research/`.
+This book unifies all of those perspectives around a single four-stage architectural model (*Preconditioner / Predictor $\to$ Transform $\to$ Quantizer $\to$ Entropy Coder*) backed by reproducible code in `code/`, primary-source research dossiers in `research/`, and the `bench/` empirical test harness.
 
-## Five Reading Paths
+## Book Architecture: 11 Parts, 44 Chapters, and 10 Appendices {#sec-preface-architecture}
 
-1. **Track A — Zero-to-Practitioner**: `FM-1` → `FM-3` → Ch 1–5 (skipping starred `[*]` derivations on first pass) → Ch 6–15 → Ch 40 → Appendix E & I.
-2. **Track B — Geospatial & Remote Sensing Mastery**: Ch 4–5 → Ch 8, 10, 12 → Ch 14, 16–18 → Ch 24–26, 29, 31 → Ch 35, 37, 40–41.
-3. **Track C — Scientific Computing & Multidimensional Arrays**: Ch 2, 4, 5 → Ch 8–10, 12 → Ch 20–23 → Ch 25–26, 28–33 → Ch 42–44.
-4. **Track D — Security, Forensics, Resilience & Preservation**: Ch 4–7 → Ch 13–16 → Ch 27–28 → Ch 35–39 → Appendix A, F, G.
-5. **Track E — Full Expert / Graduate Reference**: Sequential Parts I–XI + Appendices A–J.
+| Unit | Scope & Core Topics | Chapters / Files |
+| :--- | :--- | :--- |
+| **Front Matter** | How to use the book, notation/units, reproducible quick tour | `FM-1`–`FM-3` |
+| **Part I: Foundations** | Information theory, analog origins, IEEE-754/color representation, unified pipeline | Chapters 1–5 |
+| **Part II: Core Building Blocks** | Entropy coding (`Huffman`/`ANS`), dictionaries (`LZ77`/`Zstd`/`BWT`), predictors, transforms | Chapters 6–9 |
+| **Part III: Measuring Distortion** | Mathematical norms (`MSE`/`PSNR`/`ULP`), perceptual metrics (`SSIM`/`VMAF`/`LPIPS`), scientific tasks | Chapters 10–12 |
+| **Part IV: Major Raster Codecs** | Bi-level/palette (`QOI`/`PNG`), `libtiff`/`GDAL`, DCT codecs (`JPEG`/`AVIF`/`JXL`), wavelets (`JP2K`/`HTJ2K`), `LERC`, `CCSDS`/SAR, medical/`FITS`/textures | Chapters 13–19 |
+| **Part V: Scientific & $N$D Arrays** | `HDF5`/`Zarr v3`/`OpenVDB`, lossless floats (`Blosc2`/`Pcodec`/`ALP`), error-bounded lossy (`ZFP`/`SZ3`/`MGARD`), sparse/masked grids | Chapters 20–23 |
+| **Part VI: Empirical Evaluation** | Benchmark corpus design, lossless Pareto frontiers, lossy HVS-vs-science divergence, code complexity, language trade-offs | Chapters 24–28 |
+| **Part VII: Random Access & Cloud** | Spatial/orthogonal subsetting, media physics (`RF`/`LTO-9`/`SMR`/`NVMe`), cloud `COG`/`Zarr`/`HTJ2K`/`PMTiles` | Chapters 29–31 |
+| **Part VIII: Hardware Acceleration** | CPU `SIMD`/`AVX-512`/`RVV`, `GPU` warp parallelism & `nvCOMP`, `FPGA`/`ASIC` line buffers | Chapters 32–34 |
+| **Part IX: Resilience & Forensics** | Bit-flip `FEC`/`UEP`, parser `CVE`s & zip bombs, blind lossy forensics & `C2PA`, steganography, disasters & patent wars | Chapters 35–39 |
+| **Part X: Playbooks & Economics** | Decision rules across domains, storage/egress/compute TCO & codec migration payback | Chapters 40–41 |
+| **Part XI: The Frontier** | Shannon/physics limits, neural/diffusion codecs & hallucination peril, compressed-domain analytics (`SmartSSD`/`CXL`/DNA/Glass) | Chapters 42–44 |
+| **Appendices** | Timeline (`A`), codec matrix (`B`), corpus catalog (`C`), math (`D`), decision trees (`E`), `CVE`s (`F`), standards/patents (`G`), glossary (`H`), cookbook (`I`), bibliography (`J`) | `Appendix A`–`J` |
 
-## Licenses & Reproducibility
+: Complete structural roadmap of the book across Front Matter, 11 Parts (44 Chapters), and 10 Appendices. {#tbl-preface-roadmap}
 
-- **Prose & Figures**: [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/)
-- **Software, Benchmarks & Tools**: [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0)
-- **Synthetic Diagnostic Grids**: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
+## Reproducible Empirical Benchmark Suite (`bench/`) {#sec-preface-bench}
 
-See `README.md` for local environment setup, Quarto rendering (`quarto render`), and running the deterministic benchmark harness.
+Rather than quoting unverified vendor claims or testing solely on tiny 8-bit portraits, the companion benchmark suite evaluates **85 live codec adapters** (out of 93 registered wrappers) organized across **6 codec adapter modules** under deterministic seeding (`corpus_manifest.json` + SHA-256 verification) against two complementary targets:
+
+1. **Extended `example_grid` (101 synthetic diagnostic panels):** Extending Kurt Schwehr's 83-panel `gdal-autotest2` test grid with multi-dtype (`uint8`, `int16`, `uint16`, `float32`, `float64`, `complex64`), multi-band, and 3D array diagnostics engineered to trigger chroma bleed, wavelet ringing near `NoData` coastlines, and floating-point precision loss.
+2. **15 Domain Corpus Categories:** Noise floors, multispectral Earth observation, hyperspectral cubes, Digital Elevation Models (DEM), geophysical fields, FITS astronomy, synthetic aperture radar (`SAR`), UI screenshots, CGI textures, image sequences, CAD/blueprints, cartographic maps, vector rasterizations, masked 3D ocean flow (`HYCOM`), and medical CT/MRI volumes.
+
+## Five Curated Reading Paths {#sec-preface-paths}
+
+1. **Track A — Zero-to-Practitioner:** `FM-1` $\to$ `FM-3` $\to$ Chapters 1–5 (skipping starred `[*]` proofs on first pass) $\to$ Chapters 6–15 $\to$ Chapter 40 $\to$ Appendices `E` and `I`.
+2. **Track B — Geospatial and Remote Sensing Mastery:** Chapters 4–5 $\to$ 8, 10, 12 $\to$ 14, 16–18 $\to$ 24–26, 29, 31 $\to$ 35, 37, 40–41.
+3. **Track C — Scientific Computing and Multidimensional Arrays:** Chapters 2, 4, 5 $\to$ 8–10, 12 $\to$ 20–23 $\to$ 25–26, 28–33 $\to$ 42–44.
+4. **Track D — Security, Forensics, Resilience, and Preservation:** Chapters 4–7 $\to$ 13–16 $\to$ 27–28 $\to$ 35–39 $\to$ Appendices `A`, `F`, and `G`.
+5. **Track E — Full Expert Reference:** Sequential study through Parts I–XI and Appendices `A`–`J`.
+
+## Governance, Verification, and Reproducibility {#sec-preface-governance}
+
+This repository follows strict truthfulness and reproducibility engineering:
+- **Zero fabricated citations:** Every normative standard (`ISO/IEC`, `ITU-T/R`, `CCSDS`, `OGC`, `DICOM`, `FITS`, `IETF RFC`), patent filing/expiration, CVE advisory, and research paper carries a verified direct URL or DOI link checked by `tools/check_citations.py`.
+- **Measured vs. Literature-Synthesized separation:** Locally executed benchmark measurements are kept strictly distinct from literature-reported proprietary hardware figures (`FPGA`/`ASIC`/`LTO`/`SmartSSD`) and clearly labeled.
+- **Chronological audit & independent multi-model verification:** Every deliverable milestone, benchmark run, and independent multi-model technical review is recorded in `LEDGER.md` and `reviews/`.
+
+## Licenses {#sec-preface-licenses}
+
+- **Prose and Figures:** [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/)
+- **Software, Benchmarks, and Tools:** [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0)
+- **Synthetic Diagnostic Grids:** [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
+
+See `README.md` for Python `.venv` environment setup, running `pytest` companion scripts in `code/`, invoking the deterministic `bench/` harness, and building HTML or PDF outputs with Quarto (`quarto render`).

@@ -15,99 +15,99 @@ book:
   chapters:
     - index.qmd
     # Front Matter
-    # - book/front-matter/fm01-how-to-use.qmd
-    # - book/front-matter/fm02-notation.qmd
-    # - book/front-matter/fm03-quick-tour.qmd
+    - book/front-matter/fm01-how-to-use.qmd
+    - book/front-matter/fm02-notation.qmd
+    - book/front-matter/fm03-quick-tour.qmd
     # Part I: Foundations
-    # - part: "Part I: Foundations — Information, Signals, and Analog Origins"
-    #   chapters:
-    #     - book/chapters/ch01-why-compression-works.qmd
-    #     - book/chapters/ch02-information-theory.qmd
-    #     - book/chapters/ch03-analog-compression.qmd
-    #     - book/chapters/ch04-digital-representation.qmd
-    #     - book/chapters/ch05-unified-pipeline.qmd
+    - part: "Part I: Foundations — Information, Signals, and Analog Origins"
+      chapters:
+        - book/chapters/ch01-why-compression-works.qmd
+        - book/chapters/ch02-information-theory.qmd
+        - book/chapters/ch03-analog-compression.qmd
+        - book/chapters/ch04-digital-representation.qmd
+        - book/chapters/ch05-unified-pipeline.qmd
     # Part II: Core Building Blocks
-    # - part: "Part II: Core Building Blocks — Entropy Coding, Dictionaries, Predictors, and Transforms"
-    #   chapters:
-    #     - book/chapters/ch06-entropy-coding.qmd
-    #     - book/chapters/ch07-dictionary-context.qmd
-    #     - book/chapters/ch08-predictors-preconditioners.qmd
-    #     - book/chapters/ch09-transforms.qmd
+    - part: "Part II: Core Building Blocks — Entropy Coding, Dictionaries, Predictors, and Transforms"
+      chapters:
+        - book/chapters/ch06-entropy-coding.qmd
+        - book/chapters/ch07-dictionary-context.qmd
+        - book/chapters/ch08-predictors-preconditioners.qmd
+        - book/chapters/ch09-transforms.qmd
     # Part III: Measuring Distortion
-    # - part: "Part III: Measuring Distortion — Comparing Original and Lossy Results"
-    #   chapters:
-    #     - book/chapters/ch10-math-error-metrics.qmd
-    #     - book/chapters/ch11-perceptual-metrics.qmd
-    #     - book/chapters/ch12-scientific-metrics.qmd
+    - part: "Part III: Measuring Distortion — Comparing Original and Lossy Results"
+      chapters:
+        - book/chapters/ch10-math-error-metrics.qmd
+        - book/chapters/ch11-perceptual-metrics.qmd
+        - book/chapters/ch12-scientific-metrics.qmd
     # Part IV: Major Raster Image Compression Algorithms
-    # - part: "Part IV: Major Raster Image Compression Algorithms in Use"
-    #   chapters:
-    #     - book/chapters/ch13-bilevel-palette-codecs.qmd
-    #     - book/chapters/ch14-libtiff-gdal-codecs.qmd
-    #     - book/chapters/ch15-block-transform-codecs.qmd
-    #     - book/chapters/ch16-wavelet-codecs.qmd
-    #     - book/chapters/ch17-lerc-near-lossless.qmd
-    #     - book/chapters/ch18-remote-sensing-spaceborne.qmd
-    #     - book/chapters/ch19-specialized-domains.qmd
+    - part: "Part IV: Major Raster Image Compression Algorithms in Use"
+      chapters:
+        - book/chapters/ch13-bilevel-palette-codecs.qmd
+        - book/chapters/ch14-libtiff-gdal-codecs.qmd
+        - book/chapters/ch15-block-transform-codecs.qmd
+        - book/chapters/ch16-wavelet-codecs.qmd
+        - book/chapters/ch17-lerc-near-lossless.qmd
+        - book/chapters/ch18-remote-sensing-spaceborne.qmd
+        - book/chapters/ch19-specialized-domains.qmd
     # Part V: Multidimensional Matrices & Scientific Arrays
-    # - part: "Part V: Multidimensional Matrices, Scientific Arrays, and Tensor Compression"
-    #   chapters:
-    #     - book/chapters/ch20-multidimensional-containers.qmd
-    #     - book/chapters/ch21-lossless-scientific-arrays.qmd
-    #     - book/chapters/ch22-lossy-scientific-arrays.qmd
-    #     - book/chapters/ch23-sparse-masked-non-euclidean.qmd
+    - part: "Part V: Multidimensional Matrices, Scientific Arrays, and Tensor Compression"
+      chapters:
+        - book/chapters/ch20-multidimensional-containers.qmd
+        - book/chapters/ch21-lossless-scientific-arrays.qmd
+        - book/chapters/ch22-lossy-scientific-arrays.qmd
+        - book/chapters/ch23-sparse-masked-non-euclidean.qmd
     # Part VI: Empirical Benchmark Design, Evaluation & Language Impacts
-    # - part: "Part VI: Empirical Benchmark Design, Evaluation, and Language Impacts"
-    #   chapters:
-    #     - book/chapters/ch24-benchmark-corpus-design.qmd
-    #     - book/chapters/ch25-lossless-benchmarks.qmd
-    #     - book/chapters/ch26-lossy-benchmarks.qmd
-    #     - book/chapters/ch27-code-complexity.qmd
-    #     - book/chapters/ch28-implementation-languages.qmd
+    - part: "Part VI: Empirical Benchmark Design, Evaluation, and Language Impacts"
+      chapters:
+        - book/chapters/ch24-benchmark-corpus-design.qmd
+        - book/chapters/ch25-lossless-benchmarks.qmd
+        - book/chapters/ch26-lossy-benchmarks.qmd
+        - book/chapters/ch27-code-complexity.qmd
+        - book/chapters/ch28-implementation-languages.qmd
     # Part VII: Random Access, Storage Media & Cloud-Native Reading
-    # - part: "Part VII: Random Access, Storage Media, and Cloud-Native Reading"
-    #   chapters:
-    #     - book/chapters/ch29-subsets-overviews.qmd
-    #     - book/chapters/ch30-transmission-storage-media.qmd
-    #     - book/chapters/ch31-cloud-object-storage.qmd
+    - part: "Part VII: Random Access, Storage Media, and Cloud-Native Reading"
+      chapters:
+        - book/chapters/ch29-subsets-overviews.qmd
+        - book/chapters/ch30-transmission-storage-media.qmd
+        - book/chapters/ch31-cloud-object-storage.qmd
     # Part VIII: Hardware Implementation & Acceleration
-    # - part: "Part VIII: Hardware Implementation and Acceleration"
-    #   chapters:
-    #     - book/chapters/ch32-cpu-simd-offloads.qmd
-    #     - book/chapters/ch33-gpu-compression.qmd
-    #     - book/chapters/ch34-fpga-asic-silicon.qmd
+    - part: "Part VIII: Hardware Implementation and Acceleration"
+      chapters:
+        - book/chapters/ch32-cpu-simd-offloads.qmd
+        - book/chapters/ch33-gpu-compression.qmd
+        - book/chapters/ch34-fpga-asic-silicon.qmd
     # Part IX: Resilience, Security, Provenance, Information Hiding & Failures
-    # - part: "Part IX: Resilience, Security, Provenance, Information Hiding, and Failures"
-    #   chapters:
-    #     - book/chapters/ch35-corruption-truncation-fec.qmd
-    #     - book/chapters/ch36-security-vulnerabilities.qmd
-    #     - book/chapters/ch37-lineage-forensics.qmd
-    #     - book/chapters/ch38-steganography-watermarking.qmd
-    #     - book/chapters/ch39-failures-preservation-patents.qmd
+    - part: "Part IX: Resilience, Security, Provenance, Information Hiding, and Failures"
+      chapters:
+        - book/chapters/ch35-corruption-truncation-fec.qmd
+        - book/chapters/ch36-security-vulnerabilities.qmd
+        - book/chapters/ch37-lineage-forensics.qmd
+        - book/chapters/ch38-steganography-watermarking.qmd
+        - book/chapters/ch39-failures-preservation-patents.qmd
     # Part X: Practical Selection, Economics & Operational Playbooks
-    # - part: "Part X: Practical Selection, Economics, and Operational Playbooks"
-    #   chapters:
-    #     - book/chapters/ch40-algorithm-selection-guide.qmd
-    #     - book/chapters/ch41-economics-migration.qmd
+    - part: "Part X: Practical Selection, Economics, and Operational Playbooks"
+      chapters:
+        - book/chapters/ch40-algorithm-selection-guide.qmd
+        - book/chapters/ch41-economics-migration.qmd
     # Part XI: The Frontier
-    # - part: "Part XI: The Frontier — Future of Raster and Matrix Compression"
-    #   chapters:
-    #     - book/chapters/ch42-future-info-limits-physics.qmd
-    #     - book/chapters/ch43-neural-generative-compression.qmd
-    #     - book/chapters/ch44-compressed-domain-computing.qmd
+    - part: "Part XI: The Frontier — Future of Raster and Matrix Compression"
+      chapters:
+        - book/chapters/ch42-future-info-limits-physics.qmd
+        - book/chapters/ch43-neural-generative-compression.qmd
+        - book/chapters/ch44-compressed-domain-computing.qmd
     - book/references.qmd
 
-  # appendices:
-  #   - book/appendices/app-a-timeline.qmd
-  #   - book/appendices/app-b-codec-matrix.qmd
-  #   - book/appendices/app-c-corpus-catalog.qmd
-  #   - book/appendices/app-d-math-cheatsheet.qmd
-  #   - book/appendices/app-e-decision-trees.qmd
-  #   - book/appendices/app-f-security-cve-catalog.qmd
-  #   - book/appendices/app-g-standards-patents.qmd
-  #   - book/appendices/app-h-glossary.qmd
-  #   - book/appendices/app-i-cookbook.qmd
-  #   - book/appendices/app-j-bibliography.qmd
+  appendices:
+    - book/appendices/app-a-timeline.qmd
+    - book/appendices/app-b-codec-matrix.qmd
+    - book/appendices/app-c-corpus-catalog.qmd
+    - book/appendices/app-d-math-cheatsheet.qmd
+    - book/appendices/app-e-decision-trees.qmd
+    - book/appendices/app-f-security-cve-catalog.qmd
+    - book/appendices/app-g-standards-patents.qmd
+    - book/appendices/app-h-glossary.qmd
+    - book/appendices/app-i-cookbook.qmd
+    - book/appendices/app-j-bibliography.qmd
 
 bibliography: BIBLIOGRAPHY.bib
 link-citations: true

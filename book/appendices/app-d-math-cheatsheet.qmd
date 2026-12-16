@@ -1,0 +1,93 @@
+---
+title: "Appendix D: Mathematical Cheat Sheet and Key Derivations"
+subtitle: "Core information-theoretic bounds, color transforms, lifting constants, IEEE-754 ULP math, and error metrics"
+---
+
+This appendix collects the verified equations, constants, and key derivations used throughout *Compression for Raster Images and Multidimensional Matrices* for rapid engineering reference.
+
+## D.1 Information Theory, Source Coding, and Rate-Distortion {#sec-app-d-info-theory}
+
+Let $X \sim p(x)$ and $Y \sim p(y)$ be discrete random variables over alphabets $\mathcal{X}, \mathcal{Y}$ with conventions $0\log_2 0 = 0$ [@app_d_cover2006]:
+
+- **Shannon Entropy and Joint/Conditional Entropy:**
+  $$H(X) = -\sum_{x \in \mathcal{X}} p(x) \log_2 p(x), \qquad H(X, Y) = H(X) + H(Y \mid X)$$
+- **Kullback–Leibler Divergence and Cross-Entropy:**
+  $$D_{\mathrm{KL}}(p \,\|\, q) = \sum_{x \in \mathcal{X}} p(x) \log_2 \frac{p(x)}{q(x)} \ge 0, \qquad H(p, q) = H(p) + D_{\mathrm{KL}}(p \,\|\, q)$$
+- **Mutual Information:**
+  $$I(X; Y) = H(X) - H(X \mid Y) = D_{\mathrm{KL}}\!\left(p(x, y) \,\|\, p(x)p(y)\right) \ge 0$$
+- **Kraft–McMillan Inequality ($D$-ary uniquely decodable codes):**
+  $$\sum_{i=1}^{m} D^{-\ell_i} \le 1$$
+- **Shannon Source Coding Bounds (i.i.d. block length $n$):**
+  $$\frac{H(X_1, \dots, X_n)}{n} \le \frac{\mathbb{E}[L_n]}{n} < \frac{H(X_1, \dots, X_n)}{n} + \frac{1}{n}$$
+- **Continuous Differential Entropy & Scaling:**
+  $$h(X) = -\int_{-\infty}^{\infty} f(x)\log_2 f(x)\, dx, \qquad h(aX) = h(X) + \log_2 |a|$$
+  For $X \sim \mathcal{N}(\mu, \sigma^2)$, $h(X) = \frac{1}{2}\log_2(2\pi e \sigma^2)$.
+
+### Rate-Distortion & Quantization Bounds
+
+- **Rate-Distortion Function [@app_d_shannon1959]:**
+  $$R(D) = \inf_{p(\hat{x}|x):\, \mathbb{E}[d(X,\hat{X})] \le D} I(X; \hat{X})$$
+- **Gaussian Quadratic $R(D)$ ($\mathcal{N}(0, \sigma^2)$, MSE $D \le \sigma^2$):**
+  $$R(D) = \frac{1}{2}\log_2\!\left(\frac{\sigma^2}{D}\right), \qquad D(R) = \sigma^2 2^{-2R}, \qquad \mathrm{SQNR}_{\mathrm{dB}} \approx 6.0206\, R$$
+- **Gaussian Vector Reverse Water-Filling ($X_k \sim \mathcal{N}(0, \sigma_k^2)$):**
+  $$R(D) = \sum_{k=1}^{N} \frac{1}{2}\log_2\!\left(\frac{\sigma_k^2}{D_k}\right), \qquad D_k = \min(\lambda, \sigma_k^2), \qquad \sum_{k=1}^{N} D_k = D$$
+- **Shannon Lower Bound (MSE difference distortion) [@app_d_cover2006]:**
+  $$R(D) \ge R_{\mathrm{SLB}}(D) = h(X) - \frac{1}{2}\log_2(2\pi e D)$$
+- **Uniform Scalar Quantization Variance ($\Delta$ step) & Gish–Pierce Space-Filling Gap [@app_d_gish1968]:**
+  $$D_{\mathrm{unif}} \approx \frac{\Delta^2}{12}, \qquad R_{\mathrm{ECSQ}}(D) - R_{\mathrm{SLB}}(D) \xrightarrow{D \to 0} \frac{1}{2}\log_2\!\left(\frac{\pi e}{6}\right) \approx 0.2546\text{ bits/sample} \quad (\approx 1.533\text{ dB})$$
+- **Blau–Michaeli Perception–Distortion Penalty (posterior sampling at $d_{\mathrm{div}}(p_X, p_{\hat{X}}) = 0$) [@app_d_blau2018]:**
+  $$D(P = 0) = 2\, D_{\mathrm{MMSE}}$$
+
+## D.2 Transforms, Predictors, and Wavelet Lifting Constants {#sec-app-d-transforms}
+
+- **Orthonormal 1D DCT-II (Ahmed, Natarajan & Rao 1974 [@app_d_ahmed1974]):**
+  $$X_k = \sqrt{\frac{2}{N}}\, c_k \sum_{n=0}^{N-1} x_n \cos\!\left[\frac{\pi (2n + 1)k}{2N}\right], \qquad c_k = \begin{cases} \frac{1}{\sqrt{2}}, & k = 0 \\ 1, & k > 0 \end{cases}$$
+- **JPEG 2000 CDF 5/3 Reversible Integer Lifting (Calderbank et al. 1998 [@app_d_calderbank1998]):**
+  With even samples $s_i^{(0)} = x_{2i}$ and odd samples $d_i^{(0)} = x_{2i+1}$:
+  $$d_i = d_i^{(0)} - \left\lfloor \frac{s_i^{(0)} + s_{i+1}^{(0)}}{2} \right\rfloor, \qquad s_i = s_i^{(0)} + \left\lfloor \frac{d_{i-1} + d_i + 2}{4} \right\rfloor$$
+- **JPEG 2000 CDF 9/7 Irreversible Lifting Constants (`ISO/IEC 15444-1`):**
+  $$\alpha = -1.586134342059924, \quad \beta = -0.052980118572961, \quad \gamma = 0.882911075530934, \quad \delta = 0.443506852043971$$
+  $$K = 1.230174104914001 \quad (\text{lowpass scaled by } 1/K,\; \text{highpass by } K)$$
+- **Spatial Predictors (`MED` and $d$-D `Lorenzo` [@app_d_ibarria2003]):**
+  Given causal neighbors $A = x[r, c-1]$, $B = x[r-1, c]$, $C = x[r-1, c-1]$:
+  $$\hat{x}_{\mathrm{MED}} = \begin{cases} \min(A, B), & C \ge \max(A, B) \\ \max(A, B), & C \le \min(A, B) \\ A + B - C, & \text{otherwise} \end{cases}$$
+  $$\hat{x}_{\mathrm{Lorenzo,2D}} = A + B - C, \qquad r_{\mathrm{Lorenzo,}d} = \Delta_1 \Delta_2 \cdots \Delta_d f$$
+  Note exact cancellation rule: $r_{\mathrm{Lorenzo,}d} \equiv 0$ for every polynomial of total degree $< d$ and every additively separable function $\sum_{k=1}^d g_k(x_k)$, whereas cross-product terms $x_1 x_2 \cdots x_d$ yield nonzero constant residual $1$.
+
+## D.3 Color Spaces and Transfer Functions {#sec-app-d-color}
+
+- **YCbCr Matrices (`BT.601` / `BT.709` / `BT.2020`):**
+  With $Y' = K_R R' + (1 - K_R - K_B) G' + K_B B'$, $C_B = \frac{B' - Y'}{2(1 - K_B)}$, $C_R = \frac{R' - Y'}{2(1 - K_R)}$:
+  - `BT.601`: $K_R = 0.299$, $K_G = 0.587$, $K_B = 0.114$.
+  - `BT.709`: $K_R = 0.2126$, $K_G = 0.7152$, $K_B = 0.0722$.
+  - `BT.2020`: $K_R = 0.2627$, $K_G = 0.6780$, $K_B = 0.0593$.
+- **JPEG 2000 Reversible Color Transform (`RCT`):**
+  $$Y = \left\lfloor \frac{R + 2G + B}{4} \right\rfloor, \qquad U = B - G, \qquad V = R - G \quad \Longleftrightarrow \quad G = Y - \left\lfloor \frac{U + V}{4} \right\rfloor$$
+- **CIE 1976 $L^*a^*b^*$ (`CIE 015`):** With $f(t) = t^{1/3}$ for $t > (6/29)^3 = 216/24389$ else $\frac{841}{108} t + \frac{4}{29}$:
+  $$L^* = 116\, f(Y/Y_n) - 16, \qquad a^* = 500\,[f(X/X_n) - f(Y/Y_n)], \qquad b^* = 200\,[f(Y/Y_n) - f(Z/Z_n)]$$
+- **OKLab (Ottosson 2020 [@app_d_ottosson2020]):** Linear sRGB $(r,g,b)^T \xrightarrow{M_1} (l,m,s)^T \xrightarrow{(\cdot)^{1/3}} (l',m',s')^T \xrightarrow{M_2} (L,a,b)^T$:
+  $$M_1 = \begin{bmatrix} 0.4122214708 & 0.5363325363 & 0.0514459929 \\ 0.2119034982 & 0.6806995451 & 0.1073969566 \\ 0.0883024619 & 0.2817188376 & 0.6299787005 \end{bmatrix}, \quad M_2 = \begin{bmatrix} 0.2104542553 & 0.7936177850 & -0.0040720468 \\ 1.9779984951 & -2.4285922050 & 0.4505937099 \\ 0.0259040371 & 0.7827717662 & -0.8086757660 \end{bmatrix}$$
+
+## D.4 IEEE-754 Precision, ULP Math, and Quality Metrics {#sec-app-d-metrics}
+
+| Format | Total Bits | Sign ($s$) | Exponent ($e$) | Significand ($p$) | Bias ($B$) | Machine $\epsilon = 2^{-p}$ |
+| :--- | :---: | :---: | :---: | :---: | :---: | :--- |
+| `binary16` (`fp16`) | 16 | 1 | 5 | 10 | 15 | $2^{-10} \approx 9.77 \times 10^{-4}$ |
+| `bfloat16` (`bf16`) | 16 | 1 | 8 | 7 | 127 | $2^{-7} \approx 7.81 \times 10^{-3}$ |
+| `binary32` (`fp32`) | 32 | 1 | 8 | 23 | 127 | $2^{-23} \approx 1.19 \times 10^{-7}$ |
+| `binary64` (`fp64`) | 64 | 1 | 11 | 52 | 1023 | $2^{-52} \approx 2.22 \times 10^{-16}$ |
+
+- **Normal Value & Unit in the Last Place (`ULP`):**
+  $$x = (-1)^s (1 + m \cdot 2^{-p})\, 2^{e - B}, \qquad 1\text{ ULP}(x) = 2^{(e - B) - p}$$
+- **Pointwise & Error-Bounded Metrics (peak signal $L = 2^b - 1$ for $b$-bit integers):**
+  $$\mathrm{MSE} = \frac{1}{N}\sum_{i=1}^N (x_i - \hat{x}_i)^2, \qquad \mathrm{PSNR} = 10 \log_{10}\!\left(\frac{L^2}{\mathrm{MSE}}\right), \qquad \|x - \hat{x}\|_{\infty} = \max_i |x_i - \hat{x}_i|$$
+- **Structural Similarity (`SSIM`, Wang et al. 2004 [@app_d_wang2004]):**
+  $$\mathrm{SSIM}(x, y) = \frac{(2\mu_x \mu_y + C_1)(2\sigma_{xy} + C_2)}{(\mu_x^2 + \mu_y^2 + C_1)(\sigma_x^2 + \sigma_y^2 + C_2)}, \qquad C_1 = (0.01 L)^2, \; C_2 = (0.03 L)^2$$
+- **FITS Astronomical Noise-Preserving Quantization (Pence, White & Seaman 2010 [@app_d_pence2010]):**
+  With uniform quantization step $\Delta = \sigma_{\mathrm{sky}} / q$ on Gaussian sky noise $\sigma_{\mathrm{sky}}$:
+  $$\sigma_{\mathrm{tot}}^2 = \sigma_{\mathrm{sky}}^2 \left(1 + \frac{1}{12 q^2}\right) \quad \Longrightarrow \quad q = 4 \text{ adds } \frac{1}{192} \approx 0.52\%\text{ variance } (\approx 0.26\%\text{ std-dev}).$$
+
+## References {#sec-app-d-references}
+
+::: {#refs}
+:::
