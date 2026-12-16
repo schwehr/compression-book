@@ -78,7 +78,7 @@ ds = None
 
 ## Error-Bounded Scientific Arrays: `COG` `LERC_ZSTD` & `ZFP` Fixed-Accuracy {#sec-app-i-bounded}
 
-When physical measurements contain sensor noise below `0.05` meters or millikelvin precision, bounded-error `LERC_ZSTD` [@app_i_lerc; @app_i_gdal_cog] or `ZFP` [@app_i_zfp] compresses `3x–10x` smaller than lossless `PREDICTOR=3` while strictly bounding maximum pointwise distortion. Note carefully that `GDAL`'s `COG` driver applies `MAX_Z_ERROR` to full-resolution pixels and defaults `MAX_Z_ERROR_OVERVIEW` appropriately; set `MAX_Z_ERROR_OVERVIEW` explicitly if overviews require tighter bounds.
+When physical measurements contain sensor noise below `0.05` meters or millikelvin precision, bounded-error `LERC_ZSTD` [@app_i_lerc; @app_i_gdal_cog] or `ZFP` [@app_i_zfp] compresses `3x–10x` smaller than lossless `PREDICTOR=3` while strictly bounding maximum pointwise distortion. Note carefully that `GDAL`'s `COG` driver applies `MAX_Z_ERROR` to full-resolution pixels and (GDAL 3.8 and later) defaults `MAX_Z_ERROR_OVERVIEW` to the same value; set `MAX_Z_ERROR_OVERVIEW` explicitly if overviews require tighter bounds.
 
 ### Command-Line (`GDAL` `COG` with `LERC_ZSTD`)
 
@@ -173,7 +173,7 @@ h5dump -pH scientific_filters.h5
 
 ## Bit-Exact `JPEG -> JPEG XL` Transcode & `HTJ2K` Streaming Overviews {#sec-app-i-jxl-htj2k}
 
-Archives holding millions of legacy `JPEG-1` files can shrink storage footprint by roughly `15%–35%` *with zero re-quantization loss* by re-coding DCT coefficients and Huffman bitstreams into `JPEG XL` [@app_i_libjxl]—allowing exact byte-for-byte restoration of the original `.jpg` whenever legacy clients require it! Similarly, `OpenJPH` (`HTJ2K`, ISO/IEC 15444-15) [@app_i_openjph] and `OpenJPEG` (`opj_compress`) [@app_i_openjpeg] deliver progressive resolution overviews via `imagecodecs` [@app_i_imagecodecs] or upstream CLI tools.
+Archives holding millions of legacy `JPEG-1` files can shrink storage footprint by roughly `20%` (`33.5%` on the tiny test JPEG in the summary above) *with zero re-quantization loss* by re-coding DCT coefficients and Huffman bitstreams into `JPEG XL` [@app_i_libjxl]—allowing exact byte-for-byte restoration of the original `.jpg` whenever legacy clients require it! Similarly, `OpenJPH` (`HTJ2K`, ISO/IEC 15444-15) [@app_i_openjph] and `OpenJPEG` (`opj_compress`) [@app_i_openjpeg] deliver progressive resolution overviews via `imagecodecs` [@app_i_imagecodecs] or upstream CLI tools.
 
 ### Command-Line (`cjxl` / `djxl` & `opj_compress` Upstream Reference Syntax)
 

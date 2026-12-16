@@ -15,7 +15,7 @@ START: Must reconstruction be bit-exact (or NaN-payload exact)?
   |     +-- Web / UI diagram ----------> PNG 1-bit (DEFLATE) or WebP Lossless (VP8L)
   |
   +-- 8-bit or 16-bit integer raster (RGB / RGBA / Gray / Categorical)?
-  |     +-- Minimal decoder / real-time -> QOI (RGB/RGBA) or LZ4-packed TIFF
+  |     +-- Minimal decoder / real-time -> QOI (RGB/RGBA) or LZ4 chunks (Zarr / HDF5)
   |     +-- Max web/photo lossless -----> JPEG XL Modular or WebP Lossless
   |     +-- Geospatial GIS / COG -------> GeoTIFF / COG with PREDICTOR=2 + ZSTD (or DEFLATE)
   |     +-- Medical / Space / 16-bit ---> JPEG-LS Lossless, HTJ2K (5/3), or CCSDS 121/123
@@ -46,7 +46,7 @@ START: Can the workflow tolerate bounded precision reduction?
   |     +-- YES -> ZFP fixed-rate mode (or ZFP fixed-accuracy for strict tolerance)
   |
   +-- Need aggressive ratio (10x-100x) on smooth 3D/4D simulation cubes?
-  |     +-- Preserve derived linear/nonlinear QoIs (energy, flux) -> MGARD-QoI
+  |     +-- Preserve derived linear QoIs (averages, fluxes) ------> MGARD-QoI
   |     +-- Max ratio under strict L_inf <= eps ----------------> SZ3 or SPERR
   |     +-- Atmospheric / climate bit-shaving before Zstd --------> BitRound (Xbitinfo)
 ```
@@ -55,7 +55,7 @@ START: Can the workflow tolerate bounded precision reduction?
 | :--- | :--- | :--- | :--- |
 | Strict pointwise `MaxZError` + masks | `LERC` / `LERC_ZSTD` | Separate invalid `NoData` cells via bitmask; verify `float32` ULP step | [@app_e_lerc] |
 | $O(1)$ random reads in memory | `ZFP` fixed-rate | Match `4^d` block byte budget to cache/warp width | [@app_e_lindstrom2014] |
-| Derived physics (`QoI`) guarantees | `MGARD` / `ZFP` accuracy / `SZ3` | Paint or mask land `NaN` coastlines before transform passes | [@app_e_lindstrom2014; @app_e_mgard; @app_e_sz3] |
+| Derived physics (`QoI`) guarantees | `MGARD` (bounds on linear `QoI`s); `ZFP` accuracy and `SZ3` bound only the pointwise error | Paint or mask land `NaN` coastlines before transform passes | [@app_e_lindstrom2014; @app_e_mgard; @app_e_sz3] |
 
 : Error-bounded lossy scientific compression playbook. {#tbl-app-e-lossy-science}
 
@@ -71,7 +71,7 @@ START: Human viewing target (web, editorial photography, HDR display)
   |     +-- Losslessly re-compress existing JPEG-1 archive (~20% smaller)?
   |     |     +-- YES -> JPEG XL lossless JPEG-1 transcode (bit-exact reversible)
   |     +-- New HDR / Wide-Gamut encode with progressive decode?
-  |     |     +-- YES -> JPEG XL (VarDCT XYB) or AVIF (10-bit 4:2:0 / 4:4:4 + cICP)
+  |     |     +-- YES -> JPEG XL (VarDCT XYB) or AVIF (10-bit 4:2:0 / 4:4:4 + CICP nclx)
   |
   +-- Ultra-low bitrate (<0.15 bpp) consumer preview ONLY (non-scientific)?
         +-- YES -> Learned hyperprior or generative codec (tag provenance!)

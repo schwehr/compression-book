@@ -8,11 +8,11 @@ This glossary consolidates core terms, acronyms, container tags, and metrics acr
 ## A {#sec-app-h-a}
 
 - **`A-law`:** Piecewise logarithmic companding law standardized in `ITU-T G.711` ($A = 87.6$) mapping wide-dynamic-range voice amplitudes into 8-bit samples.
-- **`AAC` / `AEC`:** Adaptive Entropy Coding; `libaec` implements `CCSDS 121.0-B-3` adaptive Golomb-Rice (`SZIP` lossless scientific compression).
 - **`AC` Coefficients:** Non-zero-frequency `(u, v) != (0, 0)` basis coefficients inside a DCT or block transform.
 - **`Accuracy_Log`:** FSE table logarithm $R$ in `RFC 8878` §4.1 ($R \in [5, 9]$ for match/literal lengths, $[5, 8]$ for offsets, $[5, 6]$ for Huffman weights) [@app_h_rfc8878].
 - **`Adam7`:** Seven-pass 2D interlacing grid specified by `PNG` allowing progressive coarse-to-fine display over streaming connections.
 - **`ADIOS2`:** Adaptable I/O System v2 providing drop-in compression operators (`SZ3`, `ZFP`, `MGARD`) for HPC simulation workflows.
+- **`AEC` (`libaec`):** Adaptive Entropy Coding; `libaec` implements `CCSDS 121.0-B-3` adaptive Golomb-Rice coding and offers an `SZIP`-compatible interface for lossless scientific compression.
 - **`AEP` (Asymptotic Equipartition Property):** Theorem proving long i.i.d. sequences concentrate overwhelmingly in the typical set of size $\approx 2^{nH(X)}$.
 - **`AFBC` / `UBWC`:** ARM Frame Buffer Compression (`AFBC`) and Qualcomm Universal Bandwidth Compression (`UBWC`) hardware tile-lossless/lossy display memory codecs reducing GPU/SoC DRAM traffic.
 - **`ALP`:** Adaptive Lossless floating-Point compression projecting decimal-friendly floats via powers of 10 into compact frame-of-reference integers.
@@ -35,7 +35,6 @@ This glossary consolidates core terms, acronyms, container tags, and metrics acr
 - **`Basis Universal` / `KTX2`:** GPU-ready container (`KTX2`) wrapping supercompressed universal texture intermediate formats (`ETC1S`, `UASTC`) transcodable at load time to `BCn`/`ASTC`.
 - **`Bathymetry` / `Hydrography`:** Bathymetry is the measured depth and shape of the seafloor; hydrography is the discipline that surveys and charts it for safe navigation. Not to be confused with hydrology, the study of water movement over and through land (Chapter 12).
 - **`BC1`–`BC7`:** Fixed-rate $4 \times 4$-texel GPU Block Compression formats (`DXT1`–`BPTC`) supporting $O(1)$ hardware random sampling.
-- **`BCW`:** Block-based predictive or bidirectional context weighting used in lossless raster coding.
 - **`BER` (Bit Error Rate):** Probability per transmitted bit of inversion across noisy RF, optical, or storage channels.
 - **`bfloat16` (`bf16`):** 16-bit brain floating-point format (1 sign, 8 exponent, 7 significand bits) trading mantissa precision for full `fp32` dynamic range.
 - **`BigTIFF`:** 64-bit extension of the TIFF container (`version = 43`) lifting the classic 4 GiB offset ceiling.
@@ -46,7 +45,7 @@ This glossary consolidates core terms, acronyms, container tags, and metrics acr
 - **`BitRound` (`Xbitinfo`):** Adaptive IEEE-754 mantissa rounding that zeros trailing bit planes whose spatial mutual information drops to random noise.
 - **`Bitshuffle`:** Byte/bit transposition filter grouping bit $k$ across consecutive elements into contiguous streams prior to `LZ4`/`Zstd`.
 - **`Blahut–Arimoto`:** Iterative alternating minimization algorithm computing discrete rate-distortion curves $R(D)$ and Information Bottleneck solutions.
-- **`Blau–Michaeli Theorem`:** Universal Perception–Distortion trade-off proving perfect marginal realism ($P = 0$) doubles MSE distortion ($2 D_{\mathrm{MMSE}}$) under posterior sampling.
+- **`Blau–Michaeli Theorem`:** Universal Perception–Distortion trade-off proving that perfect marginal realism ($P = 0$) costs at most a doubling of MSE distortion ($D \le 2 D_{\mathrm{MMSE}}$, with equality for posterior sampling).
 - **`Blosc2`:** Blocked meta-compressor combining SIMD byte/bit shuffles with fast codecs (`LZ4`, `Zstd`, `Zlib`) sized to fit CPU L1/L2 caches.
 - **`bpp` / `bpv` / `bps`:** Bits per pixel (`bpp`), bits per voxel (`bpv`), and bits per sample (`bps`).
 - **`BRAM` (Block RAM):** Dedicated on-chip SRAM memory blocks inside FPGAs bounding streaming wavelet line-buffer heights.
@@ -136,7 +135,7 @@ This glossary consolidates core terms, acronyms, container tags, and metrics acr
 - **`HLG` (Hybrid Log-Gamma):** Backward-compatible scene-referred HDR transfer function combining square-root toe with logarithmic shoulder.
 - **`HLS` (High-Level Synthesis):** Compiling C/C++ hardware kernels into Verilog/VHDL RTL for `FPGA` and `ASIC` compression pipelines.
 - **`Hodge Decomposition`:** Splitting vector fields into solenoidal ($\nabla^\perp \psi$) and irrotational ($\nabla \phi$) components to enforce discrete $\nabla\cdot\mathbf{u} = 0$.
-- **`HTJ2K` (`ISO/IEC 15444-15` / `ITU-T T.814`):** High-Throughput JPEG 2000 replacing serial `EBCOT` bit-plane arithmetic coding with single-pass `FBCOT` (`MagSgn`/`MEL`/`VLC`).
+- **`HTJ2K` (`ISO/IEC 15444-15` / `ITU-T T.814`):** High-Throughput JPEG 2000 replacing serial `EBCOT` bit-plane arithmetic coding with the `FBCOT` block coder (a `MagSgn`/`MEL`/`VLC` cleanup pass plus optional refinement passes).
 - **`Huffman Coding`:** Optimal symbol-by-symbol integer-length prefix code constructed via greedy frequency tree merging.
 - **`Hyperprior`:** Secondary learned compressed latent stream $\hat{z}$ signaling spatially varying scale/mean entropy parameters for primary latents $\hat{y}$ [@app_h_balle2018].
 
@@ -162,7 +161,7 @@ This glossary consolidates core terms, acronyms, container tags, and metrics acr
 ## L–M {#sec-app-h-l}
 
 - **`L2` / `L_inf` ($L_{\infty}$):** Root-mean-square energy distortion versus hard worst-case pointwise maximum absolute error bound.
-- **`Landauer Limit`:** Thermodynamic minimum energy $k_B T \ln 2 \approx 2.85 \times 10^{-21}\text{ J}$ at $300\text{ K}$ required to irreversibly erase one bit of information.
+- **`Landauer Limit`:** Thermodynamic minimum energy $k_B T \ln 2 \approx 2.87 \times 10^{-21}\text{ J}$ at $300\text{ K}$ required to irreversibly erase one bit of information.
 - **`LDPC` (Low-Density Parity-Check):** Capacity-approaching linear error-correcting codes deployed in storage, space links, and Project Silica glass.
 - **`LERC` (Limited Error Raster Compression):** Esri tiled floating-point/integer codec guaranteeing strict user-defined per-pixel `MaxZError` and validity bitmasking.
 - **`libdeflate` / `zlib`:** Fast whole-buffer SIMD-tuned DEFLATE (`libdeflate`) versus classic streaming `zlib`.
@@ -175,7 +174,7 @@ This glossary consolidates core terms, acronyms, container tags, and metrics acr
 - **`LZ77` / `LZ78` / `LZW` / `LZ4` / `LZMA`:** Sliding-window and explicit-dictionary lossless compression families spanning sub-nanosecond (`LZ4`) to high-ratio range-coded streams (`LZMA`).
 - **`MDCT` (Modified DCT):** Lapped $50\%$-overlapping transform with time-domain aliasing cancellation eliminating block discontinuities.
 - **`MDL` (Minimum Description Length):** Statistical model-selection principle balancing model complexity $L(\theta)$ against conditional data length $L(x \mid \theta)$.
-- **`MGARD`:** Multilevel Grid Adaptive Reduction of Data supporting hierarchical $L^2$/Sobolev projections and derived Quantity of Interest (`QoI`) bounds.
+- **`MGARD`:** MultiGrid Adaptive Reduction of Data supporting hierarchical $L^2$/Sobolev projections and derived Quantity of Interest (`QoI`) bounds.
 - **`MJ2` (`ISO/IEC 15444-3` / `ITU-T T.802`):** Motion JPEG 2000 video/sequence container wrapping sequences of independent JPEG 2000 frames.
 - **`Morton Z-Order`:** Coordinate bit-interleaving traversal mapping multidimensional arrays to 1D memory with dyadic quadrant locality.
 - **`MQ Coder`:** Multiplier-free binary adaptive arithmetic entropy coder standardized in `JPEG 2000` `EBCOT` and `JBIG2`.
@@ -210,7 +209,7 @@ This glossary consolidates core terms, acronyms, container tags, and metrics acr
 - **`PNG` (`W3C Third Edition`):** Royalty-free lossless raster format combining 2D row filters (`0`–`4`) with `DEFLATE` compression and `cICP` color metadata.
 - **`PPM` (Prediction by Partial Matching):** Adaptive variable-order Markov context statistical compressor.
 - **`PQ` (`SMPTE ST 2084`):** Perceptual Quantizer absolute luminance transfer curve spanning $0.0001$ to $10{,}000\text{ cd/m}^2$.
-- **`Project Silica`:** Microsoft Research 3D borosilicate optical glass archival storage writing multi-bit phase voxels across hundreds of layers for $> 10{,}000$-year passive stability.
+- **`Project Silica`:** Microsoft Research archival storage that writes voxels into glass plates with a femtosecond laser across hundreds of layers (`4.8 TB` in a `120 mm` square, `2 mm` thick plate; also demonstrated in borosilicate glass, where accelerated ageing suggests lifetimes above $10{,}000$ years) [@app_h_silica2026].
 - **`PSD` (Power Spectral Density):** Spatial frequency distribution diagnosing ringing, high-frequency smoothing, and periodic grid aliasing.
 - **`QoI` (Quantity of Interest):** Downstream physical metric or derived functional (`KE`, vorticity, integrated flux) explicitly error-bounded during compression.
 - **`QOI` (Quite OK Image):** Minimalist single-pass lossless RGB/RGBA codec combining a 64-entry running pixel hash with run-length, diff, and luma opcodes.
@@ -262,7 +261,7 @@ This glossary consolidates core terms, acronyms, container tags, and metrics acr
 - **`Wuffs`:** Memory-safe zero-unsafe-pointer programming language ("Wrangling Untrusted File Formats Safely") proving bounds safety at compile time for `PNG`/`GIF`/`DEFLATE`/`JPEG` decoders.
 - **`XYB`:** JPEG XL internal perceptual opponent space derived from cube-rooted LMS cone responses.
 - **`YCbCr` / `YIQ`:** Opponent luma-chroma representations exploiting lower human spatial acuity for chromatic channels.
-- **`Zarr v3` (`ZEP0002`):** Cloud-native chunked multidimensional array specification introducing trailing-footer **sharding** (`sharding_indexed`) to bundle thousands of inner chunks per object.
+- **`Zarr v3` (`ZEP0001`; sharding in `ZEP0002`):** Cloud-native chunked multidimensional array specification; its **sharding** codec (`sharding_indexed`) bundles thousands of inner chunks per object behind an index stored at the end (default) or start of the shard.
 - **`ZFP`:** Lindstrom's fixed-rate, fixed-precision, or fixed-accuracy $4^d$ floating-point block array codec supporting $O(1)$ random reads [@app_h_lindstrom2014].
 - **`Zigzag Mapping`:** Bijection mapping signed residuals $r \in \mathbb{Z}$ (`0, -1, +1, -2, +2, ...`) to non-negative integers `0, 1, 2, 3, 4, ...`.
 - **`ZNS` (Zoned Namespaces):** NVMe SSD interface exposing sequential append-only flash zones directly to hosts to eliminate FTL garbage-collection write amplification (`WAF`).

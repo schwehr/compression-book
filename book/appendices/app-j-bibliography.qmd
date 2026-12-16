@@ -29,8 +29,8 @@ This appendix curates primary textbooks, seminal journal articles, international
 ## Neural Codecs, Perception–Distortion, and Frontier Hardware {#sec-app-j-future}
 
 - **Ballé et al. (2018)** — *Variational Image Compression with a Scale Hyperprior* [@app_j_balle2018]: Pioneered differentiable uniform-noise quantization training and spatially adaptive hyperprior scale estimation.
-- **Blau & Michaeli (2018)** — *The Perception–Distortion Tradeoff* [@app_j_blau2018]: Proves the universal trade-off separating MMSE distortion optimality from distributional realism (the $2 D_{\mathrm{MMSE}}$ penalty).
-- **Project Silica Team, Microsoft Research (2026)** — *Laser Writing in Glass for Dense, Fast and Efficient Archival Data Storage* [@app_j_silica2026]: Demonstrates $4.8\text{ TB}$ multi-layer borosilicate optical glass plates rated for $> 10{,}000$-year passive archival survival.
+- **Blau & Michaeli (2018)** — *The Perception–Distortion Tradeoff* [@app_j_blau2018]: Proves the universal trade-off separating MMSE distortion optimality from distributional realism (perfect realism costs at most $2 D_{\mathrm{MMSE}}$ in MSE).
+- **Project Silica Team, Microsoft Research (2026)** — *Laser Writing in Glass for Dense, Fast and Efficient Archival Data Storage* [@app_j_silica2026]: Demonstrates $4.8\text{ TB}$ in a $120\text{ mm}$ square, $2\text{ mm}$ thick glass plate (`301` layers), extends the method to lower-cost borosilicate glass, and reports accelerated-ageing tests on borosilicate voxels that suggest lifetimes above $10{,}000$ years.
 
 ## Canonical Open-Source Codebases {#sec-app-j-repos}
 

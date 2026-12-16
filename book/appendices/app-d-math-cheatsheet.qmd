@@ -35,8 +35,8 @@ Let $X \sim p(x)$ and $Y \sim p(y)$ be discrete random variables over alphabets 
   $$R(D) \ge R_{\mathrm{SLB}}(D) = h(X) - \frac{1}{2}\log_2(2\pi e D)$$
 - **Uniform Scalar Quantization Variance ($\Delta$ step) & Gish–Pierce Space-Filling Gap [@app_d_gish1968]:**
   $$D_{\mathrm{unif}} \approx \frac{\Delta^2}{12}, \qquad R_{\mathrm{ECSQ}}(D) - R_{\mathrm{SLB}}(D) \xrightarrow{D \to 0} \frac{1}{2}\log_2\!\left(\frac{\pi e}{6}\right) \approx 0.2546\text{ bits/sample} \quad (\approx 1.533\text{ dB})$$
-- **Blau–Michaeli Perception–Distortion Penalty (posterior sampling at $d_{\mathrm{div}}(p_X, p_{\hat{X}}) = 0$) [@app_d_blau2018]:**
-  $$D(P = 0) = 2\, D_{\mathrm{MMSE}}$$
+- **Blau–Michaeli Perception–Distortion Penalty (MSE distortion, perfect perceptual index $d_{\mathrm{div}}(p_X, p_{\hat{X}}) = 0$) [@app_d_blau2018]:**
+  $$D(P = 0) \le 2\, D_{\mathrm{MMSE}}, \qquad \mathbb{E}\,\|X - \hat{X}_{\mathrm{post}}\|^2 = 2\, D_{\mathrm{MMSE}} \;\text{ for posterior sampling } \hat{X}_{\mathrm{post}} \sim p_{X \mid Y}$$
 
 ## Transforms, Predictors, and Wavelet Lifting Constants {#sec-app-d-transforms}
 
@@ -70,7 +70,7 @@ Let $X \sim p(x)$ and $Y \sim p(y)$ be discrete random variables over alphabets 
 
 ## IEEE-754 Precision, ULP Math, and Quality Metrics {#sec-app-d-metrics}
 
-| Format | Total Bits | Sign ($s$) | Exponent ($e$) | Significand ($p$) | Bias ($B$) | Machine $\epsilon = 2^{-p}$ |
+| Format | Total Bits | Sign ($s$) | Exponent ($e$) | Fraction bits ($p$) | Bias ($B$) | Machine $\epsilon = 2^{-p}$ |
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
 | `binary16` (`fp16`) | 16 | 1 | 5 | 10 | 15 | $2^{-10} \approx 9.77 \times 10^{-4}$ |
 | `bfloat16` (`bf16`) | 16 | 1 | 8 | 7 | 127 | $2^{-7} \approx 7.81 \times 10^{-3}$ |
