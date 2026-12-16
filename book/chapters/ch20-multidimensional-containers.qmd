@@ -28,7 +28,7 @@ If the container stores one 2D map per chunk—shape `(1, 1, 720, 1440)`—the m
 **Container vs. Codec vs. Chunking.** Think of a container (`HDF5`, `Zarr`, `COG`, `GRIB2`) as a filing cabinet with an index map; **chunking** is the physical size and orientation of each folder (`(1, 512, 512)` vs. `(64, 64, 64)`); and the **codec** (`ZSTD`, `Bitshuffle`, `ZFP`, `SZ3`) is how tightly papers inside one folder are folded. A brilliant codec inside badly oriented chunks still loses to disk or network amplification by orders of magnitude.
 :::
 
-On local POSIX filesystems, a single file (`HDF5`, `NetCDF-4`) holding millions of chunks works moderately well because `lseek()` + `pread()` cost microseconds. On cloud object storage (`Amazon S3`, `Google Cloud Storage`, `Azure Blob Storage`), every HTTP `GET` request incurs tens of milliseconds of time-to-first-byte (TTFB) latency and per-request billing [@abernathey2021cloud; @aws2024s3perf]. That physical shift from local seek latency to cloud HTTP request latency drove the evolution from pointer-chasing `HDF5` B-trees to flat `Zarr v2` chunk objects, and finally to **Zarr v3 sharding** (`sharding_indexed`) and virtual reference catalogs (`Kerchunk`, `VirtualiZarr`) [@zarr2023sharding; @kerchunk2024repo].
+On local [POSIX](https://en.wikipedia.org/wiki/POSIX) filesystems, a single file (`HDF5`, `NetCDF-4`) holding millions of chunks works moderately well because `lseek()` + `pread()` cost microseconds. On cloud [object storage](https://en.wikipedia.org/wiki/Object_storage) (`Amazon S3`, `Google Cloud Storage`, `Azure Blob Storage`), every HTTP `GET` request incurs tens of milliseconds of time-to-first-byte (TTFB) latency and per-request billing [@abernathey2021cloud; @aws2024s3perf]. That physical shift from local seek latency to cloud HTTP request latency drove the evolution from pointer-chasing `HDF5` B-trees to flat `Zarr v2` chunk objects, and finally to [**Zarr**](https://en.wikipedia.org/wiki/Zarr_%28data_format%29) **v3 sharding** (`sharding_indexed`) and virtual reference catalogs (`Kerchunk`, `VirtualiZarr`) [@zarr2023sharding; @kerchunk2024repo].
 
 ::: {.callout-warning title="Trap Alert"}
 **Default Contiguous Storage.** Creating an `HDF5` or `NetCDF-4` dataset without explicitly enabling chunking writes one **contiguous** C-order (row-major) blob (`T` slowest, `X` fastest). Contiguous storage cannot be compressed with `HDF5` filters at all, and an orthogonal slice along the slowest axis triggers scattered byte reads across the entire file. Always verify chunk geometry with `h5dump -pH` or `ncdump -hs` before writing production archives.
@@ -86,16 +86,16 @@ When `code/ch20/chunk_amplification_demo.py` creates a `32×32×32` `float32` ar
 
 ### HDF5 File Format and B-Tree Chunk Indexing
 
-The **Hierarchical Data Format version 5 (HDF5)** [@hdfgroup2024spec] organizes datasets inside a single self-describing POSIX-oriented binary file resembling an embedded filesystem. Every valid HDF5 file starts (at byte offset `0`, `512`, `1024`, $\dots$, $2^k$) with the 8-byte superblock signature `\211HDF\r\n\032\n` (`0x89 0x48 0x44 0x46 0x0d 0x0a 0x1a 0x0a`). The superblock points to the root group symbol table or object header, from which a reader traverses a directed acyclic graph of **Groups** and **Datasets**.
+The [**Hierarchical Data Format version 5**](https://en.wikipedia.org/wiki/Hierarchical_Data_Format) **(HDF5)** [@hdfgroup2024spec] organizes datasets inside a single self-describing POSIX-oriented binary file resembling an embedded filesystem. Every valid HDF5 file starts (at byte offset `0`, `512`, `1024`, $\dots$, $2^k$) with the 8-byte superblock signature `\211HDF\r\n\032\n` (`0x89 0x48 0x44 0x46 0x0d 0x0a 0x1a 0x0a`). The superblock points to the root group symbol table or object header, from which a reader traverses a directed acyclic graph of **Groups** and **Datasets**.
 
 For a **chunked** HDF5 dataset, the dataset's object header contains a data-layout message specifying the chunk dimensions and the file offset of a **chunk index**:
 
-* **v1 B-tree / v2 B-tree**: Maps each chunk's $N$D coordinate tuple $(c_0, c_1, \dots, c_{N-1})$ to its `(file_offset, byte_length, filter_mask)` record. Because chunks can be written in arbitrary order, compressed to variable lengths, or left unallocated (sparse), B-trees allow dynamic updates and partial writes without rewriting the file.
+* **v1 [B-tree](https://en.wikipedia.org/wiki/B-tree) / v2 B-tree**: Maps each chunk's $N$D coordinate tuple $(c_0, c_1, \dots, c_{N-1})$ to its `(file_offset, byte_length, filter_mask)` record. Because chunks can be written in arbitrary order, compressed to variable lengths, or left unallocated (sparse), B-trees allow dynamic updates and partial writes without rewriting the file.
 * **Extensible Array / Fixed Array** (HDF5 1.10+): For datasets with fixed shapes or a single unlimited dimension, HDF5 1.10 added direct O(1) array-based chunk indices to eliminate multi-level B-tree pointer chasing.
 * **Filter Pipeline (`H5Z`)**: Each chunk passes sequentially through a user-configured filter stack—for example, `H5Z_FILTER_SHUFFLE` (byte transposition) $\to$ `H5Z_FILTER_DEFLATE` (`zlib`), or third-party dynamically loaded plugins via `hdf5plugin` (`Blosc2`, `Bitshuffle`, `ZFP`, `SZ3`, `SPERR`, `SZIP`/`libaec`). Each chunk record stores one 32-bit `filter_mask` (with bit $i$ set when filter $i$ is skipped) so the writer can transparently bypass a filter when an edge chunk fails to compress.
 
 ::: {.callout-note title="Historical Note"}
-**From Classic NetCDF to NetCDF-4 and CF Conventions.** The classic netCDF format (1989) [@unidata2024netcdf] lacked internal compression and hierarchical groups, storing variables in flat fixed headers plus contiguous data blocks. In 2008, NetCDF-4 [@unidata2024netcdf] adopted HDF5 as its storage layer (using HDF5 dimension scales to represent shared named axes such as `time`, `lev`, `lat`, `lon`), while pairing it with the **Climate and Forecast (CF) Metadata Conventions** [@cfconventions2024]. CF conventions standardize coordinate variables, physical `units`, `_FillValue`, `scale_factor`/`add_offset` packing, and the global `:history` provenance attribute (Chapter 37).
+**From Classic NetCDF to NetCDF-4 and CF Conventions.** The classic [netCDF](https://en.wikipedia.org/wiki/NetCDF) format (1989) [@unidata2024netcdf] lacked internal compression and hierarchical groups, storing variables in flat fixed headers plus contiguous data blocks. In 2008, NetCDF-4 [@unidata2024netcdf] adopted HDF5 as its storage layer (using HDF5 dimension scales to represent shared named axes such as `time`, `lev`, `lat`, `lon`), while pairing it with the [**Climate and Forecast (CF) Metadata Conventions**](https://en.wikipedia.org/wiki/CF_Metadata_Conventions) [@cfconventions2024]. CF conventions standardize coordinate variables, physical `units`, `_FillValue`, `scale_factor`/`add_offset` packing, and the global `:history` provenance attribute (Chapter 37).
 :::
 
 ### Inspecting NetCDF-4, HDF5, and Cloud GeoTIFF Structures
@@ -108,7 +108,7 @@ Because NetCDF-4 is an opinionated semantic layer built atop HDF5, inspecting a 
 
 ### WMO FM 92 GRIB2
 
-Operational numerical weather prediction (NWP) agencies such as ECMWF and NOAA distribute forecasts in **WMO FM 92 GRIB2** (GRIdded Binary Edition 2) [@ncep2024grib2]. Unlike HDF5's random-access tree or Zarr's key-value chunks, a GRIB2 file is a **linear concatenation of independent self-describing messages**, each carrying one or more 2D fields. A message comprises Sections 0 through 8, and the sequence of Sections 2–7, 3–7, or 4–7 may be repeated inside one message to add further fields; sections that are not repeated stay in effect until redefined [@ch20_wmo2003grib2guide; @ch20_nceplibs_g2]:
+Operational numerical weather prediction (NWP) agencies such as ECMWF and NOAA distribute forecasts in **WMO FM 92 [GRIB2](https://en.wikipedia.org/wiki/GRIB)** (GRIdded Binary Edition 2) [@ncep2024grib2]. Unlike HDF5's random-access tree or Zarr's key-value chunks, a GRIB2 file is a **linear concatenation of independent self-describing messages**, each carrying one or more 2D fields. A message comprises Sections 0 through 8, and the sequence of Sections 2–7, 3–7, or 4–7 may be repeated inside one message to add further fields; sections that are not repeated stay in effect until redefined [@ch20_wmo2003grib2guide; @ch20_nceplibs_g2]:
 
 | Section | Name | Key Contents |
 | :--- | :--- | :--- |
@@ -147,8 +147,8 @@ However, Zarr v2 created an operational crisis at petabyte scale: **small-object
 
 While Zarr targets dense chunked $N$D arrays (with sparse empty-chunk omission), two specialized engines address mutability, versioning, and extreme spatial sparsity:
 
-* **TileDB** [@tiledb2024repo] supports both **dense** and **sparse** multidimensional arrays using immutable, timestamped **fragments** stored on local or cloud object storage. Updates write new delta fragments rather than mutating existing files in place, supporting lock-free concurrent writes, time-travel queries, and asynchronous fragment consolidation. Sparse fragments index non-empty coordinates with an R-tree over row-major, column-major, or Hilbert cell orders.
-* **OpenVDB** [@museth2013openvdb] replaces uniform dense grids with a shallow, fixed-depth $B^+$ tree (`5-4-3` configuration: root hash table $\to$ `32³` internal nodes $\to$ `16³` internal nodes $\to$ `8³` leaf nodes carrying active-voxel bitmasks). Primarily used for 3D volumetric simulations (smoke, clouds, SDF meshes) and lidar voxel fields, OpenVDB achieves $O(1)$ tree-depth traversal while skipping empty space completely. **NanoVDB** linearizes the VDB tree into a single contiguous read-only buffer so CUDA/OpenCL/Vulkan GPU kernels can traverse sparse volumes directly without pointer chasing (Chapter 23).
+* **TileDB** [@tiledb2024repo] supports both **dense** and **sparse** multidimensional arrays using immutable, timestamped **fragments** stored on local or cloud object storage. Updates write new delta fragments rather than mutating existing files in place, supporting lock-free concurrent writes, time-travel queries, and asynchronous fragment consolidation. Sparse fragments index non-empty coordinates with an [R-tree](https://en.wikipedia.org/wiki/R-tree) over row-major, column-major, or [Hilbert](https://en.wikipedia.org/wiki/Hilbert_curve) cell orders.
+* [**OpenVDB**](https://en.wikipedia.org/wiki/OpenVDB) [@museth2013openvdb] replaces uniform dense grids with a shallow, fixed-depth $B^+$ tree (`5-4-3` configuration: root hash table $\to$ `32³` internal nodes $\to$ `16³` internal nodes $\to$ `8³` leaf nodes carrying active-voxel bitmasks). Primarily used for 3D volumetric simulations (smoke, clouds, SDF meshes) and lidar voxel fields, OpenVDB achieves $O(1)$ tree-depth traversal while skipping empty space completely. **NanoVDB** linearizes the VDB tree into a single contiguous read-only buffer so CUDA/OpenCL/Vulkan GPU kernels can traverse sparse volumes directly without pointer chasing (Chapter 23).
 
 ### Virtualizing Legacy Archives: Kerchunk and VirtualiZarr
 
@@ -227,7 +227,7 @@ Container metadata directly determines how storage media deliver bytes:
 
 * **Cloud Object Stores (S3, GCS, Azure Blob)**: First-byte latency per request (tens of milliseconds for small requests, and roughly $100\text{--}200\text{ ms}$ in AWS's own guidance for consistent first-byte-out latency) favors large $8\text{--}16\text{ MB}$ parallel byte-range fetches [@aws2024s3perf]. Zarr v3 sharding (`sharding_indexed` with `index_location="start"` or `"end"`) and COG IFD header packing minimize initial round trips [@durbin2020nasa; @ogc2023cog].
 * **NVMe SSDs & DRAM**: Sub-millisecond random reads tolerate smaller $64\text{ KiB}\text{--}1\text{ MiB}$ chunks, where CPU decompression throughput (`LZ4`, `Blosc2`, `ZSTD` level 1–3) becomes the bottleneck rather than disk seek latency (Chapter 30).
-* **Shingled Magnetic Recording (SMR) HDDs & LTO Tape**: Sequential streaming media hate small random overwrites inside mutable containers; immutable append-only formats (`COG`, `Zarr` shards written sequentially, `GRIB2`) align with linear write bands without triggering read-modify-write zone amplification.
+* **[Shingled Magnetic Recording](https://en.wikipedia.org/wiki/Shingled_magnetic_recording) (SMR) HDDs & LTO Tape**: Sequential streaming media hate small random overwrites inside mutable containers; immutable append-only formats (`COG`, `Zarr` shards written sequentially, `GRIB2`) align with linear write bands without triggering read-modify-write zone amplification.
 
 ---
 
@@ -281,6 +281,17 @@ Observed verification output on Python 3.13 / `zarr 3.4.1`:
 ### Expert (Research & Mathematics)
 5. Derive the closed-form optimal cubic chunk aspect ratio $(c_T, c_Y, c_X)$ minimizing expected bytes read per query when a workload issues fraction $\alpha \in [0, 1]$ of full $XY$ map slices $(1, N_Y, N_X)$ and fraction $1 - \alpha$ of full $T$-axis drills $(N_T, 1, 1)$ under fixed chunk volume $c_T c_Y c_X = V$ on a cube of side $N = N_T = N_Y = N_X$. Evaluate your optimum for $\alpha = 0.5$ and $\alpha = 0.9$.
 6. Compare the S3 cold-open HTTP request count and minimum `Range` bytes fetched for (a) a 3-level HDF5 v1 B-tree file, (b) a Kerchunk JSON virtual store referencing that HDF5 file, and (c) a Zarr v3 sharded store with `index_location="end"` versus `index_location="start"`.
+
+---
+
+## Recommended Videos {#sec-ch20-videos}
+
+The following external videos offer visual walkthroughs and technical talks related to this chapter's topics (supplementary material; normative definitions remain in the primary references below):
+
+- [**From Tensors to Clouds — A Practical Guide to Zarr V3 and Zarr-Python 3**](https://www.youtube.com/watch?v=8FX4AXhRNMA) (*PyData*) — PyData talk introducing the Zarr v3 specification, typed codec pipelines, sharding, and practical migration in Zarr-Python 3.
+- [**(CNG 2025) Zarr, Icechunk & Xarray for Cloud-Native Geospatial Data-cube Analysis – Nield & Cherian**](https://www.youtube.com/watch?v=DSxmCWfobqQ) (*Cloud-Native Geospatial Forum*) — Cloud-Native Geospatial Forum presentation demonstrating Zarr, transactional Icechunk storage, and Xarray for multidimensional data cubes.
+- [**Accessing NetCDF and GRIB file collections as cloud-native virtual datasets using Kerchunk**](https://www.youtube.com/watch?v=cHYQuufXkP8) (*Pangeo*) — Pangeo showcase explaining how Kerchunk maps internal chunks of archival NetCDF and GRIB files into virtual cloud-native Zarr datasets.
+- [**Using a HDF5 File as a Zarr v3 Shard - Mark Kittisopikul (Howard Hughes Medical Institute) HUG25**](https://www.youtube.com/watch?v=c4b_yfIeHJc) (*hdf5*) — HDF5 Users Group (HUG25) talk exploring how HDF5 layouts and Zarr v3 sharding indices relate for read-heavy array storage.
 
 ---
 

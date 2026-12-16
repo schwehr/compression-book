@@ -7,11 +7,11 @@ subtitle: "Part IV — Major Raster Image Compression Algorithms in Use"
 
 ## Core Intuition: Multi-Resolution Subbands Without Block Boundaries {#sec-ch16-intuition}
 
-When you zoom heavily into a low-bitrate `JPEG-1` photograph, the image fractures into an $8\times 8$ grid of square tiles. Every $8\times 8$ Discrete Cosine Transform (DCT) block is transformed and quantized in isolation, so smooth brightness ramps across block edges snap into visible stair-steps. Worse, if you want a $4\times$ zoomed-out overview of a $65{,}536 \times 65{,}536$ satellite mosaic stored in classic JPEG, the decoder must either read and inverse-transform the entire image or rely on an external container (such as a Cloud Optimized GeoTIFF pyramid) that duplicates extra downsampled overview images inside the file.
+When you zoom heavily into a low-bitrate `JPEG-1` photograph, the image fractures into an $8\times 8$ grid of square tiles. Every $8\times 8$ [Discrete Cosine Transform](https://en.wikipedia.org/wiki/Discrete_cosine_transform) (DCT) block is transformed and quantized in isolation, so smooth brightness ramps across block edges snap into visible stair-steps. Worse, if you want a $4\times$ zoomed-out overview of a $65{,}536 \times 65{,}536$ satellite mosaic stored in classic JPEG, the decoder must either read and inverse-transform the entire image or rely on an external container (such as a Cloud Optimized GeoTIFF pyramid) that duplicates extra downsampled overview images inside the file.
 
-Wavelet image codecs—most prominently **JPEG 2000** (`ISO/IEC 15444-1` / `ITU-T Rec. T.800`) [@ch16_itu_t800], its modern high-speed sibling **HTJ2K** (`ISO/IEC 15444-15` / `ITU-T Rec. T.814`) [@ch16_itu_t814], and proprietary geospatial formats **ECW** and **MrSID**—solve both problems simultaneously through one mathematical idea: **overlapping multi-scale filtering**.
+Wavelet image codecs—most prominently [**JPEG 2000**](https://en.wikipedia.org/wiki/JPEG_2000) (`ISO/IEC 15444-1` / `ITU-T Rec. T.800`) [@ch16_itu_t800], its modern high-speed sibling **HTJ2K** (`ISO/IEC 15444-15` / `ITU-T Rec. T.814`) [@ch16_itu_t814], and proprietary geospatial formats [**ECW**](https://en.wikipedia.org/wiki/ECW_%28file_format%29) and [**MrSID**](https://en.wikipedia.org/wiki/MrSID)—solve both problems simultaneously through one mathematical idea: **overlapping multi-scale filtering**.
 
-Instead of chopping an image into disconnected $8\times 8$ squares, a 2D **Discrete Wavelet Transform (DWT)** repeatedly splits the full raster (or large tiles such as $1024 \times 1024$) into two complementary views:
+Instead of chopping an image into disconnected $8\times 8$ squares, a 2D [**Discrete Wavelet Transform**](https://en.wikipedia.org/wiki/Discrete_wavelet_transform) (DWT) repeatedly splits the full raster (or large tiles such as $1024 \times 1024$) into two complementary views:
 
 1. **A coarse low-pass average (`LL` subband):** Half the width and half the height—literally a sharp $2\times$ reduced-resolution image.
 2. **Three directional high-pass detail maps (`LH`, `HL`, `HH` subbands):** Vertical edges, horizontal edges, and diagonal textures needed to reconstruct the full-resolution image from the coarse `LL` average.
@@ -22,13 +22,13 @@ Applying the same split again to the `LL` subband produces a second, $4\times$ s
 Think of a wavelet pyramid like a set of nested architectural blueprints where the finest sheet only records the tiny differences missed by the coarser sheet underneath it. Because each subband spans across pixel neighborhoods continuously rather than stopping at $8\times 8$ walls, heavy quantization softens textures smoothly instead of stamping hard square borders across sky gradients or terrain slopes. And because the coarsest `LL` sheet already exists natively inside the compressed data, a viewer needing a $16\times$ thumbnail only fetches and decodes the coarsest subband packets—skipping $99.6\%$ of the pixels!
 :::
 
-This structural elegance explains why JPEG 2000 became the archival and operational backbone for cinema (`DCI`), defense and intelligence imagery (`NITF`), medical radiology (`DICOM`), library preservation, and European Space Agency Sentinel-2 products—even as its computational complexity eventually forced the creation of HTJ2K.
+This structural elegance explains why JPEG 2000 became the archival and operational backbone for cinema (`DCI`), defense and intelligence imagery (`NITF`), medical radiology (`DICOM`), library preservation, and European Space Agency [Sentinel-2](https://en.wikipedia.org/wiki/Sentinel-2) products—even as its computational complexity eventually forced the creation of HTJ2K.
 
 ---
 
 ## Worked Example: Integer 5/3 Lifting, RCT, and `LRCP` vs. `RPCL` Byte Layouts {#sec-ch16-worked}
 
-Before diving into bit-plane state machines, let us trace two concrete hand calculations that govern every lossless and cloud-streamed JPEG 2000 file: exact integer **CDF 5/3 lifting** and **packet progression ordering**.
+Before diving into bit-plane state machines, let us trace two concrete hand calculations that govern every lossless and cloud-streamed JPEG 2000 file: exact integer **[CDF](https://en.wikipedia.org/wiki/Cohen%E2%80%93Daubechies%E2%80%93Feauveau_wavelet) 5/3 lifting** and **packet progression ordering**.
 
 ### Hand-Tracing Reversible 1D CDF 5/3 Lifting
 
@@ -36,7 +36,7 @@ Suppose we have an 8-pixel scanline row of unsigned integers:
 
 $$x = [10,\; 12,\; 15,\; 19,\; 20,\; 18,\; 13,\; 11]$$
 
-Classic floating-point wavelet convolution multiplies pixels by irrational weights and rounds, making bit-exact lossless recovery impossible. JPEG 2000 Part 1 mandates the integer **Le Gall 5/3 lifting scheme** for reversible lossless coding [@ch16_itu_t800]. First, split $x$ into even-indexed samples $s_0[k] = x[2k]$ and odd-indexed samples $d_0[k] = x[2k+1]$:
+Classic floating-point wavelet convolution multiplies pixels by irrational weights and rounds, making bit-exact lossless recovery impossible. JPEG 2000 Part 1 mandates the integer **Le Gall 5/3 [lifting scheme](https://en.wikipedia.org/wiki/Lifting_scheme)** for reversible lossless coding [@ch16_itu_t800]. First, split $x$ into even-indexed samples $s_0[k] = x[2k]$ and odd-indexed samples $d_0[k] = x[2k+1]$:
 
 * Even samples: $s_0 = [10,\; 15,\; 20,\; 13]$
 * Odd samples: $d_0 = [12,\; 19,\; 18,\; 11]$
@@ -134,8 +134,8 @@ Every $64 \times 64$ code-block is coded independently from Most Significant Bit
   1. **Significance Propagation Pass (`SPP`):** Codes bits of currently insignificant coefficients that have at least one significant 8-connected neighbor (high probability of becoming significant).
   2. **Magnitude Refinement Pass (`MRP`):** Refines coefficients that were already significant in an earlier bit-plane.
   3. **Cleanup Pass (`CUP`):** Codes all remaining insignificant coefficients (and runs of four zero coefficients using a single run-length symbol).
-* **Context-Adaptive Binary Arithmetic Coding (`MQ-coder`):** Every decision bit and sign bit is fed with a quantized local neighborhood context (19 contexts total across significance, sign, and refinement) into the multiplication-free **MQ adaptive binary arithmetic coder** (shared conceptually with JBIG2). The MQ-coder maintains a 32-bit code register `C`, a 16-bit interval width register `A`, and a state table (`Qe` probability estimates with LPS/MPS switching) that adapts dynamically to local symbol statistics.
-* **Tier-2 (`PCRD-opt`) Rate-Distortion Optimization:** Because each code-block $B_i$ yields a sequence of truncation points $n \in \{0, 1, \dots, N_i\}$ (each end of a coding pass) with cumulative byte cost $R_i^n$ and measured squared-error distortion reduction $\Delta D_i^n$, **Post-Compression Rate-Distortion Optimization (`PCRD-opt`)** computes the convex hull of $(R_i^n, D_i^n)$ slopes and searches for a global Lagrange multiplier $\lambda$ such that selecting truncation point $n_i(\lambda)$ minimizing $D_i^{n} + \lambda R_i^n$ hits any exact target file size or multi-layer bitrate budget [@ch16_taubman2000ebcot]. Tag trees inside packet headers compactly signal which code-blocks contribute to each layer and how many leading zero bit-planes each block skipped.
+* **Context-Adaptive Binary Arithmetic Coding (`MQ-coder`):** Every decision bit and sign bit is fed with a quantized local neighborhood context (19 contexts total across significance, sign, and refinement) into the multiplication-free **MQ adaptive binary [arithmetic coder](https://en.wikipedia.org/wiki/Arithmetic_coding)** (shared conceptually with JBIG2). The MQ-coder maintains a 32-bit code register `C`, a 16-bit interval width register `A`, and a state table (`Qe` probability estimates with LPS/MPS switching) that adapts dynamically to local symbol statistics.
+* **Tier-2 (`PCRD-opt`) Rate-Distortion Optimization:** Because each code-block $B_i$ yields a sequence of truncation points $n \in \{0, 1, \dots, N_i\}$ (each end of a coding pass) with cumulative byte cost $R_i^n$ and measured squared-error distortion reduction $\Delta D_i^n$, **Post-Compression Rate-Distortion Optimization (`PCRD-opt`)** computes the convex hull of $(R_i^n, D_i^n)$ slopes and searches for a global [Lagrange multiplier](https://en.wikipedia.org/wiki/Lagrange_multiplier) $\lambda$ such that selecting truncation point $n_i(\lambda)$ minimizing $D_i^{n} + \lambda R_i^n$ hits any exact target file size or multi-layer bitrate budget [@ch16_taubman2000ebcot]. Tag trees inside packet headers compactly signal which code-blocks contribute to each layer and how many leading zero bit-planes each block skipped.
 
 ::: {.callout-tip title="Bits on the Wire: JPEG 2000 Codestream Markers"}
 Verified directly from `uclouvain/openjpeg` [`j2k.h`](https://github.com/uclouvain/openjpeg/blob/master/src/lib/openjp2/j2k.h) [@ch16_openjpeg_repo]:
@@ -202,7 +202,7 @@ Before JPEG 2000 and Cloud Optimized GeoTIFFs matured, geospatial agencies relie
 
 ### Defense & Intelligence Imagery: `NITF 2.1` (`MIL-STD-2500C`)
 
-In defense and reconnaissance workflows, raw sensors rarely ship bare `.jp2` files. Instead, they wrap imagery inside **NITF 2.1** (**National Imagery Transmission Format**, `MIL-STD-2500C`) [@ch16_gdal_nitf] alongside Tagged Record Extensions (`TRE`s) for RPC sensor models, security markings, and vector overlays. Inside an NITF Image Subheader, the `IC` (Image Compression) field specifies the pixel payload codec: `NC` (uncompressed), `C3`/`M3` (JPEG), `C4` (Vector Quantization for legacy CADRG charts), and **`C8`** (JPEG 2000, governed by `NPJE` — *NSIF Preferred JPEG 2000 Encoding*, BIIF profile `BPJ2K01.x`, alongside sibling profile `EPJE` *Exploitation Preferred JPEG 2000 Encoding* — with `J2KLRA` layer-rate TREs).
+In defense and reconnaissance workflows, raw sensors rarely ship bare `.jp2` files. Instead, they wrap imagery inside **NITF 2.1** ([**National Imagery Transmission Format**](https://en.wikipedia.org/wiki/National_Imagery_Transmission_Format), `MIL-STD-2500C`) [@ch16_gdal_nitf] alongside Tagged Record Extensions (`TRE`s) for RPC sensor models, security markings, and vector overlays. Inside an NITF Image Subheader, the `IC` (Image Compression) field specifies the pixel payload codec: `NC` (uncompressed), `C3`/`M3` (JPEG), `C4` (Vector Quantization for legacy CADRG charts), and **`C8`** (JPEG 2000, governed by `NPJE` — *NSIF Preferred JPEG 2000 Encoding*, BIIF profile `BPJ2K01.x`, alongside sibling profile `EPJE` *Exploitation Preferred JPEG 2000 Encoding* — with `J2KLRA` layer-rate TREs).
 
 ::: {.callout-note title="Historical Note"}
 Both `ECW` and `MrSID` demonstrate how proprietary compression algorithms can lock decades of public aerial imagery behind binary SDK dependencies (`Appendix A`). As foundational patents covering IBM `Q-Coder` arithmetic coding (`US4905297A`, expired `2007`) and `EBCOT` (`US6778709B1`, expired `2019`; `Appendix G`) lapsed and `HTJ2K` plus `COG` standardized open cloud-native streaming, government mapping agencies increasingly migrated away from proprietary `.ecw`/`.sid` archives toward `COG` (`LZW`/`DEFLATE`/`ZSTD`/`LERC`) or open `HTJ2K`.
@@ -240,7 +240,7 @@ Comprehensive Phase 3 corpus-wide evaluations (`bench/results/bench_results.parq
 ## Failure, Security & Lineage {#sec-ch16-failure-security}
 
 ::: {.callout-important title="Security & Resilience: Parser Memory Bugs, Header Bombs & SOP/EPH Recovery"}
-1. **Error Isolation (`SOP`, `EPH`, and `JPWL`):** If a single bit flips inside an unframed MQ or FBCOT code-block stream, that code-block's remaining coding passes corrupt—but **because code-blocks and tiles are independent**, corruption stops at the code-block boundary! Enabling `SOP` (`0xFF91` with 16-bit sequence `Nsop`) and `EPH` (`0xFF92`) markers allows decoders to detect lost packets and isolate packet-header errors; `JPWL` (`ITU-T T.810`, `ISO/IEC 15444-11`) adds Reed-Solomon header protection for wireless links [@ch16_itu_t810].
+1. **Error Isolation (`SOP`, `EPH`, and `JPWL`):** If a single bit flips inside an unframed MQ or FBCOT code-block stream, that code-block's remaining coding passes corrupt—but **because code-blocks and tiles are independent**, corruption stops at the code-block boundary! Enabling `SOP` (`0xFF91` with 16-bit sequence `Nsop`) and `EPH` (`0xFF92`) markers allows decoders to detect lost packets and isolate packet-header errors; `JPWL` (`ITU-T T.810`, `ISO/IEC 15444-11`) adds [Reed-Solomon](https://en.wikipedia.org/wiki/Reed%E2%80%93Solomon_error_correction) header protection for wireless links [@ch16_itu_t810].
 2. **Oversized `SIZ` Header Bombs:** Because the `SIZ` (`0xFF51`) marker uses 32-bit unsigned image dimensions (`Xsiz`, `Ysiz` up to $2^{32}-1$), a tiny crafted `.j2k` file can declare billions of pixels and trigger OOM exhaustion if an application blindly allocates a full output framebuffer before checking dimensions. Always enforce pixel caps and windowed tile reads.
 3. **Historical C Parser CVEs in `OpenJPEG`:** Even widely audited C decoders have suffered memory-corruption vulnerabilities in color-conversion and packet-iteration paths—for example, `CVE-2021-3575` (heap-based buffer overflow in `sycc420_to_rgb`, `color.c:379`) [@ch16_nvd_cve_2021_3575] and `CVE-2020-27845` (out-of-bounds read in `src/lib/openjp2/pi.c` prior to `2.4.0` reachable via the conversion/encoding path) [@ch16_nvd_cve_2020_27845]. Always pin patched library versions and sandbox untrusted inputs.
 :::
@@ -300,6 +300,17 @@ Run the unit tests locally with:
 
 5. Derive the exact worst-case dynamic-range expansion (maximum bits required per coefficient) after $3$ levels of separable 2D `CDF 5/3` integer lifting on signed $B$-bit input samples, showing why `s` and `d` coefficients require extra guard bits in hardware implementations.
 6. Prove mathematically why dead-zone uniform quantization (@eq-ch16-deadzone) with dead-zone width $2\Delta_b$ yields embedded truncation compatibility across bit-planes when discarding $k$ LSBs of $q_b(u,v)$ (`q >> k` corresponds cleanly to step size $2^k \Delta_b$).
+
+---
+
+## Recommended Videos {#sec-ch16-videos}
+
+The following external videos offer visual walkthroughs and technical talks related to this chapter's topics (supplementary material; normative definitions remain in the primary references below):
+
+- [**Wavelets and Multiresolution Analysis**](https://www.youtube.com/watch?v=y7KLbd7n75g) (*Steve Brunton*) — Explains orthogonal multiresolution wavelet analysis and contrasts wavelet-based image compression in JPEG 2000 with standard Fourier transforms.
+- [**Image Compression with Wavelets (Examples in Python)**](https://www.youtube.com/watch?v=eJLF9HeZA8I) (*Steve Brunton*) — Demonstrates multi-level wavelet image compression in Python, showing how thresholding wavelet coefficients enables compact reconstruction as used in JPEG 2000.
+- [**Encoding High-Throughput JPEG2000 (HTJ2K) Images On a GPU**](https://www.youtube.com/watch?v=iw-1WYzutB4) (*Aous Naman*) — Co-author Aous Naman presents high-throughput JPEG 2000 (HTJ2K) block coding, bit-exact transcoding with JPEG 2000 Parts 1 and 2, and GPU encoding.
+- [**HT: High-Throughput JPEG2000 (HTJ2K). Big Improvements To JPEG2000 And Imaging ( IMAGE READY )**](https://www.youtube.com/watch?v=Jvb3mUCyHH0) (*Henri Helvetica*) — Dr. Pierre-Anthony Lemieux introduces High-Throughput JPEG 2000 (HTJ2K) and explains how it accelerates decoding for large multi-resolution images.
 
 ---
 

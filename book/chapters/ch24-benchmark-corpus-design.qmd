@@ -9,20 +9,20 @@ subtitle: "Part VI — Empirical Benchmark Design, Evaluation, and Language Impa
 
 For over three decades, image-compression papers compared codecs on a narrow canon of `8`-bit continuous-tone RGB photographs: the 24 Kodak True Color frames [@ch24_kodak] ($768 \times 512$ Film scans), `USC-SIPI` portraits, or perceptual distortion databases derived from them such as `TID2013` [@ch24_ponomarenko2015]. Natural camera scenes share four forgiving statistical assumptions:
 1. Smooth spatial autocorrelation driven by defocused optics and finite sensor point-spread functions;
-2. Modest dynamic range (`8` bits per channel, bounded $[0, 255]$ without `NaN` holes or IEEE-754 subnormals);
-3. Strong luminance-chrominance redundancy where `4:2:0` chroma subsampling hides half-resolution color blurring inside textured foliage or skin tones;
-4. Stationary additive sensor noise rather than high-contrast 1-bit CAD strokes, multiplicative radar speckle, or multi-decade exponential HDR spectra.
+2. Modest dynamic range (`8` bits per channel, bounded $[0, 255]$ without `NaN` holes or IEEE-754 [subnormals](https://en.wikipedia.org/wiki/Subnormal_number));
+3. Strong luminance-chrominance redundancy where `4:2:0` [chroma subsampling](https://en.wikipedia.org/wiki/Chroma_subsampling) hides half-resolution color blurring inside textured foliage or skin tones;
+4. Stationary additive sensor noise rather than high-contrast 1-bit CAD strokes, multiplicative radar [speckle](https://en.wikipedia.org/wiki/Speckle_%28interference%29), or multi-decade exponential HDR spectra.
 
 Evaluate a compression stack solely on those photographs and your benchmark becomes a **selection-bias trap**. A codec tuned for smooth natural gamma-encoded `uint8` RGB routinely fails catastrophically on real scientific and engineering workloads:
 
 * **Chroma Subsampling Blindness:** `JPEG 4:2:0` drops barely `1.7 dB` of PSNR on a fur-textured cat photo while cutting bitrate by nearly a fifth, yet turns alternating 1-pixel saturated red-and-cyan CAD or map patterns into gray mud (`8.20 dB` PSNR, peak error `152` out of `255`).
 * **Float Mantissa Opacity:** `DEFLATE` on the raw bytes of a smooth `float64` polynomial panel reaches only `2.17x`, because IEEE-754 mantissas and interleaved byte planes hide the structure from byte-level LZ77 matching; the same panel reaches `5.67x` once a floating-point predictor (`PREDICTOR=3`) regroups the bytes first (worked through in @sec-ch24-worked). On `float64` Gaussian noise neither helps much (`1.04x` raw, `1.12x` predicted).
-* **NoData & Coastline Ringing:** Photographic test suites never carry sentinel holes (`-9999` or IEEE-754 `NaN`). Feed a DEM or ocean velocity field with `-9999` land masks into a naive DCT, wavelet, or spline codec, and the vertical step between `+12` and `-9999` triggers violent Gibbs ringing across an entire tile or corrupts lossless dictionary bounds with NaN propagation.
+* **NoData & Coastline Ringing:** [Photographic test suites](https://en.wikipedia.org/wiki/Standard_test_image) never carry sentinel holes (`-9999` or IEEE-754 `NaN`). Feed a DEM or ocean velocity field with `-9999` land masks into a naive DCT, wavelet, or spline codec, and the vertical step between `+12` and `-9999` triggers violent [Gibbs](https://en.wikipedia.org/wiki/Gibbs_phenomenon) ringing across an entire tile or corrupts lossless dictionary bounds with NaN propagation.
 * **Bit-Depth & Complex-Number Blindness:** `sRGB` `uint8` benchmarks tell you nothing about `int16` Hounsfield-unit CT scans (`[-1024, +3071]`), `uint16` 13-band Sentinel-2 scenes, `224`-band hyperspectral radiance cubes, `1`-bit CAD schematics, or `complex64` Single-Look Complex (SLC) SAR phase chips whose $I$ and $Q$ components look like zero-mean white Gaussian noise.
 * **Micro-Crop & Cache-Size Bias:** Benchmarking on $64 \times 64$ thumbnails fits entirely in L1/L2 CPU cache while starving LZ77's `32 KiB` sliding window and inflating per-chunk framing overhead by double digits.
 
 ::: {.callout-note title="Intuition Check"}
-Think of a compression benchmark corpus the way an aviation test pilot treats a flight envelope rather than a straight runway. Smooth `uint8` photographs test straight-and-level cruise in calm air. To trust a codec in production, you also need stall tests (white noise and 1-look SAR speckle), control-reversal tests (chroma subsampling grids and prime-period moire), structural load tests (`NaN` coastlines and IEEE-754 subnormals), and cross-wind tests (`int16`, `float64`, `complex64`, and 4D cubes).
+Think of a compression benchmark corpus the way an aviation test pilot treats a flight envelope rather than a straight runway. Smooth `uint8` photographs test straight-and-level cruise in calm air. To trust a codec in production, you also need stall tests ([white noise](https://en.wikipedia.org/wiki/White_noise) and 1-look SAR speckle), control-reversal tests (chroma subsampling grids and prime-period moire), structural load tests (`NaN` coastlines and IEEE-754 subnormals), and cross-wind tests (`int16`, `float64`, `complex64`, and 4D cubes).
 :::
 
 ### Quantifying What a Single-Domain Test Suite Misses
@@ -96,9 +96,9 @@ Notice how both `--profile=small` and `--profile=full` preserve identical `panel
 
 ## Extending Kurt Schwehr's 83-Panel `example_grid` to Multi-Dtype, Multi-Band, and 3D Cubes {#sec-ch24-extended-grid}
 
-Kurt Schwehr originally created `example_grid` in `schwehr/gdal-autotest2` [@ch24_schwehr_blog; @ch24_schwehr_repo] to audit **raster resampling kernels** (nearest neighbor, bilinear, cubic spline, Lanczos, mode, average) inside `GDAL`. An ideal resampling test image packs **83 orthogonal failure modes** into a single GeoTIFF across `14` rows (`0`..`13`) and `6` columns (leaving `(12, 5)` empty), bounded in $[-1000, +1000]$ with `NoData` isolated strictly to Row `13` so guard bands (`100` px) prevent kernel bleed across neighboring probes.
+Kurt Schwehr originally created `example_grid` in `schwehr/gdal-autotest2` [@ch24_schwehr_blog; @ch24_schwehr_repo] to audit **raster resampling kernels** (nearest neighbor, bilinear, cubic spline, Lanczos, mode, average) inside `GDAL`. An ideal resampling test image packs **83 orthogonal failure modes** into a single [GeoTIFF](https://en.wikipedia.org/wiki/GeoTIFF) across `14` rows (`0`..`13`) and `6` columns (leaving `(12, 5)` empty), bounded in $[-1000, +1000]$ with `NoData` isolated strictly to Row `13` so guard bands (`100` px) prevent kernel bleed across neighboring probes.
 
-When we pivot from *resampling* to *compression*, most of those 83 panels already stress critical codec behaviors—calibration ties, Voronoi categorical regions, fine/coarse checkerboards, Siemens stars, USAF-1951 bars, 1-px impulses, terraced cones, Perlin/simplex noise, Landsat coastal texture, crisp/antialiased typography, and coastline `NoData` masks. Yet a pure resampling grid lacks three dimensions central to modern compression:
+When we pivot from *resampling* to *compression*, most of those 83 panels already stress critical codec behaviors—calibration ties, Voronoi categorical regions, fine/coarse checkerboards, Siemens stars, USAF-1951 bars, 1-px impulses, terraced cones, [Perlin](https://en.wikipedia.org/wiki/Perlin_noise)/simplex noise, Landsat coastal texture, crisp/antialiased typography, and coastline `NoData` masks. Yet a pure resampling grid lacks three dimensions central to modern compression:
 1. **Explicit Compressor & Predictor Traps (Rows `14`–`16`, `18` new panels):** Resampling never cared whether a float was IEEE-754 subnormal (`1e-42`), signed `-0.0`, quadratic vs. cubic smooth, or repeating across `32`-px LZ tiles.
 2. **Heterogeneous Numeric Types (`GRID_DTYPES`):** Compression behavior changes drastically across `uint8`, `int16`, `float32`, `float64`, `complex64`, 3-band `uint8_rgb`, and 8-band `uint16_spectral`, plus a 3D spatiotemporal `float32` diagnostic cube (`example_grid_cube3d_float32.npy`).
 3. **Public Redistribution Hygiene:** The original `example_grid` `(12, 3)` slot included a proprietary logo (`img_ee_logo`) unsuitable for open redistribution; our offline `Assets` loader synthesizes a clean geometric globe/terrain RGBA emblem in pure Pillow vector primitives while preserving the panel slot layout and bounding geometry.
@@ -120,7 +120,7 @@ When we pivot from *resampling* to *compression*, most of those 83 panels alread
 | `8` | `terrain` | `terrain_mountains`, `terrain_pits`, `terrain_ridges_valleys`, `terrain_saddle`, `terrain_monkey_saddle`, `terrain_peaks` | Realistic smooth topography testing `LERC`, `ZFP`, `SZ3` spline predictors, and terrain slope/aspect metrics |
 | `9` | `terraces` | `terrace_cone`, `terrace_peaks`, `terrace_spiral`, `terrace_sinuous`, `terrace_fine`, `terrace_soft_vs_sharp` | Mixed piecewise-smooth + quantized step plateaus stressing hybrid `DPCM` and `VarDCT`/Modular codecs |
 | `10` | `slopes` | `slope_x`, `slope_y`, `slope_diagonal`, `slope_gentle`, `slope_sawtooth`, `slope_cone_bowl` | Exact first-order constant gradients (exact zero residual under linear predictors except boundary wraps) |
-| `11` | `noise` | `noise_uniform`, `noise_biased`, `noise_gaussian`, `noise_perlin`, `noise_simplex`, `noise_salt_pepper` | Entropy floor bounds (incompressible white noise vs. smooth coherent procedural fBm noise) |
+| `11` | `noise` | `noise_uniform`, `noise_biased`, `noise_gaussian`, `noise_perlin`, `noise_simplex`, `noise_salt_pepper` | Entropy floor bounds (incompressible white noise vs. smooth coherent procedural [fBm](https://en.wikipedia.org/wiki/Fractional_Brownian_motion) noise) |
 | `12` | `imagery` | `img_cat`, `img_text_google_binary`, `img_text_google_aa`, `img_ee_logo`, `img_landsat` | Mixed natural photo (`chelsea`), crisp/antialiased Roboto typography, RGBA vector logo, panchromatic satellite chip |
 | `13` | `nodata` | `nodata_holes_on_ramp`, `nodata_random_masks`, `nodata_lines_checker`, `nodata_step_gaps`, `nodata_coastline`, `nodata_categorical` | Sentinel/mask robustness (`255`, `-9999`, `NaN`, `65535`): exposes `NaN` block poisoning and boundary blur |
 | `14` | `quant_predictor` | `quant_poly_linear_quad`, `quant_poly_cubic`, `quant_hdr_exponential`, `quant_ieee754_subnormal`, `quant_prime_period`, `quant_sparse_islands` | Polynomial residual orders (`2nd`/`3rd`), $10^{-6}\dots 10^6$ exponential range, subnormals/`-0.0`, prime periods `(3..19)` |
@@ -172,7 +172,7 @@ While `00_synthetic_grid` isolates individual mathematical phenomena one panel a
 | `12` | `12_maps_charts_weather` — Topo, nautical, radar, NLCD | `4` (`11.00 MiB`) | `1024^2` (`uint8` indexed, RGB, RGBA) | USGS Topo, NOAA ENC, NEXRAD, NLCD land cover | Discrete legends, fine contour lines, and alpha overlays expose blurring and label mixing |
 | `13` | `13_vector_roads` — Rasterized vector networks | `2` (`4.00 MiB`) | `1024^2x3` (`uint8`), `1024^2` (`uint8`) | OpenStreetMap antialiased & aliased road masks | Thin 1–3 px diagonal networks challenge `4x4` / `8x8` block transforms and `4:2:0` chroma |
 | `14` | `14_ocean_flow_hycom` — Masked 4D ocean fields | `4` (`64.00 MiB`) | `16x16x128^2` (`float32` $u,v,T,S$, `NoData=NaN`) | HYCOM Global 4D Reanalysis [@ch24_hycom] | Land-mask `NaN` coastlines break dense `ZFP`/`SZ3`/`SPERR` blocks without harmonic inpainting |
-| `15` | `15_medical_imaging` — X-ray, 3D MRI/CT, pathology | `4` (`21.00 MiB`) | `1024^2` (`uint16`), `64x256^2` (`int16`), `1024^2x3` (`uint8`) | TCIA DICOM [@ch24_tcia], Shepp-Logan [@ch24_shepp1974] | Sharp bone/lung/soft-tissue HU jumps (`-1024..+3071`) + subtle lesion contrast preservation |
+| `15` | `15_medical_imaging` — X-ray, 3D MRI/CT, pathology | `4` (`21.00 MiB`) | `1024^2` (`uint16`), `64x256^2` (`int16`), `1024^2x3` (`uint8`) | TCIA DICOM [@ch24_tcia], [Shepp-Logan](https://en.wikipedia.org/wiki/Shepp%E2%80%93Logan_phantom) [@ch24_shepp1974] | Sharp bone/lung/soft-tissue HU jumps (`-1024..+3071`) + subtle lesion contrast preservation |
 
 : Complete 15-category benchmark domain taxonomy materialized in `bench/cache/full_corpus/corpus_manifest.json`. {#tbl-ch24-15-domains}
 
@@ -199,7 +199,7 @@ where $s_0 = 559677208$ (`DEFAULT_SEED`). Because `CRC32` depends solely on the 
 
 ### Invariant 2: Dual Payload + Container SHA-256 Checksums
 
-Containers lie silently when versions drift. A GeoTIFF written with `GDAL 3.13.2` `ZSTD` level `9` today and `libtiff 4.8` tomorrow may yield slightly different container bytes (`file_sha256`) even when every decoded pixel matches identically (`data_sha256`). Therefore `bench/corpus/manifest.py` records **both** RFC 6234 SHA-256 digests [@ch24_rfc6234]:
+Containers lie silently when versions drift. A GeoTIFF written with `GDAL 3.13.2` `ZSTD` level `9` today and `libtiff 4.8` tomorrow may yield slightly different container bytes (`file_sha256`) even when every decoded pixel matches identically (`data_sha256`). Therefore `bench/corpus/manifest.py` records **both** RFC 6234 [SHA-256](https://en.wikipedia.org/wiki/SHA-2) digests [@ch24_rfc6234]:
 * **`data_sha256`:** Computed across raw uncompressed raster strips via `_sha256_gdal_raster()` (or `.tobytes()` for `.npy` payloads), proving pixel-level identity across OSes and GDAL/Zstd upgrades.
 * **`file_sha256`:** Computed over serialized container bytes on disk (`sha256_file()`), allowing `verify_corpus_manifest()` to detect truncated downloads, stray edits, or missing files in milliseconds before launching multi-hour codec runs.
 
@@ -304,6 +304,16 @@ Inspect `/tmp/corpus_smoke/corpus_manifest.json` afterward to compare every data
 
 5. **Designing Row `17` Without Breaking Determinism:** Design a 6-panel Row `17` (`nodata_float_extended`) testing `NaN` payloads (quiet vs. signaling `NaN` bit patterns), `+Inf`/`-Inf` spikes, decimal price-tick quantization (`0.01` steps in `float64`), Hilbert-sorted vs. row-major sparse grids, and mixed integer-float channels. Implement its generators with `panel_rng(DEFAULT_SEED, panel_id)` and prove empirically that Rows `0`–`16` keep identical `data_sha256` digests.
 6. **Out-of-Core Streaming Manifest Verification:** Standard `hashlib.sha256(path.read_bytes())` fails or swaps when a multi-terabyte dataset exceeds host RAM. Analyze `_sha256_gdal_raster()` in `make_synthetic_grid.py` (which streams `512`-row strips) and generalize it to stream arbitrary `4D` Zarr/HDF5 chunks in bounded `< 64 MiB` RAM while remaining invariant to chunk-size layout changes.
+
+## Recommended Videos {#sec-ch24-videos}
+
+The following external videos offer visual walkthroughs and technical talks related to this chapter's topics (supplementary material; normative definitions remain in the primary references below):
+
+- [**I.5: Perlin Noise - The Nature of Code**](https://www.youtube.com/watch?v=8ZEMLCnn8v0) (*The Coding Train*) — Explains coherent Perlin gradient noise and contrasts its smooth spatial correlation with uncorrelated white noise.
+- [**How Can Randomness Have a Color? The Math of White, Pink and Brown Noise**](https://www.youtube.com/watch?v=l1ejHxiXYMI) (*Full Volume Life*) — Walks through the spectral power-law math distinguishing white, pink (1/f), and Brownian (1/f^2) noise processes.
+- [**Compressing Output - Mastering GDAL Tools**](https://www.youtube.com/watch?v=9iG7uormxPk) (*Spatial Thoughts*) — Demonstrates tiled GeoTIFF compression trade-offs, CPU overhead, and size savings in GDAL.
+- [**Chroma Subsampling & Bit-Depth EXPLAINED (8-Bit vs 10-Bit, 4:2:0 vs 4:2:2 vs 4:4:4)**](https://www.youtube.com/watch?v=a7ePgZ0p2xM) (*LensProToGo*) — Visualizes 4:2:0 versus 4:4:4 chroma subsampling and bit-depth tradeoffs, clarifying why 4:2:0 degrades sharp color edges.
+- [**10. Subnormal / Denormal numbers - Audio Number Formats**](https://www.youtube.com/watch?v=Eq_iu3zQJeE) (*Akash Murthy*) — Explains IEEE-754 subnormal floating-point numbers near zero and why edge-case exponent regimes matter in numerical pipelines.
 
 ## References {#sec-ch24-sources}
 

@@ -3,7 +3,7 @@ title: "Bi-Level, Document, Line-Art, and Palette Codecs"
 subtitle: "Part IV — Major Raster Image Compression Algorithms in Use"
 ---
 
-**In this chapter.** Photographs vary smoothly across shades of light, but a huge share of the world's most critical rasters—architectural CAD blueprints, scanned engineering plans, nautical charts, categorical land-cover maps, desktop screenshots, and user-interface icons—are fundamentally *discrete*: flat runs of pure color, razor-sharp 1-pixel edges, repeated typographic glyphs, and sparse indexed palettes. Compressing these images with smooth wavelets or `8×8` DCTs smears crisp strokes into ringing halos while failing to match the ratios of simple run-length or dictionary schemes. Starting from physical intuition and tracing a complete byte-for-byte `QOI` encoding by hand, this chapter dissects `PackBits`, `CCITT Group 3` (`T.4` MH/MR) and `Group 4` (`T.6` MMR), `JBIG` (`T.82`), `JBIG2` (`T.88`) symbol matching, `GIF89a` (`LZW`), `PNG` Third Edition (scanline filters `0..4`, `Adam7`, `cICP`/`mDCV`/`APNG`), `WebP` lossless (`VP8L`), and `QOI`. Relevant to **Track A (Zero-to-Practitioner)**, **Track D (Security & Preservation)**, and **Track E (Full Reference)**.
+**In this chapter.** Photographs vary smoothly across shades of light, but a huge share of the world's most critical rasters—architectural CAD blueprints, scanned engineering plans, nautical charts, categorical land-cover maps, desktop screenshots, and user-interface icons—are fundamentally *discrete*: flat runs of pure color, razor-sharp 1-pixel edges, repeated typographic glyphs, and sparse indexed palettes. Compressing these images with smooth wavelets or `8×8` DCTs smears crisp strokes into ringing halos while failing to match the ratios of simple [run-length](https://en.wikipedia.org/wiki/Run-length_encoding) or dictionary schemes. Starting from physical intuition and tracing a complete byte-for-byte `QOI` encoding by hand, this chapter dissects `PackBits`, `CCITT Group 3` (`T.4` MH/MR) and `Group 4` (`T.6` MMR), `JBIG` (`T.82`), `JBIG2` (`T.88`) symbol matching, `GIF89a` (`LZW`), `PNG` Third Edition (scanline filters `0..4`, `Adam7`, `cICP`/`mDCV`/`APNG`), `WebP` lossless (`VP8L`), and `QOI`. Relevant to **Track A (Zero-to-Practitioner)**, **Track D (Security & Preservation)**, and **Track E (Full Reference)**.
 
 ## Core Intuition: Exploiting Sparsity, Runs, and Repeated Glyphs {#sec-ch13-intuition}
 
@@ -11,9 +11,9 @@ Imagine faxing an architectural floor plan across a telephone line in 1980, or s
 
 Why do classic photographic transforms struggle here? A `1`-pixel step edge between `0` and `255` has infinite bandwidth—its Discrete Cosine Transform or Daubechies wavelet spreads energy across every high-frequency coefficient, forcing lossy encoders to spend huge bitrates or blur the line into gray fog. By contrast, bi-level, line-art, and palette codecs replace smooth frequency approximation with four discrete modeling strategies:
 
-1. **1D and 2D Run-Length / Transition Coding (`PackBits`, `CCITT T.4`, `T.6`):** Instead of encoding every white pixel individually, transmit how many white pixels occur before the next black pixel—or even better, encode only where a black/white boundary shifts left or right relative to the scanline immediately above it!
-2. **2D Context & Symbol Dictionaries (`JBIG`, `JBIG2`):** Predict each bit from a causal neighborhood template of surrounding pixels (`JBIG`), or segment repeating letters into a shared glyph dictionary and transmit `(symbol_ID, x, y)` coordinates (`JBIG2`)—achieving **`2×–5×` higher compression** on text pages than `CCITT Group 4`, unless lossy symbol matching crosses the fatal threshold into digit substitution.
-3. **Byte-Stream Scanline Filtering + LZ77 (`PNG`, `GIF`):** Subtract spatial neighbors (`Left`, `Up`, `Average`, `Paeth`) per scanline so flat rectangles turn into runs of `0x00` bytes, then let `DEFLATE` collapse repeated patterns (`PNG`).
+1. **1D and 2D Run-Length / Transition Coding ([`PackBits`](https://en.wikipedia.org/wiki/PackBits), `CCITT T.4`, `T.6`):** Instead of encoding every white pixel individually, transmit how many white pixels occur before the next black pixel—or even better, encode only where a black/white boundary shifts left or right relative to the scanline immediately above it!
+2. **2D Context & Symbol Dictionaries ([`JBIG`](https://en.wikipedia.org/wiki/JBIG), [`JBIG2`](https://en.wikipedia.org/wiki/JBIG2)):** Predict each bit from a causal neighborhood template of surrounding pixels (`JBIG`), or segment repeating letters into a shared glyph dictionary and transmit `(symbol_ID, x, y)` coordinates (`JBIG2`)—achieving **`2×–5×` higher compression** on text pages than [`CCITT Group 4`](https://en.wikipedia.org/wiki/Group_4_compression), unless lossy symbol matching crosses the fatal threshold into digit substitution.
+3. **Byte-Stream Scanline Filtering + LZ77 (`PNG`, `GIF`):** Subtract spatial neighbors (`Left`, `Up`, `Average`, `Paeth`) per scanline so flat rectangles turn into runs of `0x00` bytes, then let [`DEFLATE`](https://en.wikipedia.org/wiki/Deflate) collapse repeated patterns (`PNG`).
 4. **Pixel-Memory Hash & Micro-Delta Opcodes (`QOI`, `WebP` Lossless):** Maintain a tiny rolling cache of recently seen RGBA colors and emit 1-byte opcodes (`INDEX`, `DIFF`, `LUMA`, `RUN`, plus `RGB`/`RGBA` literals) whenever pixels repeat, step by 1–2 counts, or match a recent palette color—trading file size (`QOI` output averages about `16%` larger than `libpng` across its author's 2,879-image benchmark, from `6%` smaller to `67%` larger depending on the image category) for `20×–50×` faster encoding and `3×–4×` faster decoding than `libpng` [@ch13_szablewski_qoi; @ch13_qoi_benchmark]!
 
 ::: {.callout-note title="Intuition Check"}
@@ -22,7 +22,7 @@ Think of **line-art and UI compression** as giving directions along a city stree
 
 ## Worked Example: Hand-Tracing `QOI` Byte Opcodes on a `4×2` RGBA Patch {#sec-ch13-worked}
 
-The **Quite OK Image Format (`QOI`)** [@ch13_szablewski_qoi] fits its entire specification on a single page and its clean-room encoder/decoder in roughly 300 lines of C. Let us encode a concrete $4 \times 2$ `uint8` RGBA UI patch (`32` raw bytes) entirely by hand and verify every single output byte against [`code/ch13/qoi_trace.py`](../../code/ch13/qoi_trace.py).
+The **[Quite OK Image Format](https://en.wikipedia.org/wiki/QOI_%28image_format%29) (`QOI`)** [@ch13_szablewski_qoi] fits its entire specification on a single page and its clean-room encoder/decoder in roughly 300 lines of C. Let us encode a concrete $4 \times 2$ `uint8` RGBA UI patch (`32` raw bytes) entirely by hand and verify every single output byte against [`code/ch13/qoi_trace.py`](../../code/ch13/qoi_trace.py).
 
 Consider this $4 \times 2$ RGBA patch (row-major scan order, `8` pixels total):
 
@@ -97,7 +97,7 @@ When rasters step beyond `1`-bit monochrome to indexed palettes (`2..256` colors
 
 ### `GIF89a` (`LZW` + Indexed Palette Traps)
 
-Published by CompuServe in 1987/1989 [@ch13_gif89a], **GIF89a** supports up to `256` RGB entries (`8`-bit palette) plus a single `1`-bit transparent color index (`Graphic Control Extension`). Pixel indices are compressed with variable-width **Lempel-Ziv-Welch (`LZW`)**, starting at code width `min_code_size + 1` (minimum `3` bits for 1-bit palettes) and growing up to **`12` bits (`4,096` dictionary entries)**, with explicit $\mathrm{Clear} = 2^{\text{min\_code\_size}}$ and $\mathrm{EOI} = \mathrm{Clear} + 1$ control codes packed **LSB-first** into sub-blocks of at most `255` bytes each. Notice how `GIF` handles palette color limits on 24-bit photos: each frame must undergo color quantization (median-cut or octree) down to 256 entries, optionally paired with spatial dithering.
+Published by CompuServe in 1987/1989 [@ch13_gif89a], **[GIF89a](https://en.wikipedia.org/wiki/GIF)** supports up to `256` RGB entries (`8`-bit palette) plus a single `1`-bit transparent color index (`Graphic Control Extension`). Pixel indices are compressed with variable-width **[Lempel-Ziv-Welch](https://en.wikipedia.org/wiki/Lempel%E2%80%93Ziv%E2%80%93Welch) (`LZW`)**, starting at code width `min_code_size + 1` (minimum `3` bits for 1-bit palettes) and growing up to **`12` bits (`4,096` dictionary entries)**, with explicit $\mathrm{Clear} = 2^{\text{min\_code\_size}}$ and $\mathrm{EOI} = \mathrm{Clear} + 1$ control codes packed **LSB-first** into sub-blocks of at most `255` bytes each. Notice how `GIF` handles palette color limits on 24-bit photos: each frame must undergo color quantization (median-cut or octree) down to 256 entries, optionally paired with spatial dithering.
 
 Two severe limitations restrict `GIF` to legacy animations and tiny icons today:
 1. **No Spatial Filter Before LZW:** Because `GIF` runs `LZW` directly on raw 1D palette indices without `PNG`-style spatial prediction, even a smooth gradient quantized to a 256-entry palette (especially with Floyd-Steinberg error-diffusion dithering!) destroys repeated strings and inflates `GIF` file sizes far beyond `PNG`.
@@ -105,7 +105,7 @@ Two severe limitations restrict `GIF` to legacy animations and tiny icons today:
 
 ### `PNG` Third Edition (Scanline Filters `0..4`, `Adam7`, and HDR Chunks)
 
-**Portable Network Graphics (`PNG`)** (`RFC 2083` [@ch13_boutell1997] and the **W3C PNG Specification Third Edition** [@ch13_w3c_png3]) wraps chunked payloads (`89 50 4E 47 0D 0A 1A 0A` signature; `IHDR`, `PLTE`, `IDAT`, `IEND`) protected by per-chunk `CRC-32` checksums. It supports `1, 2, 4, 8, 16` bits per channel across grayscale, RGB, indexed palette, grayscale+alpha, and RGBA.
+**[Portable Network Graphics](https://en.wikipedia.org/wiki/PNG) (`PNG`)** (`RFC 2083` [@ch13_boutell1997] and the **W3C PNG Specification Third Edition** [@ch13_w3c_png3]) wraps chunked payloads (`89 50 4E 47 0D 0A 1A 0A` signature; `IHDR`, `PLTE`, `IDAT`, `IEND`) protected by per-chunk `CRC-32` checksums. It supports `1, 2, 4, 8, 16` bits per channel across grayscale, RGB, indexed palette, grayscale+alpha, and RGBA.
 
 Inside `IDAT`, `PNG` first runs a **per-scanline byte-wise predictor** (prepending `1` filter-type byte `0..4` to every row) before handing the filtered byte stream to `zlib`/`DEFLATE` (`RFC 1951` [@ch13_rfc1951]):
 
@@ -139,7 +139,7 @@ While `PNG` remains universally supported, its byte-oriented scanline filters an
 
 ### `WebP` Lossless (`VP8L`) — Maximum Density for Web UI & Sprites
 
-Inside WebP's `RIFF` container (`WEBP` + `VP8L` chunk [@ch13_webp_riff; @ch13_webp_lossless], starting with signature byte `0x2F`), **VP8L** applies a cascade of up to **four** reversible image transforms (signaled via a 2-bit transform header `0..3`) before entropy coding:
+Inside [WebP](https://en.wikipedia.org/wiki/WebP)'s `RIFF` container (`WEBP` + `VP8L` chunk [@ch13_webp_riff; @ch13_webp_lossless], starting with signature byte `0x2F`), **VP8L** applies a cascade of up to **four** reversible image transforms (signaled via a 2-bit transform header `0..3`) before entropy coding:
 
 1. **Predictor Transform (`14` spatial modes):** Divides the image into $2^k \times 2^k$ blocks and picks the best ARGB spatial predictor (`Black`, `L`, `T`, `TR`, `TL`, `Average`, `ClampAddSubtractFull`, etc.) per block.
 2. **Cross-Color (Color-Space) Transform:** Decorrelates RGB channels locally per block using integer multipliers $R \leftarrow R - \text{round}(g_{\text{to\_r}} \cdot G)$ and $B \leftarrow B - \text{round}(g_{\text{to\_b}} \cdot G + r_{\text{to\_b}} \cdot R)$—a huge win over `PNG`, which leaves R, G, and B channels un-decorrelated!
@@ -242,6 +242,15 @@ Try generating a `512×512` synthetic UI screenshot (solid background + colored 
 
 6. **`QOI` Hash Function Properties:** Examine `QOI`'s 64-entry hash $h(r,g,b,a) = (3r + 5g + 7b + 11a) \bmod 64$. Explain why prime odd multipliers `{3, 5, 7, 11}` ensure uniform single-channel coverage modulo $64$, yet construct a large family of distinct opaque RGB colors $(r, g, b, 255)$ that collide into the exact same slot `0`.
 7. **2D `MMR` Coding Efficiency Bound:** Consider a $W \times H$ binary image containing a single diagonal `1`-pixel black line of slope $1$ (`x[r, r] = 1`, `0` elsewhere). Compute the exact bit cost per scanline under `CCITT T.4` 1D `MH` vs. `CCITT T.6` 2D `MMR` (`V_R(1)` mode), and show why `T.6` drops from $O(\log_2 W)$ bits/row to $O(1)$ bits/row asymptotically.
+
+## Recommended Videos {#sec-ch13-videos}
+
+The following external videos offer visual walkthroughs and technical talks related to this chapter's topics (supplementary material; normative definitions remain in the primary references below):
+
+- [**Run Length Encoding Explained | Simple Compression Tutorial**](https://www.youtube.com/watch?v=h-TGpvQYyDI) (*Baa Code Education*) — Explains run-length encoding on pixel grids and shows how repeated values collapse in early image and fax formats.
+- [**How GIF Works | GIF Compression Explained In 3 Minutes**](https://www.youtube.com/watch?v=KCMu31BJiFg) (*CSRocks*) — Overviews GIF indexed color palettes and how LZW dictionary coding compresses palette pixel indices.
+- [**How PNG Works: Compromising Speed for Quality**](https://www.youtube.com/watch?v=EFUYNoFRHQI) (*Reducible*) — Breaks down PNG scanline filtering, DEFLATE compression, and how QOI trades compression ratio for encoding speed.
+- [**QOI - Quite OK Image Compression in O(n) Time!**](https://www.youtube.com/watch?v=JJ4EYYlNNik) (*Bits inside by René Rebe*) — Walks through QOI's byte-aligned opcodes, 64-entry running color index, and compact single-page specification.
 
 ## References {#sec-ch13-references}
 

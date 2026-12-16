@@ -9,13 +9,13 @@ subtitle: "Part V — Multidimensional Matrices, Scientific Arrays, and Tensor C
 
 Imagine recording hourly sea-surface temperatures across an ocean basin as 32-bit IEEE-754 single-precision floats (`float32`): `14.5021 °C`, `14.5089 °C`, `14.5143 °C`, `14.5207 °C`. To a human physicist, those numbers barely change—they hover smoothly near `14.5 °C` with predictable slopes. You pass the raw array into `gzip` or `zstd` expecting a crisp $10\times$ reduction, and get back **`1.27×`**. What happened?
 
-The culprit is **strided byte misalignment mixed with low-order mantissa noise**. Recall from Chapter 4 and the IEEE-754 specification [@ch21_ieee754_2019] that a `float32` value packs three heterogeneous bit fields into 4 consecutive bytes:
+The culprit is **strided byte misalignment mixed with low-order mantissa noise**. Recall from Chapter 4 and the [IEEE-754](https://en.wikipedia.org/wiki/IEEE_754) specification [@ch21_ieee754_2019] that a `float32` value packs three heterogeneous bit fields into 4 consecutive bytes:
 
 * **1 sign bit** (bit 31),
 * **8 exponent bits** (bits 30–23, biased by 127),
-* **23 significand (mantissa) bits** (bits 22–0, where bit 0 is $2^{-23} \approx 1.19 \times 10^{-7}$ relative precision).
+* **23 [significand](https://en.wikipedia.org/wiki/Significand) (mantissa) bits** (bits 22–0, where bit 0 is $2^{-23} \approx 1.19 \times 10^{-7}$ relative precision).
 
-In memory (little-endian x86-64/ARM64 order, LSB first), those 4 bytes sit interleaved per element:
+In memory ([little-endian](https://en.wikipedia.org/wiki/Endianness) x86-64/ARM64 order, LSB first), those 4 bytes sit interleaved per element:
 
 $$
 \underbrace{B_0^{(0)}\, B_1^{(0)}\, B_2^{(0)}\, B_3^{(0)}}_{\text{float }0}\;\;
@@ -23,7 +23,7 @@ $$
 \underbrace{B_0^{(2)}\, B_1^{(2)}\, B_2^{(2)}\, B_3^{(2)}}_{\text{float }2}\;\dots
 $$
 
-Even when every temperature in your array lies between `14.0` and `15.0`—meaning the sign bit (`0`) and all 8 exponent bits (`10000010` for $2^3$) are **100% identical** across millions of consecutive elements—the lowest bytes $B_0^{(i)}$ and $B_1^{(i)}$ hold least-significant mantissa bits dominated by floating-point rounding or sensor noise. Because a byte-level LZ77 matcher (`DEFLATE`, `LZ4`, `Zstandard`) searches for exact multi-byte substring repeats (`>= 3` or `>= 4` bytes long), those noisy trailing mantissa bytes break every 4-byte match! The first two bytes of each 4-byte float look random, so LZ77 emits literal tokens almost continuously.
+Even when every temperature in your array lies between `14.0` and `15.0`—meaning the sign bit (`0`) and all 8 exponent bits (`10000010` for $2^3$) are **100% identical** across millions of consecutive elements—the lowest bytes $B_0^{(i)}$ and $B_1^{(i)}$ hold least-significant mantissa bits dominated by floating-point rounding or sensor noise. Because a byte-level [LZ77](https://en.wikipedia.org/wiki/LZ77_and_LZ78) matcher (`DEFLATE`, `LZ4`, `Zstandard`) searches for exact multi-byte substring repeats (`>= 3` or `>= 4` bytes long), those noisy trailing mantissa bytes break every 4-byte match! The first two bytes of each 4-byte float look random, so LZ77 emits literal tokens almost continuously.
 
 ::: {.callout-note title="Intuition Check"}
 **Three Ways to Rescue Floating-Point Compression.** To compress scientific floats losslessly, an algorithm must attack the problem in one of three ways:
@@ -36,7 +36,7 @@ Even when every temperature in your array lies between `14.0` and `15.0`—meani
 
 ## Worked Example: Dissecting Mantissa Entropy and Comparing Lossless Float Codecs {#sec-ch21-worked}
 
-Let us inspect the actual bit-plane Shannon entropy of a smooth continuous `float32` physical field (`14.5 + 0.4 * sin(...)`, `32,768` samples = `131,072` bytes) versus a 2-decimal-rounded version (`np.round(..., 2)`) and pure `N(0, 1)` Gaussian noise, using `code/ch21/lossless_float_demo.py`.
+Let us inspect the actual bit-plane [Shannon entropy](https://en.wikipedia.org/wiki/Entropy_%28information_theory%29) of a smooth continuous `float32` physical field (`14.5 + 0.4 * sin(...)`, `32,768` samples = `131,072` bytes) versus a 2-decimal-rounded version (`np.round(..., 2)`) and pure `N(0, 1)` Gaussian noise, using `code/ch21/lossless_float_demo.py`.
 
 ### Step 1: Bit-Level Anatomy of Two Adjacent Temperatures
 
@@ -78,13 +78,13 @@ Look closely at three critical lessons hidden inside @tbl-ch21-demo:
 
 ## Blosc / Blosc2 and Bitshuffle: Cache-Blocked Transposition {#sec-ch21-blosc-bitshuffle}
 
-**Blosc** and its successor **Blosc2** [@blosc2repo] are meta-compressors explicitly engineered around CPU cache hierarchies rather than disk I/O alone. Their core insight is simple: modern RAM bandwidth ($\sim 25\text{--}100\text{ GB/s}$ per socket) is frequently slower than an L1/L2-resident SIMD shuffle + `LZ4` loop running across multiple CPU cores! If decompression fits inside the per-core L1 or L2 cache (`32 KiB`–`512 KiB`), compressed arrays can move *faster* from RAM into compute kernels than uncompressed arrays.
+**Blosc** and its successor **Blosc2** [@blosc2repo] are meta-compressors explicitly engineered around CPU cache hierarchies rather than disk I/O alone. Their core insight is simple: modern RAM bandwidth ($\sim 25\text{--}100\text{ GB/s}$ per socket) is frequently slower than an L1/L2-resident [SIMD](https://en.wikipedia.org/wiki/Single_instruction,_multiple_data) shuffle + `LZ4` loop running across multiple CPU cores! If decompression fits inside the per-core L1 or L2 cache (`32 KiB`–`512 KiB`), compressed arrays can move *faster* from RAM into compute kernels than uncompressed arrays.
 
 ### How `SHUFFLE` and `BITSHUFFLE` Work
 
 Given $N$ elements of `typesize` $= T$ bytes (e.g., $T=4$ for `float32`, $T=8$ for `float64`), Blosc2 partitions a chunk into cache-sized blocks and optionally applies a filter stack before invoking an inner codec (`BLOSCLZ`, `LZ4`, `LZ4HC`, `ZLIB`, or `ZSTD`, plus plug-in codecs such as `NDLZ`):
 
-* **`BLOSC_SHUFFLE` (`filter=1`)**: Transposes the $N \times T$ byte matrix into $T \times N$: all byte-0s (LSBs on little-endian x86/ARM) are stored contiguously, followed by all byte-1s, $\dots$, up to all byte-$(T-1)$s (MSBs holding sign and exponent). Implemented in C-Blosc2 with SSE2, AVX2, NEON, or AltiVec vector unpack instructions, `SHUFFLE` costs pennies in CPU cycles and pairs seamlessly with **Zstandard** (`RFC 8878`) [@ch21_rfc8878] or `LZ4`. Apache Parquet's `BYTE_STREAM_SPLIT` encoding is the same byte transposition under another name [@ch21_parquet_encodings].
+* **`BLOSC_SHUFFLE` (`filter=1`)**: Transposes the $N \times T$ byte matrix into $T \times N$: all byte-0s (LSBs on little-endian x86/ARM) are stored contiguously, followed by all byte-1s, $\dots$, up to all byte-$(T-1)$s (MSBs holding sign and exponent). Implemented in C-Blosc2 with SSE2, AVX2, NEON, or AltiVec vector unpack instructions, `SHUFFLE` costs pennies in CPU cycles and pairs seamlessly with [**Zstandard**](https://en.wikipedia.org/wiki/Zstd) (`RFC 8878`) [@ch21_rfc8878] or `LZ4`. [Apache Parquet](https://en.wikipedia.org/wiki/Apache_Parquet)'s `BYTE_STREAM_SPLIT` encoding is the same byte transposition under another name [@ch21_parquet_encodings].
 * **`BLOSC_BITSHUFFLE` (`filter=2`)** [@bitshufflerepo; @ch21_masui2015bitshuffle]: Generalizes transposition down to single **bits**, converting $N$ elements of $8T$ bits into $8T$ contiguous bit-planes of length $N/8$ bytes. The standalone Bitshuffle library and its HDF5 filter transpose within blocks of roughly `8 kB` so the work stays in the L1 cache; inside Blosc2 the transposition runs over each Blosc2 block. Why go from byte-level to bit-level? Because IEEE-754 exponents span bits `30..23` in `float32` and bits `62..52` (straddling bytes 7 and 6!) in `float64`. `BITSHUFFLE` isolates exact exponent and high-mantissa bit-planes even when fields cross byte boundaries, at a higher CPU transposition cost than byte `SHUFFLE` (the C-Blosc2 header describes it as "slower but *may* achieve better compression") [@blosc2repo].
 * **`BLOSC_DELTA` (`filter=3`) and `BLOSC_TRUNC_PREC` (`filter=4`)**: `DELTA` stores elementwise bitwise XOR-deltas (`src[i] ^ dref[i]`) against a reference block (best on monotonic integers/timestamps); `TRUNC_PREC` zeroes trailing mantissa bits (lossy preconditioning).
 
@@ -118,7 +118,7 @@ Developed by Lindstrom and Isenburg [@lindstrom2006fpzip], **FPZIP** operates on
    * `+1.0` (`0x3F800000`): flip MSB $\to$ `0xBF800000`.
    * `+2.0` (`0x40000000`): flip MSB $\to$ `0xC0000000`.
    Notice the magic of that two-branch mapping: `0x3FFFFFFF < 0x7FFFFFFF < 0x80000000 < 0xBF800000 < 0xC0000000`! Every finite float (and even `-0.0` vs `+0.0` and `NaN`s) now maps **1-to-1** onto an unsigned 32-bit integer whose ordering matches real-number order, so integer comparison and subtraction of mapped values behave monotonically across zero instead of jumping at the sign bit. Monotonic does not mean close, though: `-0.01` and `+0.01` still map about $2 \times 10^9$ integer steps apart, because nearly half of all `float32` bit patterns lie between them. FPZIP therefore evaluates the Lorenzo prediction in floating-point arithmetic (in its default build) and maps the prediction and the actual value separately before subtracting them. Pcodec uses the same bijection for its float latents [@pcodecformat].
-2. **Multidimensional Lorenzo Prediction**: On a 3D grid, FPZIP predicts voxel $u_{i,j,k}$ from its 7 causal decoded neighbors using the alternating-sign inclusion-exclusion **Lorenzo predictor** (Chapter 8):
+2. **Multidimensional Lorenzo Prediction**: On a 3D grid, FPZIP predicts voxel $u_{i,j,k}$ from its 7 causal decoded neighbors using the alternating-sign [inclusion-exclusion](https://en.wikipedia.org/wiki/Inclusion%E2%80%93exclusion_principle) **Lorenzo predictor** (Chapter 8):
 
    $$
    \hat{u}_{i,j,k} = u_{i-1,j,k} + u_{i,j-1,k} + u_{i,j,k-1} - u_{i-1,j-1,k} - u_{i-1,j,k-1} - u_{i,j-1,k-1} + u_{i-1,j-1,k-1}.
@@ -147,7 +147,7 @@ For each `float64`, FPC selects whichever predictor agrees on more leading bits 
    * `FloatQuant` (values share trailing zero mantissa bits, e.g., `float16` promoted to `float32` or `BitRound` outputs),
    * `Dict` (low-cardinality repeated values).
 2. **Numerical Delta Encoding**: Supports `NoOp`, `Consecutive` (higher-order differences up to order 7, ideal for smooth spatial/temporal fields), `Lookback` (matching repeated offsets), and `Conv1` (quantized linear autoregressive prediction).
-3. **Binning + 4-Way Interleaved `tANS`**: Partitions residual latents into power-of-two variable-width histogram **bins** $[L_b, L_b + 2^{k_b})$. The bin index $b$ is entropy-coded with **4-way interleaved tabled Asymmetric Numeral Systems (`tANS`)** (`ans_size_log <= 14`) for SIMD/ILP parallel decoding, while the exact within-bin offset (`k_b` bits) is packed tightly in little-endian bit streams.
+3. **Binning + 4-Way Interleaved `tANS`**: Partitions residual latents into power-of-two variable-width histogram **bins** $[L_b, L_b + 2^{k_b})$. The bin index $b$ is entropy-coded with **4-way interleaved tabled [Asymmetric Numeral Systems](https://en.wikipedia.org/wiki/Asymmetric_numeral_systems) (`tANS`)** (`ans_size_log <= 14`) for SIMD/ILP parallel decoding, while the exact within-bin offset (`k_b` bits) is packed tightly in little-endian bit streams.
 
 Let us trace a tiny concrete `Pcodec` (`FloatMult`) example by hand. Suppose a chunk contains temperatures `14.50, 14.51, 14.52, 14.51` (`float32`). First, `FloatMult` estimates the common base step $\delta \approx 0.01$ and maps each `float32` $x_i$ to $(k_i, \text{adj}_i)$ where $x_i = \text{round\_float}(k_i \cdot \delta) + \text{adj}_i$ (for `14.50`, $k_i = 1450$ and adjustment $\text{adj}_i = 0$ bits!). Next, `Consecutive` delta (order 1) converts `[1450, 1451, 1452, 1451]` into `[+1, +1, -1]` (shifted to unsigned deltas). Because `+1` and `-1` fall into narrow width-$2^0$ or $2^1$ bins, `tANS` encodes the bin IDs in about one bit per value and emits `0`–`1` offset bits. (The `0.19 bpv` in @tbl-ch21-demo came from the simpler `Classic` path noted earlier: the same first-order delta idea, applied directly to the ordered float latents of a signal whose deltas are almost all zero.) Even when $\text{adj}_i \ne 0$ due to IEEE-754 rounding jitter, `Pcodec` encodes those rare 1-ULP adjustments cleanly and stays 100% bit-exact.
 
@@ -170,7 +170,7 @@ Automated search can also design the pipeline itself. **SPDP** [@ch21_claggett20
 
 ### `Gorilla`, `Chimp`, and `ALP`
 
-Time-series monitoring databases and columnar scientific engines (Parquet, DuckDB, Vortex) rely on ultra-low-latency streaming float codecs:
+Time-series monitoring databases and columnar scientific engines (Parquet, [DuckDB](https://en.wikipedia.org/wiki/DuckDB), Vortex) rely on ultra-low-latency streaming float codecs:
 
 * **Gorilla** [@pelkonen2015gorilla] XORs consecutive `float64` values $v_t \oplus v_{t-1}$. If $0$, it writes a single `'0'` bit; otherwise `'1'` followed by either a `'0'` (reusing the previous leading/trailing zero window) or `'1'` plus 5 bits for leading zeros, 6 bits for meaningful-bit length, and the raw meaningful bits. Let us trace three 64-bit readings:
   1. $v_1 = v_0$: $v_1 \oplus v_0 = 0$ $\to$ emits **`0`** (`1 bit` total!).
@@ -316,6 +316,17 @@ Verify specifically how changing `filters=[blosc2.Filter.SHUFFLE]` to `filters=[
 ### Expert (Research & Mathematics)
 5. Prove that the 3D Lorenzo predictor (@eq-ch21-lorenzo) gives **exact zero prediction residual** ($u_{i,j,k} - \hat{u}_{i,j,k} = 0$) for any quadratic polynomial $f(x, y, z) = a_0 + a_1 x + a_2 y + a_3 z + a_4 x^2 + a_5 y^2 + a_6 z^2 + a_7 xy + a_8 xz + a_9 yz$ (and in fact any pairwise sum $g_{12}(x,y) + g_{13}(x,z) + g_{23}(y,z)$) evaluated on a uniform Cartesian lattice. What is the exact nonzero prediction residual for the trilinear cross-term $a_{10} xyz$ (with lattice spacings $\Delta x, \Delta y, \Delta z$), and why does that differ from 1D linear prediction?
 6. Suppose an ocean velocity array has 23 mantissa bits of `float32`, of which the lowest 11 bits carry white thermal sensor noise with Shannon entropy $H = 1.0$ bit/bit-plane. Derive an upper bound on the achievable **lossless** compression ratio, regardless of whether you use `Zstd`, `Bitshuffle`, `FPZIP`, or `Pcodec`. Compare this ceiling with `BitRound` (Chapter 22).
+
+---
+
+## Recommended Videos {#sec-ch21-videos}
+
+The following external videos offer visual walkthroughs and technical talks related to this chapter's topics (supplementary material; normative definitions remain in the primary references below):
+
+- [**Francesc Alted - Blosc2: Fast And Flexible Handling Of N-Dimensional and Sparse Datasets**](https://www.youtube.com/watch?v=AndTJvcs7Nw) (*PyData*) — Blosc2 creator Francesc Alted explains cache-blocked compression, filters, and high-throughput handling of multidimensional scientific arrays.
+- [**ALP: Adaptive Lossless floating-Point Compression - Leonardo Kuffó (CWI)**](https://www.youtube.com/watch?v=GKG5b04o5Yc) (*DSDSD - Dutch Seminar on Data Systems Design*) — Leonardo Kuffó presents the ALP algorithm for converting decimal-origin floating-point values into bit-exact packed integers without division.
+- [**Designing Data Compression Solutions - EE274, Yann Collet (Meta), L10 (Guest Lecture)**](https://www.youtube.com/watch?v=G5n37deW3uw) (*encode84*) — Stanford EE274 guest lecture by Zstandard creator Yann Collet on engineering fast, modern lossless compression pipelines.
+- [**Floating Point Numbers - Computerphile**](https://www.youtube.com/watch?v=PZRI1IfStY0) (*Computerphile*) — Explains binary IEEE-754 floating-point representation, exponents, and mantissas that govern lossless numerical compression behavior.
 
 ---
 

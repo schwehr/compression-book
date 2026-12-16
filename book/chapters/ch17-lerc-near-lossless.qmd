@@ -7,7 +7,7 @@ subtitle: "Part IV — Major Raster Image Compression Algorithms in Use"
 
 ## Core Intuition: Guaranteeing Maximum Pointwise Error (`MAX_Z_ERROR`) {#sec-ch17-intuition}
 
-Imagine you have a global airborne lidar Digital Elevation Model (DEM) stored in 32-bit IEEE-754 floating point (`float32`), where every pixel records ground height in meters to roughly seven significant digits (`1222.2943 m`). Physically, your lidar survey has a vertical instrument uncertainty of $\pm 0.15\text{ m}$—those last four decimal digits (`...2943`) are pure sensor noise! Yet if you hand that `float32` raster to a strictly lossless compressor (`LZW`, `DEFLATE`, or `ZSTD` even with `PREDICTOR=3`), the compressor must preserve every single random mantissa bit faithfully, yielding sluggish compression ratios around $1.1\times\text{–}1.5\times$.
+Imagine you have a global airborne [lidar](https://en.wikipedia.org/wiki/Lidar) [Digital Elevation Model](https://en.wikipedia.org/wiki/Digital_elevation_model) (DEM) stored in 32-bit [IEEE-754](https://en.wikipedia.org/wiki/IEEE_754) floating point (`float32`), where every pixel records ground height in meters to roughly seven significant digits (`1222.2943 m`). Physically, your lidar survey has a vertical instrument uncertainty of $\pm 0.15\text{ m}$—those last four decimal digits (`...2943`) are pure sensor noise! Yet if you hand that `float32` raster to a strictly lossless compressor (`LZW`, `DEFLATE`, or `ZSTD` even with `PREDICTOR=3`), the compressor must preserve every single random [mantissa](https://en.wikipedia.org/wiki/Significand) bit faithfully, yielding sluggish compression ratios around $1.1\times\text{–}1.5\times$.
 
 On the other hand, if you hand that `float32` DEM to a Human Visual System (HVS) lossy codec like `JPEG` or lossy `JPEG 2000`, two disasters occur:
 
@@ -21,10 +21,10 @@ $$|\hat{x}_i - x_i| \le \text{MaxZError}$$ {#eq-ch17-bound}
 while every invalid/`NoData` pixel is tracked in an exact 1-bit validity mask so sentinel boundaries **never** leak into valid measurements.
 
 ::: {.callout-note title="Intuition Check"}
-Think of error-bounded quantization like rounding survey measurements to the nearest centimeter on a ruler when your laser scanner is only accurate to $\pm 10\text{ cm}$. Instead of storing 32 bits of chaotic sub-millimeter digits for every elevation cell, you divide each small $8 \times 8$ tile's local elevation span $[\min, \max]$ into evenly spaced steps of width $2\epsilon$. If a tile spans $10\text{ m}$ and $\epsilon = 0.01\text{ m}$, you only need $10 / 0.02 = 500$ distinct steps—which fit in just **9 bits per pixel** instead of 32 bits—while still guaranteeing that no pixel is ever off by more than $1\text{ cm}$!
+Think of error-bounded [quantization](https://en.wikipedia.org/wiki/Quantization_%28signal_processing%29) like rounding survey measurements to the nearest centimeter on a ruler when your laser scanner is only accurate to $\pm 10\text{ cm}$. Instead of storing 32 bits of chaotic sub-millimeter digits for every elevation cell, you divide each small $8 \times 8$ tile's local elevation span $[\min, \max]$ into evenly spaced steps of width $2\epsilon$. If a tile spans $10\text{ m}$ and $\epsilon = 0.01\text{ m}$, you only need $10 / 0.02 = 500$ distinct steps—which fit in just **9 bits per pixel** instead of 32 bits—while still guaranteeing that no pixel is ever off by more than $1\text{ cm}$!
 :::
 
-Esri's open-source **LERC** (*Limited Error Raster Compression*) [@ch17_esri_lerc_repo] brings this exact contract natively into `libtiff`, `GDAL` (`GTiff` and Cloud Optimized GeoTIFF `COG`), and web/cloud GIS ecosystems, supporting every scalar raster data type from `int8` and `uint16` through `float32` and `float64`.
+[Esri](https://en.wikipedia.org/wiki/Esri)'s open-source **LERC** (*Limited Error Raster Compression*) [@ch17_esri_lerc_repo] brings this exact contract natively into `libtiff`, `GDAL` (`GTiff` and Cloud Optimized [GeoTIFF](https://en.wikipedia.org/wiki/GeoTIFF) `COG`), and web/cloud GIS ecosystems, supporting every scalar raster data type from `int8` and `uint16` through `float32` and `float64`.
 
 ---
 
@@ -98,7 +98,7 @@ The quantized mode has a second form in `Lerc2.h` (`BEM_BitStuffLUT`): when a bl
 
 ### Validity Bitmask Run-Length Encoding & `v4`–`v6` Multi-Band (`nDepth`) Semantics
 
-In real geospatial mosaics, large regions of a tile are often filled with `NoData` (rotated satellite swaths, coastal ocean masks, lidar flight-line edges). Storing a raw $W \times H$ 1-bit mask uncompressed takes $W H / 8$ bytes—already compact (`32 KiB` for a `512 × 512` tile), yet wasteful when $90\%$ of a tile is solid valid or solid invalid. `Lerc2` therefore writes the bit mask through a byte-oriented **Run-Length Encoding** pass (`RLE.h`), and writes no mask bytes at all (a 4-byte mask length of zero) when every pixel in the raster is valid (`numValid == numPixels`) or every pixel is invalid (`numValid == 0`) [@ch17_esri_lerc2_header]. This bit mask replaced the `Lerc1` "count" (`cnt`) image.
+In real geospatial mosaics, large regions of a tile are often filled with `NoData` (rotated satellite swaths, coastal ocean masks, lidar flight-line edges). Storing a raw $W \times H$ 1-bit mask uncompressed takes $W H / 8$ bytes—already compact (`32 KiB` for a `512 × 512` tile), yet wasteful when $90\%$ of a tile is solid valid or solid invalid. `Lerc2` therefore writes the bit mask through a byte-oriented **[Run-Length Encoding](https://en.wikipedia.org/wiki/Run-length_encoding)** pass (`RLE.h`), and writes no mask bytes at all (a 4-byte mask length of zero) when every pixel in the raster is valid (`numValid == numPixels`) or every pixel is invalid (`numValid == 0`) [@ch17_esri_lerc2_header]. This bit mask replaced the `Lerc1` "count" (`cnt`) image.
 
 Starting in **`Lerc2 v4`** (`Lerc_c_api.h` `lerc_encode` with `nDepth > 1`), `LERC` extended its model from single-band scalars to vector pixels of depth `nDepth` (for example, `3` for RGB, `2` for complex SAR $I/Q$, or `13` for Sentinel-2 multispectral bands) [@ch17_esri_lerc2_header]. Since library release `3.0` (2021) spatial masks are specified per band (`nMasks` $\in \{0, 1, \text{nBands}\}$), allowing bands to share one mask (`nMasks=1`) without duplication, while **`v6` (`lerc_encode_4D()`)** adds per-band `noDataValues` so mixed valid and invalid depth entries can be represented at the exact same $(y, x)$ pixel across multi-temporal stacks. `v5` introduces **inter-depth delta coding** (for `nDepth > 1`) and, for floating-point input of any depth, **decimal-precision detection** (`TryRaiseMaxZError` in `Lerc2.cpp`): if every value already sits on a coarser decimal lattice than the requested tolerance needs (the encoder tests multiples of `1`, `0.5`, `0.1`, `0.05`, down to `0.0001`, as with `float32` values that originated from decimal text such as `12.3`, `12.4`, `12.5`), `v5` raises the effective `MaxZError` to half that lattice spacing. That loses nothing further and avoids spending bits on IEEE-754 representation tails.
 
@@ -107,7 +107,7 @@ From `Lerc2.h` and `Lerc_c_api.h` [@ch17_esri_lerc2_header; @ch17_esri_lerc_c_ap
 
 * **`Lerc1` (legacy):** Supported 32-bit `float` only (all integer rasters were cast to float, risking precision bugs).
 * **`Lerc2 v1`:** Native all-dtype support, $8\times 8$ (or $16\times 16$) micro-blocks, valid/invalid bitmask, strictly little-endian.
-* **`Lerc2 v2`:** Added **Huffman coding** for better lossless compression of 8-bit types (`char`/`uchar`).
+* **`Lerc2 v2`:** Added **[Huffman coding](https://en.wikipedia.org/wiki/Huffman_coding)** for better lossless compression of 8-bit types (`char`/`uchar`).
 * **`Lerc2 v3`:** Added whole-blob checksum and aligned `uint` word bit-stuffing.
 * **`Lerc2 v4`:** Added `nDepth` values per pixel (supporting RGB, complex I/Q, or spectral vectors at each $(y, x)$), Huffman on raw or delta-coded 8-bit bytes, and integer noise bit-plane dropping.
 * **`Lerc2 v5`:** Added automatic decimal-precision detection on floats (raising effective `MaxZError` when decimal-rounded floats carry exact trailing zeros in base-10 representation) and inter-depth delta coding.
@@ -169,7 +169,7 @@ If you compress a `float32` raster with huge offset values—such as Unix timest
 | Scheme | Supported Dtypes | Spatial Predictor & Entropy Coder | Native `NoData` Mask | Typical Sweet Spot vs. Blind Spot |
 | :--- | :--- | :--- | :--- | :--- |
 | **`LERC` / `LERC_ZSTD`** [@ch17_esri_lerc_repo] | `int8`..`int32`, `uint8`..`uint32`, **`float32`**, **`float64`** | None (per-block `[min, max]` uniform quantization) + optional `DEFLATE`/`ZSTD` | **Yes** (1-bit mask inside format; zero sentinel bleed) | **Best all-around float/DEM cloud COG codec**; weaker on lossless 16-bit smooth imagery than predictive `JPEG-LS`/`JXL` |
-| **`JPEG-LS` (`ISO/IEC 14495-1`, `NEAR`)** [@ch17_itu_t87; @ch17_weinberger2000locoi; @ch17_charls_repo] | Integer `2..16`-bit (`uint8`, `uint16`) only (no `float32`/`float64`) | **MED** (Median Edge Detector) + **in-loop** quantization ($|\hat{x} - x| \le \text{NEAR}$) + Golomb-Rice | No (must avoid mixing `-9999` into MED prediction) | **Highest near-lossless ratio on smooth 8–16-bit medical/EO rasters**; not natively supported in standard `COG` readers |
+| **`JPEG-LS` (`ISO/IEC 14495-1`, `NEAR`)** [@ch17_itu_t87; @ch17_weinberger2000locoi; @ch17_charls_repo] | Integer `2..16`-bit (`uint8`, `uint16`) only (no `float32`/`float64`) | **MED** (Median Edge Detector) + **in-loop** quantization ($|\hat{x} - x| \le \text{NEAR}$) + [Golomb-Rice](https://en.wikipedia.org/wiki/Golomb_coding) | No (must avoid mixing `-9999` into MED prediction) | **Highest near-lossless ratio on smooth 8–16-bit medical/EO rasters**; not natively supported in standard `COG` readers |
 | **`JPEG XL` Modular (`distance` / bit-drop)** [@ch17_libjxl_repo] | Integer up to `32`-bit, `float16`, **`float32`** (Modular lossless/near-lossless) | Adaptive MA predictor tree + Reversible Squeeze + ANS | Separate alpha channel | Superior compression on multi-channel/screen/photo rasters; heavier decoder binary footprint than `LERC` |
 | **`GDAL DISCARD_LSB` + `ZSTD`** [@ch17_gdal_gtiff] | `uint8`..`uint16` & `float32`/`float64` (mantissa zeroing) | Zeroes $k$ least-significant bits before `PREDICTOR=2/3` + `ZSTD`/`DEFLATE` | Uses TIFF/COG band mask or preserves sentinel if masked out | **Relative error** on floats ($\propto |x|$ via exponent), **absolute error** on integers; ultra-simple bit-masking |
 
@@ -186,7 +186,7 @@ Notice the fundamental algorithmic difference between **`LERC`**, **`JPEG-LS` (`
 * **`GDAL DISCARD_LSB` (Relative Float Precision Rounding):** Rounds each integer or IEEE-754 mantissa to the nearest multiple of $2^k$ and clears the lowest $k$ bits before applying `PREDICTOR=2/3` and `ZSTD`/`DEFLATE` [@ch17_gdal_gtiff]. Unlike `LERC`'s *absolute* error bound ($\pm \text{MaxZError}$), rounding off $k$ mantissa bits of a `float32` (1 sign bit, 8 exponent bits, 23 explicit mantissa bits) imposes a **relative** error bound governed by half the retained spacing ($2^{-(24 - k)}$):
   $$\frac{|\hat{x} - x|}{|x|} \le 2^{-(24 - k)}$$ {#eq-ch17-discard-lsb}
   For example, setting `DISCARD_LSB=11` clears the bottom 11 mantissa bits (`12` retained explicit mantissa bits, $\sim 3.9$ decimal digits of precision), bounding relative error by $2^{-13} \approx 1.22 \times 10^{-4}$ across *every* dynamic-range scale from $10^{-6}$ to $10^{6}$ (verified in local `GDAL 3.13.2` with `50.5%` rounded up and max relative error `1.218e-4 <= 1.221e-4`)—something `LERC`'s single absolute `MaxZError` cannot express directly! Clearing the lowest 11 bits also forces the bottom byte plane (bits `0..7`) of `PREDICTOR=3` to become identically `0x00` across every pixel and clears 3 bits of the second byte plane, letting `ZSTD` compress the byte-shuffled stream dramatically further while round-to-nearest keeps mean bias near zero.
-* **`JPEG XL` Modular (`-d` / `effort`):** Replaces fixed $8\times 8$ min-max blocks with a learned multi-context Meta-Adaptive (MA) tree predictor and Reversible Squeeze wavelet transform encoded via Asymmetric Numeral Systems (`rANS`) [@ch17_libjxl_repo]. In near-lossless mode, `JXL` achieves exceptional compression on screenshots, maps, and RGB/16-bit/`float32` rasters, though its decoder binary footprint and native `COG`/browserGIS integration remain less widespread than `LERC_ZSTD`.
+* **`JPEG XL` Modular (`-d` / `effort`):** Replaces fixed $8\times 8$ min-max blocks with a learned multi-context Meta-Adaptive (MA) tree predictor and Reversible Squeeze wavelet transform encoded via [Asymmetric Numeral Systems](https://en.wikipedia.org/wiki/Asymmetric_numeral_systems) (`rANS`) [@ch17_libjxl_repo]. In near-lossless mode, `JXL` achieves exceptional compression on screenshots, maps, and RGB/16-bit/`float32` rasters, though its decoder binary footprint and native `COG`/browserGIS integration remain less widespread than `LERC_ZSTD`.
 
 ### Decision Rule: Picking the Right Error-Bounded Scheme
 
@@ -293,6 +293,17 @@ Run the assertions locally with:
 
 5. Derive the exact upper bound on finite-difference slope error $|\widehat{\partial z / \partial x} - \partial z / \partial x|$ across grid spacing $\Delta x$ when pointwise elevation errors satisfy $|\hat{z}_{i,j} - z_{i,j}| \le \epsilon$, and apply it to determine the maximum safe `MAX_Z_ERROR` for a `1 m` lidar DEM preserving $0.5^\circ$ floodplain slopes.
 6. Analyze mathematically why adding a constant offset `1.0e7` to a `float32` raster causes `LERC` with `MAX_Z_ERROR = 0.01` to violate the strict `0.01` bound at reconstruction, and derive the minimum `MAX_Z_ERROR` above which `float32` rounding becomes negligible relative to $\epsilon$.
+
+---
+
+## Recommended Videos {#sec-ch17-videos}
+
+The following external videos offer visual walkthroughs and technical talks related to this chapter's topics (supplementary material; normative definitions remain in the primary references below):
+
+- [**Compressing Output - Mastering GDAL Tools**](https://www.youtube.com/watch?v=9iG7uormxPk) (*Spatial Thoughts*) — Practical GDAL tutorial demonstrating raster compression creation options and output file-size reduction for geospatial TIFF workflows.
+- [**Writing Cloud Optimized GeoTIFFs (COGs) - Mastering GDAL Tools**](https://www.youtube.com/watch?v=vHrT9pKmQgQ) (*Spatial Thoughts*) — Explains Cloud Optimized GeoTIFF (COG) internal tiling, overview pyramids, and cloud HTTP range access using GDAL tools.
+- [**FOSS4G - Cloud optimized formats for rasters and vectors explained**](https://www.youtube.com/watch?v=hnWkbMBdhyg) (*FOSS4G*) — FOSS4G talk covering cloud-optimized raster formats, overview pyramids, and direct client-side streaming workflows.
+- [**Floating Point Numbers (Part1: Fp vs Fixed) - Computerphile**](https://www.youtube.com/watch?v=f4ekifyijIg) (*Computerphile*) — Contrasts floating-point and fixed-point representations and explains how IEEE-754 23-bit mantissa precision behaves across scales.
 
 ---
 
