@@ -170,15 +170,19 @@ In real production pipelines, images and geospatial rasters are rarely compresse
 ## Benchmark Spotlight {#sec-ch10-benchmark}
 
 <!-- bench:query file="distortion_results.parquet" filter="codec=='exr_pxr24'" metric="psnr" agg="median" expected="119.48" tol="0.5" -->
+<!-- bench:query file="distortion_results.parquet" filter="codec=='gtiff_lerc_zstd'" metric="linf" agg="count" expected="134" tol="0" -->
+<!-- bench:query file="distortion_results.parquet" filter="codec=='gtiff_lerc_zstd' and dataset_id=='example_grid_float32' and mode_cfg.str.contains('max_z_error.: 0.01,')" metric="linf" agg="max" expected="0.015625" tol="0.000001" -->
+<!-- bench:query file="distortion_results.parquet" filter="codec=='htj2k' and dataset_id.str.contains('uint8')" metric="linf" agg="count" expected="40" tol="0" -->
+<!-- bench:query file="distortion_results.parquet" filter="codec=='htj2k' and dataset_id.str.contains('uint8') and linf==255" metric="linf" agg="count" expected="22" tol="0" -->
 In our companion benchmark suite (`bench/metrics/math_metrics.py` and `bench/results/distortion_results.parquet`), every lossy sweep across the 15 domain categories and extended `example_grid` records a mathematical distortion vector—$L_\infty$, `MAE`, `RMSE`, `NRMSE`, `PSNR`, `max_ulp`, and `psd_err`—instead of relying on `PSNR` alone. (`compute_math_metrics` also returns `bias` and `mean_ulp`, but those two are not columns of the released `distortion_results.parquet`.)
 
 | Codec Family & Mode | Expected $L_\infty$ Contract | Expected `PSD` Signature | Measured `ULP` / Error Profile (`distortion_results.parquet`, Phase 3) |
 | :--- | :--- | :--- | :--- |
-| **`LERC` / `LERC_ZSTD`** (`MAX_Z_ERROR` $\epsilon$) | Strictly $\le \epsilon$ pointwise | Flat quantization floor; slight step comb | `2.452 bpp` overall / `5.558 bpp` `f32`; `15` non-trivial `~1-ULP` rounding exceedances (`<=1.56x` of `134` runs) |
+| **`LERC` / `LERC_ZSTD`** (`MAX_Z_ERROR` $\epsilon$) | $\le \epsilon$ pointwise, up to `float32` rounding of the reconstructed value | Flat quantization floor; slight step comb | `2.452 bpp` overall / `5.558 bpp` `f32`; `15` of `134` runs exceed `MAX_Z_ERROR` by more than a relative `1e-6` (`13` by more than `1.0001x`), all on `float32` arrays and consistent with rounding to representable values; worst `1.56x` (`0.015625` at `0.01` on `example_grid_float32`) |
 | **`SZ3` (`ABS` $\epsilon$)** | Strictly $\le \epsilon$ via outlier bypass | Preserves sharp edges; spline residual roll-off | `3.735 bpp` all / `3.761 bpp` `f32`, median `linf = 0.01`, `psnr = 77.68 dB` (`Chapter 26`) |
 | **`ZFP` (`fixed-accuracy` / `fixed-rate`)** | Transform block error; bounded in `accuracy` | $4\times 4$ block harmonic floor at low bitrates | `accuracy`: `9.359 bpp`, `linf = 0.0027`, **`0` violations** (`NaN`-free); `rate`: `4.000 bpp`, `linf = 2.555` |
 | **`JPEG-1` / `WebP` (Lossy)** | Unbounded ($L_\infty \gg \mathrm{RMSE}$ on sharp edges) | Strong high-freq roll-off + $8\times 8$ block peaks | `uint8` only (`jpeg1_420`: `0.298 bpp`, `linf = 58`; `webp_lossy`: `0.038 bpp`, `linf = 60`) |
-| **`JPEG 2000` `9/7` / `HTJ2K`** | Unbounded pointwise; Gibbs ringing near cliffs | Smooth subband attenuation; zero block grid | `jp2k_97_rlcp`: `0.265 bpp`, `linf = 4`, `psnr = 60.77`; `htj2k`: `linf = 255` across edge sweeps (`Ch 26`) |
+| **`JPEG 2000` `9/7` / `HTJ2K`** | Unbounded pointwise; Gibbs ringing near cliffs | Smooth subband attenuation; zero block grid | `jp2k_97_rlcp`: `0.265 bpp`, `linf = 4`, `psnr = 60.77`; `htj2k`: `linf = 255` on `22` of its `40` lossy `uint8` rows, which is an adapter defect (`255` decodes as `0`), not a property of the codec (`Ch 26`) |
 
 : Measured mathematical distortion signatures across codec families (`bench/results/distortion_results.parquet`, Phase 3). {#tbl-ch10-codec-signatures}
 

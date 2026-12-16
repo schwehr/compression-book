@@ -163,7 +163,7 @@ This glossary consolidates core terms, acronyms, container tags, and metrics acr
 - **`L2` / `L_inf` ($L_{\infty}$):** Root-mean-square energy distortion versus hard worst-case pointwise maximum absolute error bound.
 - **`Landauer Limit`:** Thermodynamic minimum energy $k_B T \ln 2 \approx 2.87 \times 10^{-21}\text{ J}$ at $300\text{ K}$ required to irreversibly erase one bit of information.
 - **`LDPC` (Low-Density Parity-Check):** Capacity-approaching linear error-correcting codes deployed in storage, space links, and Project Silica glass.
-- **`LERC` (Limited Error Raster Compression):** Esri tiled floating-point/integer codec guaranteeing strict user-defined per-pixel `MaxZError` and validity bitmasking.
+- **`LERC` (Limited Error Raster Compression):** Esri tiled floating-point/integer codec bounding per-pixel error by a user-defined `MaxZError` (up to floating-point rounding of the reconstructed value) and carrying a validity bitmask.
 - **`libdeflate` / `zlib`:** Fast whole-buffer SIMD-tuned DEFLATE (`libdeflate`) versus classic streaming `zlib`.
 - **`Lloyd–Max Quantizer`:** Optimal non-uniform scalar quantizer satisfying nearest-neighbor threshold and conditional-centroid reconstruction conditions.
 - **`LOCO-I` / `MED`:** Median Edge Detector non-linear edge predictor powering `JPEG-LS`.

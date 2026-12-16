@@ -276,19 +276,29 @@ def fetch_open_samples(
         _write_sample_fits(hudf_lum, fits_path)
         fits_shape: Sequence[int] = hudf_lum.shape
         fits_dtype = "float32"
-        fits_src = "NASA/ESA Hubble XDF luminance packaged with FITS WCS header via astropy"
+        fits_src = (
+            "NASA/ESA Hubble eXtreme Deep Field (XDF) luminance, computed from "
+            "`hubble_deep_field_crop.png` and written locally as FITS with a WCS header via astropy "
+            '(not downloaded; its `ORIGIN` header card still reads "HUDF")'
+        )
+        fits_label = "STScI Hubble XDF"
+        fits_url = "https://archive.stsci.edu/prepds/xdf/"
+        fits_license = "Public Domain (NASA/ESA)"
     else:
         with fits.open(fits_path) as hdul:
             fits_shape = tuple(hdul[0].data.shape)
             fits_dtype = str(hdul[0].data.dtype)
         fits_src = "NASA GSFC FITS sample WFPC2"
+        fits_label = "NASA GSFC FITS"
+        fits_url = "https://fits.gsfc.nasa.gov/fits_samples.html"
+        fits_license = "Public Domain (NASA)"
     add_entry(
         "astro_sample.fits",
         "06_astronomy_fits",
         fits_src,
-        "NASA GSFC FITS",
-        "https://fits.gsfc.nasa.gov/fits_samples.html",
-        "Public Domain (NASA)",
+        fits_label,
+        fits_url,
+        fits_license,
         fits_shape,
         fits_dtype,
     )

@@ -28,10 +28,10 @@ This dossier establishes verified primary CVE records, decompression-bomb amplif
 
 ### 3.1 Verified Vulnerability Databases & Primary Advisories (NVD / MITRE / Vendor)
 1. **CVE-2023-4863 (`libwebp`):** Heap buffer overflow in `libwebp` (fixed in `1.3.2` / Chrome `116.0.5845.187`), Huffman table out-of-bounds write exploited in the wild — [NVD CVE-2023-4863](https://nvd.nist.gov/vuln/detail/CVE-2023-4863).
-2. **CVE-2021-30860 (Apple CoreGraphics / Xpdf JBIG2 — *FORCEDENTRY*):** Integer overflow in JBIG2 parser enabling zero-click RCE via a Turing-complete JBIG2 logic-gate VM inside a `.gif`-disguised PDF — [NVD CVE-2021-30860](https://nvd.nist.gov/vuln/detail/CVE-2021-30860) and [Google Project Zero Analysis (Part 1)](https://googleprojectzero.blogspot.com/2021/12/a-deep-dive-into-an-nso-zero-click.html).
+2. **CVE-2021-30860 (Apple CoreGraphics / Xpdf JBIG2 — *FORCEDENTRY*):** Integer overflow in JBIG2 parser enabling zero-click RCE via a Turing-complete JBIG2 logic-gate VM inside a `.gif`-disguised PDF — [NVD CVE-2021-30860](https://nvd.nist.gov/vuln/detail/CVE-2021-30860) and [Google Project Zero Analysis (Part 1)](https://projectzero.google/2021/12/a-deep-dive-into-nso-zero-click.html).
 3. **`libtiff` CVE-2023-41175:** Multiple integer overflows in `raw2tiff.c` — [NVD CVE-2023-41175](https://nvd.nist.gov/vuln/detail/CVE-2023-41175).
 4. **`libtiff` CVE-2023-40745:** Integer overflow in `tiffcp.c` — [NVD CVE-2023-40745](https://nvd.nist.gov/vuln/detail/CVE-2023-40745).
-5. **`libtiff` CVE-2023-6228:** Heap-based buffer overflow in `cpstriptotile()` (`tiffcp.c`) — [NVD CVE-2023-6228](https://nvd.nist.gov/vuln/detail/CVE-2023-6228).
+5. **`libtiff` CVE-2023-6228:** Heap-based buffer overflow in `cpStripToTile()` (`tools/tiffcp.c`) — [NVD CVE-2023-6228](https://nvd.nist.gov/vuln/detail/CVE-2023-6228).
 6. **`libtiff` CVE-2022-3970:** Integer overflow in `TIFFReadRGBATileExt()` (`libtiff/tif_getimage.c`) — [NVD CVE-2022-3970](https://nvd.nist.gov/vuln/detail/CVE-2022-3970).
 7. **`OpenJPEG` CVE-2021-3575:** Heap-based buffer overflow in `color.c:379` (`sycc420_to_rgb`) — [NVD CVE-2021-3575](https://nvd.nist.gov/vuln/detail/CVE-2021-3575).
 8. **`OpenJPEG` CVE-2020-27845:** Out-of-bounds read in `src/lib/openjp2/pi.c` prior to `2.4.0` — [NVD CVE-2020-27845](https://nvd.nist.gov/vuln/detail/CVE-2020-27845).
@@ -65,7 +65,7 @@ This dossier establishes verified primary CVE records, decompression-bomb amplif
 | `CVE-2022-3970` | `libtiff` | 2022-11-13 | Integer overflow in `TIFFReadRGBATileExt()` (`tif_getimage.c`) | Critical heap corruption / DoS (C) | [NVD](https://nvd.nist.gov/vuln/detail/CVE-2022-3970) |
 | `CVE-2021-3575` | `OpenJPEG` | 2022-03-04 | Heap buffer overflow in `color.c:379` (`sycc420_to_rgb`) | Potential RCE via crafted `.j2k` (C) | [NVD](https://nvd.nist.gov/vuln/detail/CVE-2021-3575) |
 | `CVE-2020-27845` | `OpenJPEG` (`< 2.4.0`) | 2021-01-05 | Out-of-bounds read in `src/lib/openjp2/pi.c` | DoS via crafted JP2K (C) | [NVD](https://nvd.nist.gov/vuln/detail/CVE-2020-27845) |
-| `CVE-2015-8540` | `libpng` (`0.90`–`1.6.x` pre-fix) | 2016-04-14 | Integer underflow in `png_check_keyword()` (`pngwutil.c`) | Out-of-bounds read (C) | [NVD](https://nvd.nist.gov/vuln/detail/CVE-2015-8540) |
+| `CVE-2015-8540` | `libpng` (`0.90`–`1.5.25`; fixed in `1.0.66`/`1.2.56`/`1.4.19`/`1.5.26`) | 2016-04-14 | Integer underflow in `png_check_keyword()` (`pngwutil.c`) | Out-of-bounds read (C) | [NVD](https://nvd.nist.gov/vuln/detail/CVE-2015-8540) |
 | `CVE-2024-11403` | `libjxl` (pre-`9cc451b9`) | 2024-11-25 | Out-of-bounds read/write on incomplete Huffman codes in JPEG decoder | Memory corruption (C++) | [NVD](https://nvd.nist.gov/vuln/detail/CVE-2024-11403) |
 | `CVE-2023-35790` | `libjxl` (`< 0.8.2`) | 2023-06-16 | Integer underflow in `dec_patch_dictionary.cc` | Infinite loop DoS (C++) | [NVD](https://nvd.nist.gov/vuln/detail/CVE-2023-35790) |
 | `CVE-2019-17545` | `GDAL` (`<= 3.0.1`) | 2019-10-14 | Double-free (`poolDestroy`) in `OGRExpatRealloc` (`ogr_expat.cpp`) | Critical memory corruption (C++) | [NVD](https://nvd.nist.gov/vuln/detail/CVE-2019-17545) |

@@ -108,7 +108,7 @@ Because NetCDF-4 is an opinionated semantic layer built atop HDF5, inspecting a 
 
 ### WMO FM 92 GRIB2
 
-Operational numerical weather prediction (NWP) agencies such as ECMWF and NOAA distribute forecasts in **WMO FM 92 GRIB2** (GRIdded Binary Edition 2) [@ncep2024grib2]. Unlike HDF5's random-access tree or Zarr's key-value chunks, a GRIB2 file is a **linear concatenation of independent self-describing 2D messages**. Each message comprises Sections 0 through 8:
+Operational numerical weather prediction (NWP) agencies such as ECMWF and NOAA distribute forecasts in **WMO FM 92 GRIB2** (GRIdded Binary Edition 2) [@ncep2024grib2]. Unlike HDF5's random-access tree or Zarr's key-value chunks, a GRIB2 file is a **linear concatenation of independent self-describing messages**, each carrying one or more 2D fields. A message comprises Sections 0 through 8, and the sequence of Sections 2–7, 3–7, or 4–7 may be repeated inside one message to add further fields; sections that are not repeated stay in effect until redefined [@ch20_wmo2003grib2guide; @ch20_nceplibs_g2]:
 
 | Section | Name | Key Contents |
 | :--- | :--- | :--- |
@@ -119,10 +119,10 @@ Operational numerical weather prediction (NWP) agencies such as ECMWF and NOAA d
 | **4** | Product Definition | Parameter ID, level type, forecast lead time, ensemble member |
 | **5** | **Data Representation** | Packing/compression template: Simple (`5.0`), Complex (`5.2`/`5.3`), **JPEG 2000** (`5.40`), **PNG** (`5.41`), **CCSDS AEC/`szip`** (`5.42`) |
 | **6** | Bit-Map | Optional 1-bit validity mask for missing/land grid points |
-| **7** | Data | Compressed bitstream for this single 2D field |
+| **7** | Data | Compressed bitstream for one 2D field (one Section 7 per repeated sequence) |
 | **8** | End | Magic `'7777'` (`0x37373737`) |
 
-Notice why GRIB2 behaves so differently from HDF5/Zarr: because each 2D message (`(lat, lon)` at one variable, level, and forecast hour) is compressed independently, downloading one weather map from a huge forecast file only requires knowing that message's byte offset (usually via an external `.idx` inventory sidecar), making it trivially sliceable over HTTP `Range` requests—provided you only want whole 2D horizontal maps! Conversely, drilling a 1D time series across 100 forecast hours requires fetching 100 separate GRIB2 messages (across 100 files or byte ranges) and decoding every full horizontal grid.
+Notice why GRIB2 behaves so differently from HDF5/Zarr: because each 2D field (`(lat, lon)` at one variable, level, and forecast hour) has its own Data Representation and Data sections and is compressed independently, downloading one weather map from a huge forecast file only requires knowing the byte offset of the message that holds it (usually via an external `.idx` inventory sidecar), making it trivially sliceable over HTTP `Range` requests—provided you only want whole 2D horizontal maps! Conversely, drilling a 1D time series across 100 forecast hours requires fetching 100 separate GRIB2 fields (across 100 files or byte ranges) and decoding every full horizontal grid.
 
 ---
 
@@ -155,6 +155,20 @@ While Zarr targets dense chunked $N$D arrays (with sparse empty-chunk omission),
 Tens of petabytes of authoritative climate, weather, and satellite data already exist as immutable `HDF5`, `NetCDF-4`, `GRIB2`, and `GeoTIFF` files on S3 or tape-backed object stores. Rewriting those petabytes into Zarr v3 shards wastes storage, compute, and egress. **Kerchunk** [@kerchunk2024repo] and **VirtualiZarr** [@virtualizarr2024repo] solve this by scanning legacy file headers *once* to extract every internal chunk's `(url, byte_offset, byte_length)` tuple into a virtual Zarr reference catalog (JSON or Parquet).
 
 Under the hood, a Kerchunk v1 reference map stores each virtual Zarr chunk key alongside a three-element tuple `["s3://bucket/legacy.nc", byte_offset, byte_length]`. When an analyst opens that reference catalog via `fsspec` or `VirtualiZarr` (which builds clean virtual `xarray.Dataset` views with CF coordinate concatenation across thousands of legacy NetCDF/HDF5 files), slicing `[t0:t1, :, :]` never downloads or parses HDF5 B-trees at query time: the client resolves chunk keys directly from the reference table and issues parallel HTTP `Range: bytes=offset-(offset+len-1)` requests against the untouched archival objects [@durbin2020nasa].
+
+### Icechunk, NCZarr, and Cloud-Optimized HDF5 {#sec-ch20-icechunk-nczarr-cohdf5}
+
+Three further projects change where chunk bytes and their index live without changing what a compressed chunk is. @tbl-ch20-engines summarizes them from their own documentation.
+
+| Project | What it is | Chunk compression | Requests and byte ranges |
+| :--- | :--- | :--- | :--- |
+| **Icechunk** | A transactional storage engine for Zarr: each commit writes an immutable snapshot, with branches and tags, and needs no external database or catalog [@ch20_icechunk_overview; @ch20_icechunk_spec] | Unchanged. Chunk files hold the compressed chunk bytes that Zarr produced; the format's own metadata files are `zstd`-compressed FlatBuffers [@ch20_icechunk_spec] | A chunk is located through a snapshot file and a chunk manifest, then read inline from the manifest, from a chunk object, or from a virtual reference into another file such as HDF5 or NetCDF. Chunk files may pack several chunks, so the store should support byte-range reads [@ch20_icechunk_spec] |
+| **NCZarr** | The netCDF-C library's mapping, since netCDF 4.8.0, of the netCDF-4 data model (minus user-defined types and full strings) onto the Zarr version 2 model, with extra `_nczarr_*` attributes [@ch20_unidata_nczarr] | Chunking and filters are supported. NCZarr runs HDF5-style filters and maps each to a Zarr codec through plugin libraries, with built-in defaults for Shuffle, Fletcher32, Deflate, and SZIP [@ch20_unidata_nczarr; @ch20_unidata_filters] | Stored through a key-value map: S3 objects, a directory tree, or a zip file, selected in the URL fragment (`#mode=nczarr,s3`) [@ch20_unidata_nczarr] |
+| **Cloud-optimized HDF5** | An ordinary HDF5 file created or repacked with the **paged aggregation** file-space strategy (`H5F_FSPACE_STRATEGY_PAGE`, HDF5 1.10.1 onward), which allocates the file in fixed-size pages that each hold metadata or raw data, never both [@ch20_hdf5_fcpl; @ch20_hdf5_pagebuf_rfc] | Unchanged. The setting governs where bytes are placed, not how chunks are filtered; it is fixed for the life of the file [@ch20_hdf5_fcpl] | With the library's page buffer enabled, any read smaller than a page fetches and caches the whole page, so scattered metadata reads collapse into a few page-sized ones [@ch20_hdf5_pagebuf_rfc] |
+
+: Three storage layers that reorganize chunk indexing or placement while leaving chunk compression untouched. {#tbl-ch20-engines}
+
+The HDF5 row explains the "Poor natively (pointer chasing)" entry in @sec-ch20-summary and its remedy. In a default HDF5 file, metadata can be scattered around the file, which leads to many small random reads [@ch20_hdf5_pagebuf_rfc]; over HTTP each one is a separate request. Paged aggregation gathers that metadata into as few pages as possible, and page buffering guarantees that no read is smaller than one page [@ch20_hdf5_pagebuf_rfc]. The default page is only `4096` B, with a `512` B minimum (*Literature-Synthesized* from the HDF5 reference manual [@ch20_hdf5_fcpl]), so a file meant for object storage must set a much larger page with `H5Pset_file_space_page_size` or `h5repack --fs_strategy=PAGE --fs_pagesize=N` [@ch20_hdf5_h5repack]. Reads larger than a page bypass the page buffer [@ch20_hdf5_pagebuf_rfc], so a chunk bigger than the page size is fetched as before. The HDF Group states that HDF5 2.0.0 sets a default `64 MiB` page buffer for its read-only S3 driver to reduce the number of S3 requests (*Literature-Synthesized* [@ch20_hdfgroup_hdf5_2_s3]). Icechunk attacks the same problem from the other side: it keeps Kerchunk-style `(uri, offset, size)` references, but stores them in versioned manifests that commit atomically [@ch20_icechunk_faq; @ch20_icechunk_spec].
 
 ### Choosing Chunk Shapes for Real-World Workflows
 

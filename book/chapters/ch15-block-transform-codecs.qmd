@@ -77,7 +77,7 @@ Because every baseline `JPEG` decoder must obey `ITU-T T.81` syntax identically,
 
 Before DCT coding, RGB pixels undergo the ITU-R BT.601 full-range linear transform to luminance $Y$ and chrominance $(C_b, C_r)$:
 $$Y = 0.299R + 0.587G + 0.114B, \quad C_b = 128 - 0.168736R - 0.331264G + 0.5B, \quad C_r = 128 + 0.5R - 0.418688G - 0.081312B.$$
-At **`4:4:4`**, all three planes stay at full resolution (`8×8` MCU). At **`4:2:2`**, chroma planes halve horizontally (`16×8` MCU). At **`4:2:0`** (the web default), chroma planes halve both horizontally and vertically (`16×16` MCU: four $8\times 8$ `Y` blocks sharing one $8\times 8$ `Cb` and one $8\times 8$ `Cr` block), saving `50%` of raw uncompressed channel samples at the cost of chromatic bleed across 1-pixel edges (Section 11.2). Notice two subtle operational pitfalls in `JPEG-1`:
+At **`4:4:4`**, all three planes stay at full resolution (`8×8` MCU). At **`4:2:2`**, chroma planes halve horizontally (`16×8` MCU). At **`4:2:0`** (the web default), chroma planes halve both horizontally and vertically (`16×16` MCU: four $8\times 8$ `Y` blocks sharing one $8\times 8$ `Cb` and one $8\times 8$ `Cr` block), saving `50%` of raw uncompressed channel samples at the cost of chromatic bleed across 1-pixel edges (@sec-ch11-worked). Notice two subtle operational pitfalls in `JPEG-1`:
 1. **Non-Multiple Dimensions (`MCU` Edge Padding):** If image width or height is not divisible by `16` (for `4:2:0`) or `8` (for `4:4:4`), the encoder must replicate edge pixels out to the next `MCU` boundary. Poorly written encoders that zero-pad with black `(0, 0, 0)` instead of replicating border pixels inject massive artificial high-frequency steps along right/bottom margins, creating ringing that leaks inward across the entire border block!
 2. **RGB-to-YCbCr Round-Trip Drift:** Even with `Q=100` (`Q[u, v] = 1` everywhere!), `8`-bit integer rounding inside `RGB -> YCbCr -> RGB` introduces `±1..2` count rounding noise unless `SOF3` lossless or reversible color transforms are used. Consequently, baseline `JPEG Q=100` is **never lossless**!
 
@@ -114,7 +114,7 @@ Designed specifically as a universal, royalty-free replacement for *both* `JPEG`
 2. **`Modular` (Lossless & Near-Lossless Mode):**
    * Supports `1..32`-bit integers and `fp16`/`fp32` floats across arbitrary channel counts (multispectral, depth, alpha, palette), plus **Squeeze** (a reversible integer Haar-like multi-resolution wavelet transform enabling progressive lossless decoding!).
    * Uses reversible color transforms (`RCT`, including `YCoCg-R` and `SubtractGreen` permutations), a **Meta-Adaptive (`MA`) decision tree** choosing among spatial pixel predictors (`Zero`, `W`, `N`, `NW`, `Gradient`, and weighted adaptive neighbor ensembles!) per pixel context, and `rANS` coding—routinely beating `PNG` by **`30%–45%`** and matching or beating `WebP` lossless without `VP8L`'s `8`-bit RGB restriction!
-3. **Lossless `JPEG-1` Recompression:** Directly re-encodes legacy `.jpg` DCT blocks (`~16%–22%` smaller) with bit-exact `.jpg` reconstruction (Section 15.2), making storage migration completely risk-free for massive web photo archives.
+3. **Lossless `JPEG-1` Recompression:** Directly re-encodes legacy `.jpg` DCT blocks (`~16%–22%` smaller) with bit-exact `.jpg` reconstruction (@sec-ch15-worked), making storage migration completely risk-free for massive web photo archives.
 
 #### Tuning `JPEG XL` Effort Tiers and `Modular` vs. `VarDCT` Boundaries
 

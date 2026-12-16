@@ -75,7 +75,7 @@ Physical storage economics differ sharply between sequential magnetic tape libra
 
 ### `LTO-9` Magnetic Tape: Cartridge Savings vs. Shoe-Shining Risk
 
-According to the LTO Program [@ch41_lto9], each `LTO-9` cartridge stores **$18\text{ TB}$ native** ($45\text{ TB}$ at the program's assumed $2.5:1$ compressibility) at transfer rates up to **$400\text{ MB/s}$ native** ($1{,}000\text{ MB/s}$ at $2.5:1$), up from `LTO-8`'s $12\text{ TB}$ native and up to $750\text{ MB/s}$ compressed [@ch41_lto8]. A drive can slow the tape to match the host only down to a speed-matching floor; this chapter models a full-height drive with a floor near **$180\text{ MB/s}$**. That floor is a drive-vendor figure that differs between models (half-height drives go lower), so substitute the value from your drive's documentation.
+According to the LTO Program [@ch41_lto9], each `LTO-9` cartridge stores **$18\text{ TB}$ native** ($45\text{ TB}$ at the program's assumed $2.5:1$ compressibility) at transfer rates up to **$400\text{ MB/s}$ native** ($1{,}000\text{ MB/s}$ at $2.5:1$), up from `LTO-8`'s $12\text{ TB}$ native and up to $750\text{ MB/s}$ compressed [@ch41_lto8]. A drive can slow the tape to match the host only down to a speed-matching floor; IBM lists speed-matching data rates for its full-height `LTO-9` drive from `406` down to `117 MB/s` on `LTO-9` media (*Literature-Synthesized*) [@ch41_ibm_tape_redbook]. This chapter models a more conservative floor of **$180\text{ MB/s}$**, which is a modelling assumption and not a vendor figure; substitute the lowest rate from your own drive's documentation.
 
 Counterintuitively, feeding compressible raw data to `LTO-9` at moderate network speed triggers mechanical **shoe-shining**, whereas three physically consistent regimes govern $500\text{ TB}$ ingested at $R_{\text{host}} = 250\text{ MB/s}$ and $r_{\text{hw}} = 2.5$:
 - **Raw data with drive hardware LZ disabled ($r_{\text{hw}} = 1.0$) at $250\text{ MB/s}$:** Consumes $\lceil 500 / 18 \rceil = \mathbf{28}$ **LTO-9 cartridges** (`$3,080` media) while streaming safely inside `180–400 MB/s` (`shoe_shining_risk = False`).
@@ -229,7 +229,7 @@ Explore sensitivity inside `code/ch41/tco_migration_model.py`:
 ### Novice
 
 1. **Cloud Egress vs. Storage Dominance:** A research group stores $50\text{ TiB}$ of uncompressed `float32` ocean grids on object storage (`$0.023/GiB-mo`) and exports $20\%$ of the dataset over the internet every month (`$0.09/GiB` egress). Using @eq-ch41-monthly-tco, compute the monthly storage bill vs. egress bill before compression, and compute the total monthly savings if `Pcodec` compresses the archive $3.2\times$ without changing access patterns.
-2. **`LTO-9` Shoe-Shining Diagnosis:** An institutional backup job writes raw `2.5:1`-compressible medical TIFFs from an array delivering $300\text{ MB/s}$ directly into an `LTO-9` drive (`180 MB/s` minimum streaming speed [@ch41_lto9]). Calculate the physical tape write rate with hardware compression enabled vs. with software pre-compression (`2.5:1` ahead of the drive), and determine which mode avoids shoe-shining.
+2. **`LTO-9` Shoe-Shining Diagnosis:** An institutional backup job writes raw `2.5:1`-compressible medical TIFFs from an array delivering $300\text{ MB/s}$ directly into an `LTO-9` drive (assume the `180 MB/s` minimum streaming speed this chapter models). Calculate the physical tape write rate with hardware compression enabled vs. with software pre-compression (`2.5:1` ahead of the drive), and determine which mode avoids shoe-shining.
 
 ### Intermediate
 

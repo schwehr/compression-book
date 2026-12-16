@@ -330,7 +330,7 @@ Expanded section-by-section blueprint for Front Matter (`FM-1`–`FM-3`), all 44
   - 44.1 Core Intuition: Computing Answers Without Decompressing Bytes
   - 44.2 Worked Example: Extracting Tile Means & Histograms Directly from `LERC`/`ZFP`/`COG` Block Headers
   - 44.3 Compressed-Domain Analytics, Computational Storage (`SmartSSDs`), and `CXL` Memory-Pool Compression
-  - 44.4 SIMD/GPU-First Format Co-Design and Century-Scale Archival Horizons (DNA, 5D Silica Glass)
+  - 44.4 SIMD/GPU-First Format Co-Design and Century-Scale Archival Horizons (DNA, Laser-Written Silica Glass)
 
 ---
 
@@ -343,6 +343,6 @@ Expanded section-by-section blueprint for Front Matter (`FM-1`–`FM-3`), all 44
 - **Appendix E: Printable Decision Trees & Domain Selection Playbooks (`app-e-decision-trees.qmd`)** — Printable ASCII decision flowcharts & 1-page sheets per domain.
 - **Appendix F: Security Vulnerability (CVE) Catalog & Safe-Decoding Checklist (`app-f-security-cve-catalog.qmd`)** — Verified CVE catalog + production hardening checklist.
 - **Appendix G: Standards, Specifications & Patent/IPR Directory (`app-g-standards-patents.qmd`)** — Linked standards index + patent families & expiration status.
-- **Appendix H: Glossary of Terms, Acronyms & Mathematical Notation (`app-h-glossary.qmd`)** — 230 cross-domain glossary entries with stable `#sec-app-h-<letter>` anchors.
+- **Appendix H: Glossary of Terms, Acronyms & Mathematical Notation (`app-h-glossary.qmd`)** — 229 cross-domain glossary entries with stable `#sec-app-h-<letter>` anchors.
 - **Appendix I: Command-Line & Python Engineering Cookbook (`app-i-cookbook.qmd`)** — Tested recipes for `gdal_translate`, `gdaladdo`, `tiffinfo`/`tiffdump`, `h5dump`, `zarr`, `imagecodecs`, `numcodecs`, `pcodec`, `zfpy`, `openjph`.
 - **Appendix J: Annotated Bibliography & Curated Further Reading (`app-j-bibliography.qmd`)** — Grouped textbooks, papers, standards portals, and open-source codebases (100% linked).

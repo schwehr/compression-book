@@ -132,6 +132,12 @@ Because tree depth is **strictly fixed at 4 levels**, random voxel lookup runs i
 Because `5-4-3` aligns to bit shifts of `3`, `4`, and `5`, tree traversal uses zero integer division—just bitmasks and shifts!
 :::
 
+### Adaptive Mesh Refinement (AMR) Outputs {#sec-ch23-amr}
+
+Adaptive mesh refinement (AMR) simulations are a second family of multi-resolution block hierarchies: the solver uses a finer mesh where the solution needs it and a coarser mesh elsewhere, so its output is a stack of levels at different resolutions, usually stored level by level [@ch23_wang2023amric]. Two properties make that output awkward for the array codecs of Chapters 21 and 22. First, in patch-based AMR the coarse level still stores values for regions that a finer level also covers, so part of every coarse level is redundant [@ch23_wang2023amric]. Second, what remains after removing that overlap is an irregular set of boxes rather than one dense cube. `AMReX` shows the practical consequence: its HDF5 plotfiles can be compressed with `SZ`, `ZFP`, or `zlib` through HDF5 filters, but they store all the data of one AMR level as a single 1D dataset in which each box is linearized and the variables are concatenated, and the `AMReX` documentation itself warns that this interleaving can lower the compression ratio, offering a one-dataset-per-variable schema as the remedy [@ch23_amrex_io].
+
+Two research compressors restore the missing dimensions. `TAC` applies 3D error-bounded compression to each refinement level and adds pre-processing strategies that remove the redundancy between levels [@ch23_wang2022tac]. `AMRIC` moves the idea in situ as an HDF5 filter inside `AMReX`: it discards the redundant coarse data, cuts what is left into uniform 3D unit blocks, and hands those blocks to `SZ` [@ch23_wang2023amric]. Their authors report compression ratios up to `3.3×` higher than the prior method at equal distortion for `TAC`, and up to `81×` higher than `AMReX`'s original compression path for `AMRIC` (both *Literature-Synthesized*: the figures are the papers' best cases on their own datasets and were not reproduced here) [@ch23_wang2022tac; @ch23_wang2023amric]. The rule matches the one for masked grids in @sec-ch23-masked-geophysical: remove or neutralize the cells that carry no information, then give the codec blocks whose neighbors in memory are neighbors in space.
+
 ---
 
 ## Curvilinear Swaths and Non-Euclidean / Discrete Global Grids [*] {#sec-ch23-non-euclidean}
@@ -155,6 +161,21 @@ Latitude-longitude (`equirectangular`) grids waste huge storage near the poles (
 | **Uber `H3`** [@uberh3] | Icosahedron with aperture-7 hexagonal hierarchy (`res 0..15`, plus 12 pentagons) | Approx. (hexagon max/min area ratio `1.21` at `res 0`, about `1.99` at `res 15`; pentagons about half a hexagon [@ch23_h3restable]) | 64-bit hierarchical base-cell + 7-ary digit index | Group by parent resolution cell (`res - 3` or `res - 4`) into chunks; delta-code sparse `H3` cell IDs + `Pcodec` values |
 | **Google `S2`** [@googles2] | Cube projected onto sphere ($6$ faces) | Approx. (quadratic face projection; max/min cell area about `2×` at fine levels [@ch23_s2cellstats]) | 64-bit **Hilbert space-filling curve** cell ID (levels `0..30`) | **Hilbert curve ordering** preserves 2D locality in 1D streams; ideal for delta+`Pcodec` or hierarchical quadtree lifting |
 | **Icosahedral Climate Meshes (`ICON`, `MPAS`)** | Dual triangular/Voronoi geodesic cells | Quasi-uniform | Space-filling curve (`Hilbert`/SFC) or BFS graph order | Reorder mesh vertices along Hilbert SFC before `Pcodec`/`SZ3`/`ZFP`, or use graph/spectral wavelets |
+
+@tbl-ch23-dggs-cells gives the scale of the two indexing grids at a few levels, from the projects' own statistics tables [@ch23_h3restable; @ch23_s2cellstats]. `H3` multiplies its cell count by about seven per resolution, $c(r) = 2 + 120 \cdot 7^{r}$ cells at resolution $r$ [@ch23_h3restable], while `S2` splits every cell into four children, giving $6 \cdot 4^{k}$ cells at level $k$ [@ch23_s2hierarchy]. One `S2` level therefore changes average cell area by `4×` and one `H3` resolution by about `7×`.
+
+| Grid | Level | Number of cells | Average cell area |
+| :--- | :---: | ---: | ---: |
+| `H3` | `0` | `122` | `4,357,449.416 km²` |
+| `H3` | `5` | `2,016,842` | `252.904 km²` |
+| `H3` | `10` | `33,897,029,882` | `15,047.502 m²` |
+| `H3` | `15` | `569,707,381,193,162` | `0.895 m²` |
+| `S2` | `0` | `6` | `85,011,012.19 km²` |
+| `S2` | `10` | `6,291,456` | `81.07 km²` |
+| `S2` | `20` | `6,597,069,766,656` | `77.32 m²` |
+| `S2` | `30` | `6,917,529,027,641,081,856` | `0.74 cm²` |
+
+: Cell counts and average cell areas at selected `H3` resolutions and `S2` levels. `H3` areas are the average **hexagon** area; the 12 pentagons at each resolution are about half that size. `S2` counts for levels 10, 20, and 30 are computed as $6 \cdot 4^{k}$; the `S2` statistics page prints them rounded (`6M`, `7T`, `7e18`). {#tbl-ch23-dggs-cells}
 
 Notice the unifying mathematical principle across `HEALPix`, `S2`, and `ICON`: **spatial locality in 1D serialization determines predictor and transform efficiency**. In `HEALPix` **RING** mode, consecutive indices jump all the way around a circle of latitude, separating north-south neighbors by $4 N_{\text{side}}$ elements; switching to `HEALPix` **NESTED** mode (hierarchical 2D Z-order curve across each of the 12 diamond faces, with $N_{\text{side}} = 2^k$ and $N_{\text{pix}} = 12 \cdot 4^k$ cells of angular size $\theta_{\text{pix}} = \sqrt{4\pi / N_{\text{pix}}}$) makes every $2^m \times 2^m$ tile contiguous in memory!
 
@@ -195,7 +216,7 @@ Finally, consider unstructured **icosahedral and finite-element meshes** (`ICON`
 * **Metric caveat.** The harness computes `divergence_rmse` from each array on its own, pairing its first two time steps as if they were the two velocity components; it is a derivative-sensitivity proxy, not the physical $\nabla \cdot \mathbf{u}$ of the paired `u`/`v` fields.
 * **`SSIM` vs. the proxy.** Spearman $\rho = -0.543$ between `SSIM` and `divergence_rmse` over `n = 6` pairs. The negative sign is the expected direction (higher `SSIM` goes with lower error), the strength is moderate, and six pairs are too few to conclude anything firm; Chapter 26 discusses the cross-domain picture.
 
-In our executed `code/ch23/hycom_mask_inpaint_demo.py` illustration (@tbl-ch23-demo) on a `64 × 64` coastal ocean SST slice (`16,384 B` raw, `42.6%` masked land), replacing a `-9999.0` land sentinel with boundary harmonic inpainting (plus a separate static land mask) improved `SZ3` (`abs=1e-3`) payload compression ratio from **`9.80×` (`1,672 B`) to `14.23×` (`1,151 B`)** (`13.34×` when the packed mask, `77 B` after `Zstd` level 19, is counted once on a single slice; the mask size was computed separately and is not printed by the script) while maintaining strict ocean error $\le 0.000996 < 10^{-3}$ and eliminating boundary step cliffs.
+In our executed `code/ch23/hycom_mask_inpaint_demo.py` illustration (@tbl-ch23-demo) on a `64 × 64` coastal ocean SST slice (`16,384 B` raw, `42.6%` masked land), replacing a `-9999.0` land sentinel with boundary harmonic inpainting (plus a separate static land mask) improved `SZ3` (`abs=1e-3`) payload compression ratio from **`9.80×` (`1,672 B`) to `14.23×` (`1,151 B`)** (`13.34×` when the packed mask, `77 B` after `Zstd` level 19, is counted once on a single slice; `mask_and_field_summary()` in the script prints the mask figures) while maintaining strict ocean error $\le 0.000996 < 10^{-3}$ and eliminating boundary step cliffs.
 
 ---
 
