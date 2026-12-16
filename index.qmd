@@ -35,7 +35,7 @@ This book unifies all of those perspectives around a single four-stage architect
 
 ## Reproducible Empirical Benchmark Suite (`bench/`) {#sec-preface-bench}
 
-Rather than quoting unverified vendor claims or testing solely on tiny 8-bit portraits, the companion benchmark suite evaluates **85 live codec adapters** (out of 93 registered wrappers) organized across **6 codec adapter modules** under deterministic seeding (`corpus_manifest.json` + SHA-256 verification) against two complementary targets:
+Rather than quoting unverified vendor claims or testing solely on tiny 8-bit portraits, the companion benchmark suite registers **85 live codec adapters** (out of 93 registered wrappers; 80 of them contribute timing rows to the published `bench/results/bench_results.parquet`) organized across **6 codec adapter modules** under deterministic seeding (`corpus_manifest.json` + SHA-256 verification) against two complementary targets:
 
 1. **Extended `example_grid` (101 synthetic diagnostic panels):** Extending Kurt Schwehr's 83-panel `gdal-autotest2` test grid with multi-dtype (`uint8`, `int16`, `uint16`, `float32`, `float64`, `complex64`), multi-band, and 3D array diagnostics engineered to trigger chroma bleed, wavelet ringing near `NoData` coastlines, and floating-point precision loss.
 2. **15 Domain Corpus Categories:** Noise floors, multispectral Earth observation, hyperspectral cubes, Digital Elevation Models (DEM), geophysical fields, FITS astronomy, synthetic aperture radar (`SAR`), UI screenshots, CGI textures, image sequences, CAD/blueprints, cartographic maps, vector rasterizations, masked 3D ocean flow (`HYCOM`), and medical CT/MRI volumes.

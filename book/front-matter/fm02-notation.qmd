@@ -29,7 +29,7 @@ We distinguish strictly between **bits** (`b`) and **bytes** (`B`, where $1\text
    * **Big-endian (network order):** Most significant byte (`MSB`) at the lowest byte offset (`PNG`, `JPEG`, `JPEG 2000`, `QOI`, `FITS`, `GRIB2`).
    * **Little-endian:** Least significant byte (`LSB`) at the lowest byte offset (`Zstandard`, `LZ4`, `LERC`, `Pcodec`, `OpenEXR`, x86-64/ARM64 native `Zarr`).
    * **Dual-endian containers:** `TIFF` declares byte order explicitly in bytes `0..1` (`"II"` = `0x4949` little-endian; `"MM"` = `0x4D4D` big-endian); `HDF5` and `DICOM` record endianness per header/transfer syntax.
-2. **Bit Numbering Inside a Byte:** Unless a specific standard's bit-level diagram states otherwise (`CCITT`/`DEFLATE` pack bits LSB-first within bytes; `JPEG`/`JPEG 2000`/`QOI` pack bits MSB-first), we label bit `0` as the least significant bit ($2^0$) and bit `k-1` as the most significant bit ($2^{k-1}$) of a $k$-bit integer.
+2. **Bit Numbering Inside a Byte:** Unless a specific standard's bit-level diagram states otherwise (`DEFLATE` packs bits LSB-first within bytes; `JPEG`/`JPEG 2000`/`QOI` pack bits MSB-first), we label bit `0` as the least significant bit ($2^0$) and bit `k-1` as the most significant bit ($2^{k-1}$) of a $k$-bit integer.
 3. **Array Axis Ordering & Interleaving:**
    * 2D rasters are indexed row-first: `arr[r, c]` with shape `(H, W)` (height $H$ rows, width $W$ columns), matching C-order / NumPy / GDAL conventions.
    * 3D multi-band rasters distinguish explicitly between **`BSQ`** (`(B, H, W)` Band Sequential / `INTERLEAVE=BAND`), **`BIL`** (`(H, B, W)` Band Interleaved by Line), and **`BIP`** (`(H, W, B)` Band Interleaved by Pixel / `INTERLEAVE=PIXEL`).
