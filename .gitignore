@@ -15,6 +15,9 @@ build/
 # Quarto build outputs & caches
 _book/
 _site/
+_output/
+papers/**/_output/
+papers/**/.quarto/
 .quarto/
 /.quarto/
 *_files/

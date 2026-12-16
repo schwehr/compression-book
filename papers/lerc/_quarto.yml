@@ -1,0 +1,30 @@
+project:
+  type: default
+  output-dir: _output
+
+bibliography: lerc-compression-paper.bibtex
+link-citations: true
+
+format:
+  pdf:
+    documentclass: article
+    pdf-engine: pdflatex
+    papersize: letter
+    number-sections: true
+    colorlinks: true
+    geometry:
+      - margin=0.88in
+    include-in-header:
+      text: |
+        \usepackage{booktabs}
+        \usepackage{longtable}
+        \usepackage{amsmath}
+        \usepackage{amssymb}
+        \usepackage{float}
+  html:
+    theme: cosmo
+    toc: true
+    toc-depth: 3
+    number-sections: true
+    embed-resources: true
+    html-math-method: mathjax

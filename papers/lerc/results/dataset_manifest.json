@@ -1,0 +1,391 @@
+{
+  "generated_at": "2026-12-16T19:07:15.722164+00:00",
+  "tile_dimensions": [
+    2048,
+    2048
+  ],
+  "datasets": [
+    {
+      "dataset_id": "gem15_sonora_dtm",
+      "title": "GEM-15 Bare-Earth DTM \u2014 Sonoran Sky Islands, Mexico/Arizona",
+      "modality": "satellite_topography",
+      "environment": "land",
+      "location": "Sonora, Mexico (30.8N, 110.7W)",
+      "source_program": "Google Research GEM-15 v1.1.0 (optical stereo DTM)",
+      "source_url": "https://storage.googleapis.com/climate-and-sustainability/gem-15_v1.1.0/p30_m120/wm111s30/dtm/zall/mosaic.tif",
+      "license": "CC-BY-4.0",
+      "local_path": "data/raw/lerc_paper/gem15_sonora_dtm.tif",
+      "sha256": "04ca76a109265c7c1708ccb9d48506f460d0864da2c867b5d0846d7d60b4d4f0",
+      "shape": [
+        2048,
+        2048
+      ],
+      "bands": 1,
+      "dtype": "float32",
+      "native_nodata": "NaN",
+      "source_pixel_offset": [
+        1536,
+        1024
+      ],
+      "crs": "32612",
+      "wgs84_bbox": [
+        -110.848,
+        30.6829,
+        -110.5259,
+        30.9609
+      ],
+      "valid_pixels": 4188428,
+      "total_pixels": 4194304,
+      "valid_fraction": 0.998599,
+      "nodata_fraction": 0.001401,
+      "approx_pixel_size_m": [
+        15.0,
+        15.0
+      ],
+      "z_min_m": 833.2538,
+      "z_p05_m": 903.2068,
+      "z_median_m": 1212.9178,
+      "z_p95_m": 1766.2257,
+      "z_max_m": 2452.2471,
+      "z_mean_m": 1262.947,
+      "z_std_m": 262.842,
+      "median_slope_deg": 20.696,
+      "p95_slope_deg": 35.123
+    },
+    {
+      "dataset_id": "gem15_alps_dsm",
+      "title": "GEM-15 Surface Model DSM \u2014 Tyrolean/Oetztal Alps, Austria/Italy",
+      "modality": "satellite_topography",
+      "environment": "land",
+      "location": "Tyrolean Alps, Austria/Italy (46.7N, 10.8E)",
+      "source_program": "Google Research GEM-15 v1.1.0 (optical stereo DSM)",
+      "source_url": "https://storage.googleapis.com/climate-and-sustainability/gem-15_v1.1.0/p40_p10/w10s46/dsm/zall/mosaic.tif",
+      "license": "CC-BY-4.0",
+      "local_path": "data/raw/lerc_paper/gem15_alps_dsm.tif",
+      "sha256": "a0ecf1ec66679c3ca93f1b0faeaba6c486afde68ae10d40d737a42dc0f34be37",
+      "shape": [
+        2048,
+        2048
+      ],
+      "bands": 1,
+      "dtype": "float32",
+      "native_nodata": "NaN",
+      "source_pixel_offset": [
+        3584,
+        1920
+      ],
+      "crs": "32632",
+      "wgs84_bbox": [
+        10.5942,
+        46.6021,
+        11.0053,
+        46.8847
+      ],
+      "valid_pixels": 4028858,
+      "total_pixels": 4194304,
+      "valid_fraction": 0.960555,
+      "nodata_fraction": 0.039445,
+      "approx_pixel_size_m": [
+        15.0,
+        15.0
+      ],
+      "z_min_m": 532.2982,
+      "z_p05_m": 836.5733,
+      "z_median_m": 2490.8945,
+      "z_p95_m": 3191.7785,
+      "z_max_m": 3713.9722,
+      "z_mean_m": 2301.2376,
+      "z_std_m": 723.413,
+      "median_slope_deg": 29.105,
+      "p95_slope_deg": 47.963
+    },
+    {
+      "dataset_id": "lidar_topo_rockies",
+      "title": "USGS 3DEP 1 m Topographic lidar \u2014 San Juan Mountains, Colorado",
+      "modality": "lidar_topography",
+      "environment": "land",
+      "location": "San Juan NF, Colorado, USA (37.8N, 107.8W)",
+      "source_program": "USGS 3DEP 1-Meter DEM (CO_SanJuan_NF_2017)",
+      "source_url": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1m/Projects/CO_SanJuan_NF_2017/TIFF/USGS_one_meter_x25y419_CO_SanJuan_NF_2017.tif",
+      "license": "Public Domain (U.S. Government Work)",
+      "local_path": "data/raw/lerc_paper/lidar_topo_rockies.tif",
+      "sha256": "2b5ac17f2d801d1b181d84afee95654b63dad8be7d41e6f108c1bcff5f868ff3",
+      "shape": [
+        2048,
+        2048
+      ],
+      "bands": 1,
+      "dtype": "float32",
+      "native_nodata": -3.4028234663852886e+38,
+      "source_pixel_offset": [
+        4096,
+        4096
+      ],
+      "crs": "26913",
+      "wgs84_bbox": [
+        -107.7926,
+        37.769,
+        -107.7686,
+        37.788
+      ],
+      "valid_pixels": 4194304,
+      "total_pixels": 4194304,
+      "valid_fraction": 1.0,
+      "nodata_fraction": 0.0,
+      "approx_pixel_size_m": [
+        1.0,
+        1.0
+      ],
+      "z_min_m": 3261.6018,
+      "z_p05_m": 3422.1964,
+      "z_median_m": 3699.7615,
+      "z_p95_m": 3962.1186,
+      "z_max_m": 4096.5625,
+      "z_mean_m": 3684.8905,
+      "z_std_m": 162.4896,
+      "median_slope_deg": 23.975,
+      "p95_slope_deg": 49.457
+    },
+    {
+      "dataset_id": "lidar_topo_delta",
+      "title": "USGS 3DEP 1 m Topographic lidar \u2014 Atchafalaya / Mississippi Delta Plain, Louisiana",
+      "modality": "lidar_topography",
+      "environment": "land",
+      "location": "Greater New Orleans / Atchafalaya, Louisiana, USA (30.2N, 91.5W)",
+      "source_program": "USGS 3DEP 1-Meter DEM (LA_2021GreaterNewOrleans_C22)",
+      "source_url": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1m/Projects/LA_2021GreaterNewOrleans_C22/TIFF/USGS_1M_15_x64y336_LA_2021GreaterNewOrleans_C22.tif",
+      "license": "Public Domain (U.S. Government Work)",
+      "local_path": "data/raw/lerc_paper/lidar_topo_delta.tif",
+      "sha256": "bb9cbb593948b111e83b9a8391c49c73798dff9078087617dc9b36b716544fbb",
+      "shape": [
+        2048,
+        2048
+      ],
+      "bands": 1,
+      "dtype": "float32",
+      "native_nodata": -999999.0,
+      "source_pixel_offset": [
+        2033,
+        2542
+      ],
+      "crs": "26915",
+      "wgs84_bbox": [
+        -91.5227,
+        30.322,
+        -91.5011,
+        30.3407
+      ],
+      "valid_pixels": 4070572,
+      "total_pixels": 4194304,
+      "valid_fraction": 0.9705,
+      "nodata_fraction": 0.0295,
+      "approx_pixel_size_m": [
+        1.0,
+        1.0
+      ],
+      "z_min_m": -0.134,
+      "z_p05_m": 0.8899,
+      "z_median_m": 2.1475,
+      "z_p95_m": 4.3579,
+      "z_max_m": 35.5027,
+      "z_mean_m": 2.2799,
+      "z_std_m": 1.1676,
+      "median_slope_deg": 1.729,
+      "p95_slope_deg": 10.835
+    },
+    {
+      "dataset_id": "lidar_bathy_coral_reef",
+      "title": "NOAA Topobathy lidar \u2014 Florida Keys Outer Coral Reef Tract",
+      "modality": "lidar_bathymetry",
+      "environment": "underwater",
+      "location": "Lower Florida Keys Outer Reef, USA (24.5N, 81.6W)",
+      "source_program": "NOAA NGS Topobathy lidar (NGS_FL_keys_outer_reef_block1_2016_6365)",
+      "source_url": "https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/dem/NGS_FL_keys_outer_reef_block1_2016_6365/keys_block1_mosaic.tif",
+      "license": "Public Domain (U.S. Government Work)",
+      "local_path": "data/raw/lerc_paper/lidar_bathy_coral_reef.tif",
+      "sha256": "981a18bb76b860d6b2719366ebae941a3db4ef8407c454efa49e7d7128f32f5e",
+      "shape": [
+        2048,
+        2048
+      ],
+      "bands": 1,
+      "dtype": "float32",
+      "native_nodata": -9999.0,
+      "source_pixel_offset": [
+        32406,
+        41343
+      ],
+      "crs": "32617",
+      "wgs84_bbox": [
+        -81.6376,
+        24.4898,
+        -81.6173,
+        24.5084
+      ],
+      "valid_pixels": 2747019,
+      "total_pixels": 4194304,
+      "valid_fraction": 0.65494,
+      "nodata_fraction": 0.34506,
+      "approx_pixel_size_m": [
+        1.0,
+        1.0
+      ],
+      "z_min_m": -21.81,
+      "z_p05_m": -19.05,
+      "z_median_m": -7.26,
+      "z_p95_m": -3.08,
+      "z_max_m": -0.32,
+      "z_mean_m": -8.5986,
+      "z_std_m": 4.5706,
+      "median_slope_deg": 3.838,
+      "p95_slope_deg": 16.236
+    },
+    {
+      "dataset_id": "lidar_bathy_maine_coast",
+      "title": "NOAA Topobathy RIEGL lidar \u2014 Blue Hill Bay Rocky Coast, Maine",
+      "modality": "lidar_bathymetry",
+      "environment": "underwater",
+      "location": "Blue Hill Bay, Maine, USA (44.3N, 68.5W)",
+      "source_program": "NOAA NGS Topobathy lidar (ME_Blue_Hill_Bay_RIEGL_DEM_2017_8527)",
+      "source_url": "https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/dem/ME_Blue_Hill_Bay_RIEGL_DEM_2017_8527/rielg_dtm.tif",
+      "license": "Public Domain (U.S. Government Work)",
+      "local_path": "data/raw/lerc_paper/lidar_bathy_maine_coast.tif",
+      "sha256": "c3a67a9b5820c60e0ef4045bd9b1182393a4640509a9ca87f68132602e972a35",
+      "shape": [
+        2048,
+        2048
+      ],
+      "bands": 1,
+      "dtype": "float32",
+      "native_nodata": -9999.0,
+      "source_pixel_offset": [
+        481,
+        4529
+      ],
+      "crs": "NAD_1983_2011_UTM_zone_19N + NAVD88 height",
+      "wgs84_bbox": [
+        -68.5607,
+        44.2538,
+        -68.5349,
+        44.2724
+      ],
+      "valid_pixels": 2361488,
+      "total_pixels": 4194304,
+      "valid_fraction": 0.563023,
+      "nodata_fraction": 0.436977,
+      "approx_pixel_size_m": [
+        1.0,
+        1.0
+      ],
+      "z_min_m": -3.325,
+      "z_p05_m": -2.396,
+      "z_median_m": -1.159,
+      "z_p95_m": 8.211,
+      "z_max_m": 19.381,
+      "z_mean_m": 0.83,
+      "z_std_m": 3.8368,
+      "median_slope_deg": 2.281,
+      "p95_slope_deg": 11.477
+    },
+    {
+      "dataset_id": "sonar_slope_bluetopo",
+      "title": "NOAA BlueTopo Multibeam Bathymetry (+ Uncertainty) \u2014 Blake Plateau Atlantic Margin",
+      "modality": "sonar_bathymetry",
+      "environment": "underwater",
+      "location": "Blake Plateau, Western Atlantic Margin (31.7N, 79.4W)",
+      "source_program": "NOAA OCS BlueTopo National Bathymetric Source (BC26526R)",
+      "source_url": "https://noaa-ocs-nationalbathymetry-pds.s3.amazonaws.com/BlueTopo/BC26526R/BlueTopo_BC26526R_20261127.tiff",
+      "license": "Public Domain (U.S. Government Work)",
+      "local_path": "data/raw/lerc_paper/sonar_slope_bluetopo.tif",
+      "sha256": "0245ec8ac6371485262b8994bc8df3c3bf1e9bc707291016f97f0b9732496f8d",
+      "shape": [
+        2048,
+        2048
+      ],
+      "bands": 2,
+      "dtype": "float32",
+      "native_nodata": "NaN",
+      "source_pixel_offset": [
+        5043,
+        3935
+      ],
+      "crs": "NAD83 / UTM zone 17N + navd88",
+      "wgs84_bbox": [
+        -79.5521,
+        31.5369,
+        -79.2013,
+        31.8369
+      ],
+      "valid_pixels": 4194304,
+      "total_pixels": 4194304,
+      "valid_fraction": 1.0,
+      "nodata_fraction": 0.0,
+      "approx_pixel_size_m": [
+        16.0,
+        16.0
+      ],
+      "z_min_m": -613.42,
+      "z_p05_m": -526.52,
+      "z_median_m": -234.82,
+      "z_p95_m": -77.92,
+      "z_max_m": -68.44,
+      "z_mean_m": -288.197,
+      "z_std_m": 158.7156,
+      "median_slope_deg": 0.608,
+      "p95_slope_deg": 10.856,
+      "uncertainty_stats": {
+        "unc_min_m": 0.66,
+        "unc_median_m": 14.72,
+        "unc_p95_m": 59.73,
+        "unc_max_m": 347.43
+      }
+    },
+    {
+      "dataset_id": "sonar_deep_monterey_gmrt",
+      "title": "GMRT Multibeam Sonar Bathymetry \u2014 Monterey Submarine Canyon & Margin",
+      "modality": "sonar_bathymetry",
+      "environment": "underwater",
+      "location": "Monterey Submarine Canyon, Eastern Pacific (36.5N, 122.5W)",
+      "source_program": "Global Multi-Resolution Topography (GMRT GridServer high/max synthesis)",
+      "source_url": "https://www.gmrt.org/services/GridServer?minlongitude=-123.1&maxlongitude=-121.8&minlatitude=36.0&maxlatitude=37.1&format=geotiff&resolution=max&layer=topo",
+      "license": "CC-BY-4.0 / Open Scientific Archive (MGDS/LDEO)",
+      "local_path": "data/raw/lerc_paper/sonar_deep_monterey_gmrt.tif",
+      "sha256": "7a3d9fe2ea13eb8061c2355e6b2dca2dcafcd8e591cea748acaa94d7135b5fe6",
+      "shape": [
+        2048,
+        2048
+      ],
+      "bands": 1,
+      "dtype": "float32",
+      "native_nodata": "NaN",
+      "source_pixel_offset": [
+        160,
+        220
+      ],
+      "crs": "4326",
+      "wgs84_bbox": [
+        -123.0131,
+        36.0993,
+        -121.8876,
+        37.0034
+      ],
+      "valid_pixels": 4194304,
+      "total_pixels": 4194304,
+      "valid_fraction": 1.0,
+      "nodata_fraction": 0.0,
+      "approx_pixel_size_m": [
+        49.144,
+        48.813
+      ],
+      "z_min_m": -3558.6501,
+      "z_p05_m": -3291.7212,
+      "z_median_m": -1801.9232,
+      "z_p95_m": -48.4308,
+      "z_max_m": 612.9563,
+      "z_mean_m": -1778.0847,
+      "z_std_m": 1100.2948,
+      "median_slope_deg": 3.549,
+      "p95_slope_deg": 21.493
+    }
+  ]
+}
