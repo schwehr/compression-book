@@ -1,0 +1,246 @@
+---
+title: "Chapter 32: CPU SIMD and Hardware Offload Engines"
+subtitle: "Part VIII — Hardware Acceleration: CPU SIMD, GPUs, FPGAs, and ASICs"
+---
+
+**In this chapter.** Modern processor cores pack vector execution units capable of processing sixteen `32`-bit integers or pixels simultaneously inside a single `512`-bit register, yet classical entropy coders remain stubbornly serial because every decoded bit determines where the next symbol begins. We begin with the core hardware intuition separating naturally data-parallel codec stages from serial bitstream loops. Next, we walk through two concrete hands-on demonstrations in `code/ch32/simd_rans_and_kernels.py`: first building and round-tripping an `8`-way interleaved `rANS` entropy coder that breaks loop-carried data dependencies across SIMD lanes, and then measuring local single-call DEFLATE/Zstandard throughput across stock `zlib`, `zlib-ng`, `libdeflate`, `Intel ISA-L`, and `Zstd`. In the advanced sections, we trace the evolution of vector instruction sets (`MMX`, `SSE2`, `AVX2`, `AVX-512`, `ARM NEON`/`SVE2`, and `RISC-V RVV`), portable runtime dispatch via Google `Highway`, and how real libraries vectorize `DCT`, `DWT` lifting, LZ77 hash-chain matching, `HTJ2K` block coding, `ZFP`, and on-die compression accelerators (`Intel QAT` and `IBM POWER NXU`). Suitable for Track A (skipping `[*]`), Track B, Track C, and Track E.
+
+## 32.1 Core Intuition: Why Serial Bitstreams Stall Wide Vector ALUs {#sec-ch32-intuition}
+
+Imagine a modern assembly line with eight wide robotic arms standing shoulder to shoulder (`256`-bit `AVX2` or `512`-bit `AVX-512` registers), ready to inspect, transform, and pack pixels at multi-gigabyte-per-second speeds. For the *front half* of an image or multidimensional array codec—color-space conversion (`RGB` to `YCbCr`), delta prediction, byte shuffling, discrete cosine transforms (`DCT`), and discrete wavelet lifting (`CDF 5/3` and `CDF 9/7`)—those eight robotic arms stay busy on every clock cycle because neighboring pixels in a tile row are independent of one another.
+
+Then the data reaches the *back half* of a classical codec: variable-length entropy decoding (`Huffman`, `Golomb-Rice`, or `MQ` binary arithmetic coding). Suddenly, seven of the eight robotic arms stand completely idle. Why?
+
+Because in a single variable-length bitstream:
+
+1. **Unknown Symbol Boundaries:** You cannot know the bit offset of symbol $i + 1$ until you finish decoding the exact length $L_i$ of symbol $i$.
+2. **Loop-Carried State Dependency:** In arithmetic coding or standard un-interleaved Asymmetric Numeral Systems (`ANS`), the probability interval or state integer $x_{i+1}$ is a direct algebraic function of $x_i$, forcing a multi-cycle serial critical path inside the CPU's out-of-order execution window.
+3. **Unpredictable Branching & Cache Misses:** Data-dependent branches (refilling a bit reservoir, escaping `0xFF` JPEG markers, or resolving Huffman table spills) routinely trigger pipeline flushes (`~15–20` cycles lost per mispredicted branch), starving the wide vector units sitting right next to the scalar ALU.
+
+To unleash wide CPU vectors on compression, hardware-aware codec engineers attack the pipeline from two complementary directions. First, they vectorize all **data-parallel inner loops**—color transforms, `DCT`/`DWT`, `CRC32`/`Adler-32` checksums, byte shuffling, and parallel `4–16` byte LZ77 hash probes—using SIMD intrinsics (`libjpeg-turbo`, `zlib-ng`, `libdeflate`, `Intel ISA-L`). Second, they redesign the **entropy format itself** around *interleaved independent streams* (`Zstandard` `FSE` 4-stream decoding, `ryg_rans` `4`/`8`/`16`-way interleaved `rANS`, `HTJ2K` fixed-pattern `FBCOT` cleanup passes, or `ZFP` embedded bitplane truncation), allowing all `8` or `16` SIMD lanes to execute branch-free arithmetic in strict lockstep. When even multi-core SIMD leaves too few cycles for application compute—such as high-throughput cloud storage servers or SAN controllers—systems offload entire `DEFLATE`/`LZ4`/`ZSTD` jobs to dedicated silicon blocks like **Intel QuickAssist Technology (`QAT`)** or **IBM POWER Nest Accelerator Units (`NXU`)**.
+
+::: {.callout-note title="Intuition Check"}
+Think of un-interleaved Huffman or arithmetic decoding like reading a paper novel written without spaces where every word could be one to fifteen letters long: even if you hire eight translators, seven have to sit on their hands until the first reader points to where the current word ends. Interleaving `N` independent `rANS` or `FSE` streams is like splitting that novel across eight parallel columns—one per translator—so all eight read and advance simultaneously at every single tick of the clock.
+:::
+
+---
+
+## 32.2 Worked Examples: Interleaved `rANS` & Local SIMD DEFLATE Variants {#sec-ch32-worked}
+
+Let us ground both halves of CPU vectorization in runnable Python experiments using `code/ch32/simd_rans_and_kernels.py`.
+
+### 32.2.1 Breaking the Serial Critical Path with 8-Way Interleaved `rANS`
+
+Range Asymmetric Numeral Systems (`rANS`), introduced by Jarosław Duda and engineered for SIMD throughput by Fabian Giesen [@ch32_giesen2014rans; @ch32_ryg_rans], collapses an entire probability distribution onto a single integer state $x \in [L, bL)$ where $M = 2^m$ is the normalized frequency sum (`M = 4096` in our `12`-bit companion table) and $b = 2^8 = 256$ is the byte renormalization radix.
+
+For a single stream, encoding symbol $s$ with frequency $f_s$ and cumulative start $c_s$ first renormalizes by emitting low bytes (`x & 0xFF`, `x >>= 8`) while $x \ge ((L \gg m) \ll 8) \cdot f_s$, and then maps state $x \to x'$ via:
+
+$$x' = \left\lfloor \frac{x}{f_s} \right\rfloor \cdot M + (x \bmod f_s) + c_s$$ {#eq-ch32-rans-enc}
+
+before proceeding to the next symbol. On decode, symbol recovery is purely branch-free table arithmetic:
+
+$$\text{slot} = x \bmod M, \qquad s = \text{slot\_to\_sym}[\text{slot}], \qquad x_{\text{next}} = f_s \cdot \left\lfloor \frac{x}{M} \right\rfloor + \text{slot} - c_s$$ {#eq-ch32-rans-dec}
+
+followed by byte-wise renormalization while $x_{\text{next}} < L$. Look closely at @eq-ch32-rans-dec when decoded with a single state: computing `s` for symbol $t+1$ must wait for the integer multiply `f_s * (x >> 12)` and renormalization shift of symbol $t$, locking throughput to roughly `1` symbol every `5–8` clock cycles regardless of CPU width.
+
+Now inspect what happens when `rans_encode_interleaved(..., lanes=8)` and `rans_decode_interleaved()` stripe symbols `idx % 8` across **eight independent state integers** `states[0..7]` packed into a single `256`-bit `AVX2` vector (`8 x 32`-bit lanes) while sharing a common interleaved byte stream:
+
+1. Because `states[0]` through `states[7]` have **zero cross-lane dependencies**, the `AVX2` decoder loads all eight states in one register, computes `slot = x & 0xFFF` across all eight lanes in `1` cycle (`vpand`), gathers `freqs[s]` and `cum[s]` via `vpgatherdd`, updates all eight states with parallel `32`-bit multiplication (`vpmulld`), and executes SIMD conditional shifts for renormalization!
+2. Notice the crucial **reverse-encoding invariant** inside `rans_encode_interleaved()`: `rANS` operates as a LIFO stack, meaning symbols encoded last are popped first by the decoder. Consequently, the encoder walks backward (`for idx in range(len(symbols) - 1, -1, -1)`), assigning `lane = idx % 8` so that lane `0` receives symbols `0, 8, 16, ...` in reverse, lane `1` receives `1, 9, 17, ...` in reverse, and the forward SIMD decoder processes sequential batches `base, base+1, ..., base+7` cleanly into contiguous `out[base + lane]` memory slots with unit-stride vector stores.
+3. Notice one subtle trade-off visible in the live output of `code/ch32/simd_rans_and_kernels.py`:
+   * **Measured output (`64` symbols across `4`-symbol alphabet):** `8-way interleaved rANS: 64 syms -> 11 bytes + 8 states, exact=True`.
+   * Why did `64` symbols need `11` emitted bytes *plus* `8` terminal states (`16` bytes at `16`-bit minimum state size `L = 2^16`, or `32` bytes if stored as uncropped `uint32`)? Because each of the `8` lanes acts as an independent entropy reservoir carrying roughly `16–23` bits of residual information when encoding terminates! On a tiny `64`-symbol micro-block, `16` bytes of flushed state (`0.25 bytes/symbol`) nearly double total output size (`11 + 16 = 27` bytes vs. `~13` bytes un-interleaved). Yet once block size scales to standard `4,096`-pixel (`64 x 64`) or `65,536`-pixel (`256 x 256`) raster chunks, that exact same `16`-byte state tail amortizes to **`0.0039` bytes/symbol (`~0.3%–0.8%`)** and **`0.00024` bytes/symbol (`< 0.05%`)**, respectively—trading negligible state overhead for up to **`8x` entropy decode instruction-level parallelism**.
+
+Even better: when the normalized alphabet fits inside `16` or `32` symbols (for example, `HTJ2K` nibble-length codes or `DEFLATE` high-frequency base lengths), replacing memory-indexed `vpgatherdd` instructions with **in-register vector shuffles (`VPSHUFB` / `NEON TBL`)** turns the entire `slot -> (sym, freq, cum)` lookup into pure register arithmetic, eliminating L1 data-cache port contention entirely.
+
+::: {.callout-warning title="Common Mistake: Interleaving Tiny Blocks"}
+Developers occasionally drop an `8`-way or `16`-way interleaved `rANS` coder onto `32`-byte or `64`-byte micro-headers without checking terminal state overhead. Storing `16` final `32`-bit states (`64` bytes) just to encode a `48`-byte tile guarantees file expansion (`> 100%` overhead)! Always size `rANS` lane counts (`4`, `8`, or `16`) to match blocks of at least `1,024–4,096` symbols, or fall back to fewer lanes (`2` or `4`) on tiny chunks.
+:::
+
+### 32.2.2 Measured Local CPU `DEFLATE` vs. `Zstandard` Throughput (`code/ch32/simd_rans_and_kernels.py`)
+
+Even inside the legacy RFC 1951 `DEFLATE` format—whose specification never included interleaved `rANS` streams—replacing scalar C loops with SIMD string matching, vectorized CRC/Adler-32 hashing, unrolled bit-readers, and branchless Huffman lookup tables yields massive speedups on the exact same compressed byte stream specification.
+
+Running `benchmark_local_simd_deflate(size_mb=4, repeats=3)` locally via `imagecodecs` (`2048 x 2048` quantized smooth raster gradient with $\pm 1$ uniform jitter, `4.19 MB` payload, single-call CPU execution on our Linux workstation) produced the following **`Measured`** numbers:
+
+| Implementation & Level | Format Spec | Measured Ratio | Local Encode (`MB/s`) | Local Decode (`MB/s`) | Primary Acceleration Techniques |
+| :--- | :--- | ---: | ---: | ---: | :--- |
+| `zlib` (`level=6`) | RFC 1951 (`zlib`) | `2.020x` | `18.91` | `232.74` | Baseline reference C implementation; scalar `longest_match` & Adler-32 |
+| `zlib-ng` (`level=6`) | RFC 1951 (`zlib`) | `2.023x` | `73.65` | `418.34` | SIMD `Adler-32`/`CRC32`, vectorized `slide_hash`, `longest_match` SIMD compare, wide bit-buffer [@ch32_zlibng] |
+| `libdeflate` (`level=6`) | RFC 1951 (`raw`/`zlib`) | `2.030x` | `58.78` | `258.77` | Whole-buffer branchless Huffman decoding, multi-symbol literal lookup tables, BMI2/AVX2 match loops [@ch32_libdeflate] |
+| `Intel ISA-L` (`level=1`) | RFC 1951 (`IGZIP`) | `1.520x` | `204.77` | `315.06` | `AVX2`/`AVX-512` multi-byte hashing & semi-dynamic Huffman table emission for storage speeds [@ch32_isal] |
+| `Zstandard` (`level=3`) | RFC 8878 (`ZSTD`) | `2.076x` | `100.87` | `709.66` | `BMI2`/`AVX2` match loops + `4`-stream interleaved `FSE` (tANS) + `XXH64` checksum [@ch32_zstd] |
+
+: Local CPU single-call encode and decode comparison on a `4 MiB` noisy quantized gradient (`code/ch32/simd_rans_and_kernels.py`, `Measured` via `imagecodecs`). {#tbl-ch32-local-deflate}
+
+Three immediate engineering lessons jump straight out of @tbl-ch32-local-deflate.
+
+1. **Drop-in `zlib-ng` wins without changing a single byte of file format:** Moving from stock `zlib` to `zlib-ng` at the exact same `level=6` raises local encode throughput by **`3.89x`** (`18.91 -> 73.65 MB/s`) and decode throughput by **`1.80x`** (`232.74 -> 418.34 MB/s`), while actually improving compression ratio slightly (`2.020x -> 2.023x`)!
+2. **SIMD hashing trades density for extreme ingest speed (`Intel ISA-L`):** Using `Intel ISA-L` (`level=1`) shoots local single-call encoding to **`204.77 MB/s`**—more than **`10.8x`** faster than stock `zlib`—by sacrificing `~25%` compression density (`1.52x` vs. `2.02x`) via shallower LZ77 search and fast Huffman table construction.
+3. **Modern interleaved entropy (`Zstandard`) dominates decode bandwidth:** Freed from serial Huffman bit-boundaries, `Zstandard` (`level=3`) achieves both the **best ratio (`2.076x`)** and **`709.66 MB/s`** decoding—more than **`3x`** faster than stock `zlib` decode and **`1.70x`** faster than `zlib-ng` decode—because its `4`-stream `FSE` decoder feeds wide execution units cleanly. (Note also that Python `imagecodecs` wrapper and buffer-allocation overhead attenuates `libdeflate`'s C/assembly decode speed on `4 MiB` calls relative to pure native C timing.)
+
+---
+
+## 32.3 Evolution of CPU SIMD ISAs & Portable Dispatch (`Highway`) [*] {#sec-ch32-isa-evolution}
+
+To understand why modern raster codecs ship multiple hand-tuned assembly or intrinsics paths rather than relying purely on compiler auto-vectorization (`-O3 -march=native`), consider the structural divergence across CPU vector architectures over three decades:
+
+### 32.3.1 Fixed-Width Packed SIMD (`MMX`, `SSE2`, `AVX2`, `AVX-512`) vs. Vector-Length Agnostic ISAs (`NEON`, `SVE2`, `RVV`)
+
+| ISA Extension | Register Width | Key Compression-Relevant Operations | Architectural Nuance & Caveat |
+| :--- | :--- | :--- | :--- |
+| **`x86 MMX / SSE2`** | `64`-bit (`MMX`), `128`-bit (`SSE2`) | `8`-bit / `16`-bit packed integer arithmetic, byte shuffles (`PSHUFB` in `SSSE3`), `PCLMULQDQ` (`CRC32` folding) | Baseline `x86_64` guarantees `SSE2`; ubiquitous in `libjpeg-turbo` `YCbCr` & `IDCT` kernels [@ch32_libjpegturbo] |
+| **`x86 AVX2 + BMI2`** | `256`-bit (`16 x 16`-bit or `8 x 32`-bit) | `VPSHUFB` (16-byte in-lane shuffle), `VPGATHERDD` (`rANS` / LUT gathers), `BMI2` `PDEP`/`PEXT`/`BZHI` (branchless bit extraction) | `256`-bit `AVX2` lane crossing (`VPERM2I128`) costs extra cycles; some AMD Zen 1/2 implementations split `256`-bit loads |
+| **`x86 AVX-512`** | `512`-bit (`64` bytes), `32` registers | Predicate masks (`k1–k7`) for tail-loop elimination, `VPCONFLICT` (histogram/LZ collision detect), `VPCOMPRESSB`/`VPEXPANDB` (`VBMI2`), `VPERMB` (`VBMI` 64-byte full cross-lane LUT!) | Older Intel Skylake-X/Cascade Lake cores applied `AVX-512` turbo-frequency down-clocking; modern AMD `Zen 4/5` and recent Intel server cores largely eliminated cross-core throttling; check end-to-end throughput rather than microkernel MHz alone |
+| **`ARM NEON (ASIMD)`** | `128`-bit (`32` registers on `AArch64`) | `TBL`/`TBX` (`16`-byte or `64`-byte multi-register table lookup!), `VADDV`/`UADDLP`, `CRC32` & `PMULL` extensions | `AArch64` guarantees `NEON` everywhere—eliminating legacy scalar fallback complexity across Apple Silicon & AWS Graviton servers |
+| **`ARM SVE / SVE2`** | Scalable `128–2048` bits (hardware-chosen in `128`-bit steps) | Per-lane predication (`whilelt`), gather/scatter loads, histogram conflict detection (`HISTCNT`/`HISTSEG` in `SVE2`) | Vector-length agnostic (`VLA`): one compiled binary adapts automatically to `128`-bit Graviton 4 (Neoverse V2), `256`-bit Graviton 3 (Neoverse V1), or `512`-bit Fujitsu A64FX |
+| **`RISC-V RVV 1.0`** | Scalable `VLEN` with `LMUL` register grouping (`1x–8x`) | `vsetvli` hardware strip-mining loop control, arbitrary `LMUL` widening arithmetic, indexed gathers (`vluxei`) [@ch32_riscv_v] | Register grouping (`LMUL=4/8`) lets codecs amortize state updates cleanly over wider logical vectors without separate ISA versions |
+
+: Major CPU SIMD vector instruction sets used in raster and array compression codecs (`Literature-Synthesized`). {#tbl-ch32-isa-matrix}
+
+Look carefully at the **`ARM NEON TBL`** and **`AVX-512 VBMI VPERMB`** instructions in @tbl-ch32-isa-matrix. Standard CPU memory caches handle random table lookups reasonably well in scalar code, yet parallel vector gathers (`vpgatherdd`) still stall on L1D bank conflicts when `8` or `16` lanes hit the same cache line simultaneously. When a compression transform or symbol decoder fits inside a `16`-byte, `32`-byte, or `64`-byte register-resident lookup table (`TBL`/`VPSHUFB`/`VPERMB`), **in-register permutation** replaces L1 cache traffic altogether—executing `16` to `64` parallel byte lookups in **`1` to `3` clock cycles** with zero memory latency! This exact trick powers `byte-shuffle`, `Huffman nibble LUTs`, `HTJ2K VLC` code-length tables, and `LZ4` match-copy masks.
+
+### 32.3.2 Why Compilers Cannot Auto-Vectorize Whole Codecs & How `Highway` Solves Dispatch
+
+Why doesn't GCC or Clang `-O3` automatically turn scalar C compression code into `AVX2` or `NEON` speedups matching `libdeflate` or `OpenJPH`? Four structural barriers block compilers:
+
+1. **Aliasing & Output Bounds Proofs:** Compression loops read from variable-stride input pointers and write overlapping LZ77 back-references (`out[pos] = out[pos - offset]`) where `offset` can be as small as `1`, `2`, or `4` bytes (run-length memset behavior). Compilers conservatively serialize potential overlap unless explicitly coded with vector mask tables (`Shuffle`/`TableLookupBytes`).
+2. **Cross-Lane Horizontal Patterns:** Byte-level LZ77 match length comparisons (`XOR` two 32-byte loads + `tzcnt`/`ctz` on comparison bitmask), prefix sums (`bitmask` compaction for `ZFP` or `FBCOT`), and `128`-bit polynomial `CRC32` folding cannot be inferred easily from portable scalar loops.
+3. **Runtime Target Diversity:** Shipping binaries compiled with `-mavx512f` crashes immediately (`SIGILL`) on older `x86_64` servers or virtualized cloud VMs, while compiling for baseline `SSE2` leaves `50%–75%` of vector ALU lanes dark on modern `AVX2`/`AVX-512` CPUs.
+
+Production codecs solve target diversity with **runtime CPUID / `getauxval(AT_HWCAP)` dynamic dispatch**. Google's **Highway** library (`google/highway`, used inside `JPEG XL / libjxl` and Chrome/image pipelines) [@ch32_highway] compiles the *same* C++ vector kernel body multiple times across ISA targets (`SSE4`, `AVX2`, `AVX-512`, `NEON`, `SVE`, `RVV`, and `WASM SIMD`) into separate function tables inside one binary, selecting the fastest safe kernel once at startup via `HWY_DYNAMIC_DISPATCH`. Conceptually, a single Highway loop writes `const ScalableTag<uint8_t> d;` and steps by `Lanes(d)` elements per iteration using portable primitives (`Load`, `TableLookupBytes`, `Add`, `Store`). At compile time, `Lanes(d)` evaluates to `16` on `SSE4`/`NEON`, `32` on `AVX2`, `64` on `AVX-512`, or hardware-query `vsetvl` length on `RISC-V RVV`—keeping *zero* architecture-specific `#ifdef` intrinsics inside algorithm code. `libjpeg-turbo` (`jsimd_x86_64.c`, `jsimd_arm64.c`) and `zlib-ng` (`functable.c`) employ analogous function-pointer jump tables populated during library initialization, with `zlib-ng` even patching individual hot spots (`adler32`, `crc32`, `slide_hash`, `compare256`) independently based on detected `CLMUL`, `BMI2`, or `AVX-512` feature bits.
+
+Consider what this means concretely for **byte shuffling (`Blosc2` / `HDF5`)**, one of the highest-leverage SIMD kernels in scientific array compression. Interleaving `N` `32`-bit `float32` elements (`b0 b1 b2 b3 | c0 c1 c2 c3 | ...`) into four contiguous byte planes (`b0 c0 ... | b1 c1 ... | b2 c2 ... | b3 c3 ...`) appears scalar at first glance because every input stride jumps by four bytes. Yet in `SSE2`/`AVX2`/`NEON`, loading four consecutive `16`-byte or `32`-byte vectors and executing a classic `2`-stage matrix transpose of byte lanes (`PUNPCKLBW`/`PUNPCKHBW` followed by `PUNPCKLWD`/`PUNPCKHWD` on x86, or `UZP1`/`UZP2` de-interleave instructions on ARM `AArch64`) unpacks `64` to `128` bytes per loop iteration at **`20–50 GB/s` per core** (`Literature-Synthesized`)—often exceeding raw memory-copy speed once the byte-shuffled stream compresses down to fit inside L2 cache!
+
+---
+
+## 32.4 Vectorizing Real Codec Stages & Dedicated CPU Offload Silicon (`QAT`, `NXU`) [*] {#sec-ch32-kernels-offloads}
+
+Different parts of a compression stack map onto CPU SIMD and co-processor hardware in radically different ways.
+
+### 32.4.1 Transform, Match-Finding, and Entropy Kernels
+
+1. **Color Transforms & `8x8` `DCT` (`libjpeg-turbo`):** Forward and inverse `YCbCr <-> RGB` color conversions (`3 x 3` fixed-point matrix multiplies) and `8x8` separable integer `DCT`/`IDCT` matrices vectorize cleanly across `8` or `16` `int16` lanes in `SSE2`, `AVX2`, and `ARM NEON` inside `libjpeg-turbo` [@ch32_libjpegturbo]. Because an `8x8` `int16` block occupies exactly `128` bytes—fitting snugly into `eight` `128`-bit registers or `four` `256`-bit `AVX2` registers—the entire 2D transpose + 1D row/column butterflies remain **100% register-resident** with zero intermediate spills to L1 cache. Note, however, that SIMD in `libjpeg-turbo` accelerates the `MCU` color/DCT stages dramatically while standard JPEG's sequential baseline Huffman entropy pass remains predominantly scalar (making Huffman the bottleneck above ~80–90% quality or high bitrates!).
+2. **`DWT` Lifting & `HTJ2K` `FBCOT` (`OpenJPH`):** As Chapter 16 showed, classical JPEG 2000 Part 1 (`MQ` context-adaptive arithmetic coder) spends **`50%–75%` of CPU cycles** inside a deeply serial single-bit context state machine. High-Throughput JPEG 2000 (`ISO/IEC 15444-15` / `HTJ2K`), implemented in Aous Naman's `OpenJPH` [@ch32_openjph], replaces `MQ` on the dominant cleanup pass with **Fast Block Coder with Optimized Truncation (`FBCOT`)**: quad-based (`2 x 2` coefficient quads) `VLC` prefix codes interleaved cleanly with raw fixed-length magnitude/sign bitstreams (`MagSgn` forward, `VLC` backward). Vectorizing both the reversible `CDF 5/3` / irreversible `CDF 9/7` vertical wavelet lifting steps (`AVX2`/`AVX-512`/`NEON`) *and* quad-level bit extraction lets `HTJ2K` run **`5x–10x`** faster than Part 1 `JPEG 2000` on general-purpose CPUs (`Literature-Synthesized`).
+3. **`ZFP` Embedded Block Transform (`4^d` Lifting):** `ZFP` [@ch32_lindstrom2014zfp] groups `float32`/`float64` arrays into independent `4 x 4` (2D) or `4 x 4 x 4` (3D) blocks. Inside each `4 x 4 x 4` block, the decorrelating near-orthogonal lifting transform along `X`, `Y`, and `Z` uses pure additions, subtractions, and arithmetic right-shifts by `1` (`>>> 1`), vectorizing effortlessly across `4 x 32`-bit or `8 x 32`-bit lanes, followed by negabinary conversion and bitplane group-testing using hardware `popcnt` / leading-zero counts (`lzcnt`/`clz`). Crucially, in **fixed-rate mode**, every `4^d` block consumes an identical bit budget, making random-access parallel SIMD or GPU thread scheduling trivial!
+4. **Vectorized `DEFLATE` & `ZSTD` Match Search (`zlib-ng`, `libdeflate`, `ISA-L`, `Zstd`):** Why did `zlib-ng` run `3.89x` faster on encode than `zlib` in @tbl-ch32-local-deflate even though `DEFLATE` is an LZ77 + Huffman format? Because **hash-table maintenance (`slide_hash`) and match-length comparison (`memcmp` loop)** dominate `DEFLATE` encode time. `zlib-ng` subtracts the `32 KiB` sliding window offset across all `32,768` 16-bit hash entries simultaneously via saturating SIMD subtraction (`VPSUBUSW`), compares `32` bytes per instruction when checking candidate LZ77 matches, and executes multi-chunk SIMD `Adler-32` / `PCLMULQDQ` `CRC32` checksums (`> 10–30 GB/s` per core!). On decode, `libdeflate` and `Zstandard` pack multi-symbol Huffman/`FSE` tables into `L1`-resident `2 KiB–8 KiB` lookup arrays and use branchless `BMI2` shift-masks so out-of-order CPU cores stay saturated despite Huffman variable lengths [@ch32_libdeflate; @ch32_zstd].
+
+### 32.4.2 Dedicated On-Die & PCIe CPU Offload Engines (`Intel QAT` & `IBM POWER NXU`)
+
+When large cloud storage, database, or telemetry ingest nodes run dozens of high-speed NVMe SSDs or `100–400 GbE` NICs simultaneously, devoting `50%` of server CPU cores solely to `DEFLATE` or `Zstandard` burns unacceptable power and socket cost. Two major server CPU architectures solve this via hardware **compression offload engines**:
+
+* **Intel QuickAssist Technology (`QAT` — `qatlib`):** Implemented both as discrete PCIe add-in cards and integrated on-die accelerators on Intel Xeon Scalable (4th/5th Gen Sapphire Rapids / Emerald Rapids) and Xeon D SoCs [@ch32_qatlib; @ch32_qat_docs]. `QAT` executes hardware `DEFLATE` (`zlib`/`gzip`), `LZ4`, and `Zstandard` (plus symmetric cryptography `AES-GCM`) asynchronously via ring descriptors mapped over SR-IOV virtual functions. Because descriptor submission, DMA page-pinning (or SVM virtual-to-physical translation), and completion polling introduce a **microsecond-scale per-call submission latency floor**, understanding the **queue-depth trade-off** is critical: a single synchronous thread blocking after each `4 KiB` write spends most of wall time waiting on ring round-trips and runs *slower* than `libdeflate` on CPU cache. In contrast, submitting `16–64` asynchronous requests in flight (`32–256 KiB` tiles) hides ring latency completely behind pipeline parallelism, unlocking **`10–100+ GB/s`** socket-wide throughput while dropping CPU utilization from `100%` of dozens of cores down to `1–2` polling threads!
+* **IBM POWER9 / POWER10 Nest Accelerator Unit (`NXU` — `libnxz`):** Embedded directly on the coherent memory-controller bus ("Nest") inside IBM POWER9 and POWER10 processors [@ch32_libnxz], the `NX` GZIP coprocessor accesses user-space virtual memory *directly* through the chip's MMU (`VAS` — Virtual Accelerator Switchboard) without copying payloads across a PCIe bus! Applications link the drop-in `libnxz` (`power-gzip`) replacement for `libz.so` (`LD_PRELOAD` or explicit link), offloading RFC 1951/1952 `DEFLATE`/`gzip` bursts straight to on-chip silicon at tens of gigabytes per second per socket while freeing general-purpose POWER cores for analytics (`Literature-Synthesized`). One unique operational wrinkle of shared-virtual-memory accelerators like `NXU` is **page-fault suspension**: if the accelerator touches an unpinned or swapped-out user buffer page, hardware returns a page-fault completion status, prompting `libnxz` to touch the offending page on CPU (`mlock`/fault-in) and resubmit seamlessly without kernel bounce buffers. (Similarly, modern `ARM` storage SoCs and AWS Nitro DPUs embed inline `LZ4`/`DEFLATE` engines along their PCIe/NVMe data paths so storage controllers compress blocks transparently at wire speed.)
+
+| Offload / Kernel Path | Target Formats | Memory Path | Ideal Chunk Size | Latency vs. Throughput Trade-Off |
+| :--- | :--- | :--- | :--- | :--- |
+| **Pure CPU SIMD (`zlib-ng`, `libdeflate`, `Zstd`, `OpenJPH`)** | `DEFLATE`, `ZSTD`, `HTJ2K`, `ZFP`, `JPEG` | L1/L2/L3 cache + RAM (`0` DMA copy) | `1 KiB – 1 MiB` | Sub-microsecond dispatch; consumes CPU core cycles & power |
+| **IBM POWER `NXU` (`libnxz`)** | `DEFLATE` / `gzip` | On-die coherent Nest bus (`VAS`, shared virtual addr) | `>= 8–64 KiB` | Low on-die dispatch overhead; zero PCIe DMA penalty (`Literature-Synthesized`) |
+| **Intel `QAT` (`qatlib`)** | `DEFLATE`, `LZ4`, `ZSTD` + crypto | On-die (`4th+ Gen Xeon`) or `PCIe` ring DMA | `>= 32–256 KiB` (async batched) | Highest multi-stream server `GB/s`/Watt; small `< 4 KiB` sync calls bottleneck on submission latency |
+
+: Comparison of CPU SIMD software kernels versus dedicated CPU compression offload accelerators (`Literature-Synthesized` specs combined with `Ch 32` measurements). {#tbl-ch32-offload-comparison}
+
+---
+
+## Benchmark Spotlight {#sec-ch32-benchmark}
+
+Phase 3's `--full` multi-core benchmark suite (`bench/results/bench_results.parquet`) evaluates multi-threaded scaling across CPU codecs, while our local workstation measurement in `code/ch32/simd_rans_and_kernels.py` isolates single-call CPU execution on identical `4 MiB` `uint8` gradient data across five active codecs (@tbl-ch32-local-deflate).
+
+Two key quantitative observations define the CPU SIMD landscape from our local **`Measured`** trace:
+
+1. **Software SIMD alone unlocks `3.89x` to `10.8x` encode speedups within RFC 1951:** Without changing file formats, `zlib-ng` (`level=6`) jumps from `zlib`'s `18.91 MB/s` to `73.65 MB/s` (`2.023x` ratio), and `Intel ISA-L` (`level=1`) surges to `204.77 MB/s` (`1.520x` ratio)—proving that algorithmic + SIMD engineering matters as much as raw CPU frequency.
+2. **Interleaved `ANS` (`Zstd`) breaks the scalar Huffman decode ceiling:** `Zstandard` (`level=3`) reaches `709.66 MB/s` decode locally (`3.05x` faster than `zlib`), illustrating why modern multidimensional formats (`Blosc2 + Zstd`, `Zarr v3 + Zstd`, `COG + Zstd/LERC`) outperform legacy `DEFLATE`-based pipelines on multi-core CPUs. Across the full Phase 3 `bench/results/bench_results.parquet` suite (`Chapter 25`), `blosc2_lz4_shuffle` hits **`2,432.4 MB/s`** overall single-thread decode (`1,691.1 MB/s` on `blosc2_zstd_shuffle`), while `4`-thread vs. `1`-thread paired encode scaling reaches **`3.28x`** on `jxl_modular`, **`2.80x`** on `blosc2_zstd_bitshuffle`, and **`2.73x`** on `gtiff_deflate` (whereas `1T` in-cache decode already saturates local memory bandwidth, keeping paired `T4/T1` decode speedups near `~1.0x`).
+
+<!-- bench:query file="bench_results.parquet" filter="codec=='blosc2_lz4_shuffle' and threads==1" metric="dec_mb_s" agg="median" expected="2432.4" tol="1.0" -->
+<!-- bench:query file="bench_results.parquet" filter="codec=='jxl_modular' and threads==1" metric="enc_mb_s" agg="median" expected="9.323" tol="0.1" -->
+<!-- bench:query file="bench_results.parquet" filter="codec=='jxl_modular' and threads==4" metric="enc_mb_s" agg="median" expected="46.492" tol="0.5" -->
+3. **Why `libdeflate` and `ISA-L` diverge on `4 MiB` vs. `64 KiB` buffers:** Notice in @tbl-ch32-local-deflate that `libdeflate` leads `zlib` by `3.1x` on encode (`58.78` vs. `18.91 MB/s`) with slightly better ratio (`2.030x`), whereas `zlib-ng` leads `libdeflate` on `4 MiB` decode (`418.34` vs. `258.77 MB/s`) inside `imagecodecs`. Why? `libdeflate` targets whole-block non-streaming `DEFLATE` buffers (matching `64 KiB–1 MiB` GeoTIFF/COG tiles and PNG `IDAT` chunks), pre-allocating fixed lookup tables without `z_stream` chunk state machines, while `zlib-ng`'s aggressive `AVX2` chunked `inflate_fast` loop excels across multi-megabyte contiguous streams on x86-64. Benchmarking at your *exact* production tile size (`64 KiB` vs. `4 MiB`) prevents drawing false conclusions from microbenchmarks.
+
+---
+
+## Media, Hardware & Access {#sec-ch32-media-hardware}
+
+* **Choosing the Right CPU Execution Strategy for Cloud & HPC Pipelines:**
+  * **Link Drop-In SIMD Forks Everywhere:** Replace stock system `zlib` in GDAL, HDF5, NetCDF-4, and `libpng` builds with `zlib-ng` (or `libdeflate` for whole-tile TIFF/COG decoding) before writing a single line of custom code. Every cloud worker immediately gains `~2x–4x` compression throughput with `100%` backward format compatibility.
+  * **Use `Highway` (`HWY_DYNAMIC_DISPATCH`) for Custom Kernels:** Never hardcode raw `-mavx512f` compiler flags into cross-platform C/C++ Python extensions (`wheels`), because older cloud nodes or heterogeneous Kubernetes clusters will crash with `SIGILL` illegal instruction traps. Dispatch dynamically at startup via `CPUID`/`HWY_DYNAMIC_DISPATCH` across `SSE4`, `AVX2`, `AVX-512`, `NEON`, and `RVV`.
+  * **Pair Vectorized Codecs with Vectorized Pre-Filters (`Shuffle` / `Delta`):** Sending raw `uint16` satellite imagery or `float32` climate grids straight into `LZ4` or `Zstandard` leaves exponent and high-order MSB redundancy scattered every two or four bytes. Preceding `Zstd` with `AVX2`/`NEON` `byte-shuffle` (`Blosc2`) or horizontal SIMD predictor subtraction (`TIFF PREDICTOR=2/3`) improves *both* compression ratio and vector cache utilization simultaneously.
+  * **Reserve `QAT`/`NXU` Hardware Offload for Batched Asynchronous I/O:** If your application reads/writes tiny `4 KiB` raster blocks synchronously one by one, stay on in-cache CPU SIMD (`LZ4`/`Zstd`/`libdeflate`). Move to `Intel QAT` (`qatlib`) only when submitting batches of `>= 32 KiB–256 KiB` tiles asynchronously alongside storage or network DMA where `QAT`'s fixed ring submission latency disappears behind parallel ring depth.
+  * **Watch L1/L2 Cache Footprints (`Blosc2` & `OpenJPH` Threading):** On multi-socket servers, saturating `16–64` threads with `2 MiB` LZ77 windows thrashes shared L3 cache across cores. Prefer `32–256 KiB` L2-resident internal blocks (`Blosc2` chunking or `HTJ2K` `64x64` code-blocks) pinned per thread so SIMD lanes feed directly from private L1/L2 caches instead of waiting on main DRAM.
+  * **Verify Compiler Vectorization Reports Before Hand-Writing Intrinsics:** Before maintaining thousands of lines of `AVX2`/`NEON` assembly, inspect `-fopt-info-vec-missed` (GCC) or `-Rpass-missed=loop-vectorize` (Clang) on your inner pixel loop; often adding `__restrict__` pointers, fixed power-of-two tile strides (`64`, `128`, `256`), and branchless masking unlocks compiler auto-vectorization on transforms (`YCbCr`, simple lifting) while reserving explicit `Highway` or assembly kernels strictly for bit-packing, `shuffle`, and interleaved `rANS`.
+
+---
+
+## Failure, Security & Lineage {#sec-ch32-failure-security}
+
+::: {.callout-important title="Security & Resilience: Assembly Bounds Bugs, Side Channels & Bitstream Divergence"}
+1. **Unchecked Assembly Buffer Overreads/Overwrites:** Hand-written `SSE2`/`AVX2`/`NEON` assembly kernels for `memcmp` or `LZ77` wild-copy loops frequently read `16`, `32`, or `64` bytes ahead in a single vector register (`vmovdqu`). If the codec forgets to reserve safe tail padding (`slop` bytes) or falls off the end of an `mmap`-ed tile buffer at a virtual memory page boundary, speculative or over-wide SIMD loads trigger immediate `SIGSEGV` crashes—or worse, heap buffer overflows in unguarded C decoders (`libjpeg`, `zlib`, `OpenJPEG` historical CVE classes). Always pair wide SIMD loads with explicit tail-scalar cleanup loops or exact `AVX-512`/`SVE` masked tail loads (`k`-mask / `whilelt`).
+2. **Branchless SIMD Mitigates Timing Side Channels, Table Lookups Do Not:** While SIMD arithmetic avoids data-dependent `if/else` branch prediction timing leaks, `vpgatherdd` vector gathers across `L1` cache lines (`rANS` / `Huffman` decode tables) still create cache-bank contention patterns observable by co-located hyperthreads on untrusted multi-tenant CPUs when decrypting+decompressing secret payloads.
+3. **`AVX-512` Thermal / Frequency Throttling Interactions:** On older server CPUs (`Skylake-SP` / `Cascade Lake`), firing occasional `AVX-512` instructions inside a single compression thread could drop the *entire core* (and associated core/mesh turbo bins on older Skylake/Cascade Lake microarchitectures) into a lower frequency state for milliseconds, unintentionally slowing down unrelated latency-sensitive threads. Benchmark whole-system tail latency, not isolated kernel microbenchmarks, before enabling `512`-bit paths on older Intel Xeon generations.
+4. **Floating-Point Reproducibility Across SIMD FMA (`Fused Multiply-Add`):** Compilers compiling with `-mfma` or vectorizing irreversible `CDF 9/7` wavelets / `IDCT` via `FMA` change intermediate rounding (`a * b + c` performs single rounding vs. double rounding in separate `mul` + `add`). Lossy codecs (`JPEG`, `JPEG 2000`, `ZFP`) across `x86 AVX2+FMA` vs. `ARM NEON` can differ by $\pm 1\text{ ULP}$ unless strictly pinned to integer arithmetic (`CDF 5/3`, `HTJ2K` reversible, integer `DCT`) or IEEE-exact non-FMA pragmas (`-ffp-contract=off`).
+:::
+
+---
+
+## Try It Yourself {#sec-ch32-try-it}
+
+The companion script [`code/ch32/simd_rans_and_kernels.py`](../../code/ch32/simd_rans_and_kernels.py) implements an `N`-way interleaved `rANS` encoder/decoder (`lanes=8` default) plus a live local comparison across `zlib`, `zlib-ng`, `libdeflate`, `Intel ISA-L`, and `Zstandard`, verified by [`code/ch32/test_ch32.py`](../../code/ch32/test_ch32.py):
+
+```python
+from simd_rans_and_kernels import (
+    benchmark_local_simd_deflate,
+    build_symbol_table,
+    rans_decode_interleaved,
+    rans_encode_interleaved,
+)
+
+freqs, cum, slot = build_symbol_table([50, 25, 15, 10])
+msg = [0, 1, 0, 2, 0, 3, 1, 0, 2, 0, 0, 1, 3, 0, 2, 1] * 4
+states, stream = rans_encode_interleaved(msg, freqs, cum, lanes=8)
+assert rans_decode_interleaved(states, stream, len(msg), freqs, cum, slot) == msg
+
+for row in benchmark_local_simd_deflate(size_mb=4, repeats=3):
+    print(row)
+```
+
+Run the linter and unit tests locally with:
+
+```bash
+.venv/bin/ruff check code/ch32
+.venv/bin/pytest -v code/ch32/test_ch32.py
+```
+
+---
+
+## Key Takeaways {#sec-ch32-takeaways}
+
+* **Serial bitstreams starve wide SIMD ALUs:** Classical Huffman, `Golomb-Rice`, and `MQ` arithmetic coding carry bit-position and state dependencies from every symbol to the next, leaving wide `AVX2`/`AVX-512`/`NEON` lanes mostly idle on entropy decode.
+* **Interleaved `rANS` / `FSE` restores parallel throughput:** Striping `4`, `8`, or `16` independent `rANS` states across SIMD register lanes eliminates loop-carried dependencies, multiplying entropy throughput linearly once tile sizes amortize terminal state flushing.
+* **Even legacy `DEFLATE` speeds up dramatically via SIMD:** Locally, `zlib-ng` (`level=6`) encodes `3.89x` faster than `zlib`, `Intel ISA-L` reaches `204.77 MB/s` (`> 10x` stock `zlib`), and `Zstd` (`level=3`) decodes at `709.66 MB/s` (`> 3x` stock `zlib`).
+* **Runtime dispatch beats static flags:** Frameworks like Google `Highway` let one binary target `SSE4`, `AVX2`, `AVX-512`, `NEON`, `SVE`, and `RVV` safely without crashing on older CPUs.
+* **Match offload silicon to chunk granularity:** Coherent on-die accelerators (`IBM NXU`) and asynchronous DMA engines (`Intel QAT`) shine on high-throughput batched `>= 16–256 KiB` streams, whereas small synchronous buffers belong on L1-cached CPU SIMD.
+
+---
+
+## Exercises {#sec-ch32-exercises}
+
+### Novice (Conceptual) {#sec-ch32-ex-novice}
+
+1. Explain in your own words why an `8x8` `JPEG` `IDCT` runs effortlessly inside `SSE2`/`AVX2` vector registers, whereas baseline sequential `JPEG` Huffman decoding hits a strict single-thread bottleneck.
+2. Why does replacing stock `zlib` with `zlib-ng` accelerate a compression pipeline immediately without breaking compatibility with existing `.png`, `.tif`, or `.nc` readers?
+
+### Intermediate (Coding & Empirical) {#sec-ch32-ex-interm}
+
+3. Modify `code/ch32/simd_rans_and_kernels.py` to test `rans_encode_interleaved()` with `lanes = 1, 2, 4, 8, 16` across payload sizes `N = 64, 512, 4096, 32768` drawn from a skewed `[60, 20, 12, 8]` distribution. Compute total compressed bytes (`len(stream) + 4 * lanes`) and plot or tabulate the exact tile size where `8`-way and `16`-way interleaving drop below `1%` state overhead.
+4. Benchmark `imagecodecs.zstd_encode` / `zstd_decode` vs. `imagecodecs.deflate_encode` / `deflate_decode` across payload sizes `4 KiB`, `64 KiB`, `1 MiB`, and `16 MiB`. At which buffer size does `Python`/`C` call dispatch overhead stop dominating, and where does L2/L3 cache spilling begin?
+
+### Expert (Research & Mathematics) {#sec-ch32-ex-expert}
+
+5. Let $C_{\text{SIMD}}(L)$ be the single-lane cycle cost of `rANS` decode (@eq-ch32-rans-dec) with critical path latency $L_{\text{crit}} = 7$ cycles (multiply + add + gather + conditional shift) on an out-of-order CPU that can retire `2` vector `256`-bit (`8`-lane) arithmetic ops per cycle. Derive the steady-state symbols-per-cycle throughput for `1`-way vs. `4`-way vs. `8`-way vs. `16`-way interleaved `rANS`, assuming L1 gather latency is `4` cycles and ignoring branch mispredictions. Why does going from `8`-way to `16`-way help even on an `AVX2` (`8`-lane) machine?
+6. Suppose an `Intel QAT` offload engine sustains `40 GB/s` raw compression bandwidth (`25 ns/KiB`) once running, but pays a synchronous per-request submission + completion polling round-trip latency of $t_{\text{lat}} = 12\text{ }\mu\text{s}$, while a single `AVX2` CPU core compresses via `Zstd` at `150 MB/s` (`~6.8 us/KiB`) with `0.2 us` call overhead. Calculate the exact tile-size crossover (in `KiB`) where a single synchronous `QAT` request beats one `AVX2` core, and explain how asynchronous batching of $B = 32$ tiles changes that break-even point.
+
+---
+
+## References {#sec-ch32-references}
+
+::: {#refs}
+:::

@@ -184,29 +184,29 @@ Each task drafts `book/chapters/chNN-slug.qmd` + `chNN-slug.bibtex` (with 100% l
 All empirical chapters bind directly to Phase 3 `bench/results/` outputs and are verified by `tools/check_bench_consistency.py`.
 
 #### Part VI: Empirical Benchmark Design, Evaluation & Language Impacts (`Ch 24`–`Ch 28`)
-- [ ] **5.1** `[D]` `[C]` Draft **Ch 24**: *Designing a Comprehensive Benchmark Corpus* (`ch24-benchmark-corpus-design.qmd`).
-- [ ] **5.2** `[D]` Draft **Ch 25**: *Lossless and Near-Lossless Benchmark Analysis* (`ch25-lossless-benchmarks.qmd`).
-- [ ] **5.3** `[D]` Draft **Ch 26**: *Lossy Benchmark Analysis — Human Perceptual vs. Scientific Fidelity* (`ch26-lossy-benchmarks.qmd`).
-- [ ] **5.4** `[D]` Draft **Ch 27**: *Code Complexity, Implementation Burden, and Ecosystem Footprint* (`ch27-code-complexity.qmd`).
-- [ ] **5.5** `[D]` `[C]` Draft **Ch 28**: *Programming Languages for Compression Libraries — C, C++, Rust, Assembly, and Beyond* (`ch28-implementation-languages.qmd`, backed by `r-implementation-languages.md` and `lang_comparison.parquet`).
+- [x] **5.1** `[D]` `[C]` Draft **Ch 24**: *Designing a Comprehensive Benchmark Corpus* (`ch24-benchmark-corpus-design.qmd`).
+- [x] **5.2** `[D]` Draft **Ch 25**: *Lossless and Near-Lossless Benchmark Analysis* (`ch25-lossless-benchmarks.qmd`).
+- [x] **5.3** `[D]` Draft **Ch 26**: *Lossy Benchmark Analysis — Human Perceptual vs. Scientific Fidelity* (`ch26-lossy-benchmarks.qmd`).
+- [x] **5.4** `[D]` Draft **Ch 27**: *Code Complexity, Implementation Burden, and Ecosystem Footprint* (`ch27-code-complexity.qmd`).
+- [x] **5.5** `[D]` `[C]` Draft **Ch 28**: *Programming Languages for Compression Libraries — C, C++, Rust, Assembly, and Beyond* (`ch28-implementation-languages.qmd`, backed by `r-implementation-languages.md` and `lang_comparison.parquet`).
 
 #### Part VII: Random Access, Storage Media & Cloud-Native Reading (`Ch 29`–`Ch 31`)
-- [ ] **5.6** `[D]` `[C]` Draft **Ch 29**: *Arbitrary Subset Retrieval and Multi-Resolution Overviews* (`ch29-subsets-overviews.qmd`).
-- [ ] **5.7** `[D]` Draft **Ch 30**: *Impact of Transmission and Storage Media* (`ch30-transmission-storage-media.qmd`).
-- [ ] **5.8** `[D]` `[C]` Draft **Ch 31**: *Object Storage and Cloud-Optimized Architectures* (`ch31-cloud-object-storage.qmd`).
+- [x] **5.6** `[D]` `[C]` Draft **Ch 29**: *Arbitrary Subset Retrieval and Multi-Resolution Overviews* (`ch29-subsets-overviews.qmd`).
+- [x] **5.7** `[D]` Draft **Ch 30**: *Impact of Transmission and Storage Media* (`ch30-transmission-storage-media.qmd`).
+- [x] **5.8** `[D]` `[C]` Draft **Ch 31**: *Object Storage and Cloud-Optimized Architectures* (`ch31-cloud-object-storage.qmd`).
 
 #### Part VIII: Hardware Implementation & Acceleration (`Ch 32`–`Ch 34`)
-- [ ] **5.9** `[D]` `[C]` Draft **Ch 32**: *CPU Microarchitecture, SIMD, and ISA Offloads* (`ch32-cpu-simd-offloads.qmd`).
-- [ ] **5.10** `[D]` Draft **Ch 33**: *GPU Massively Parallel Compression* (`ch33-gpu-compression.qmd`).
-- [ ] **5.11** `[D]` Draft **Ch 34**: *FPGAs, ASICs, and Spaceborne Radiation-Hardened Silicon* (`ch34-fpga-asic-silicon.qmd`).
+- [x] **5.9** `[D]` `[C]` Draft **Ch 32**: *CPU Microarchitecture, SIMD, and ISA Offloads* (`ch32-cpu-simd-offloads.qmd`).
+- [x] **5.10** `[D]` Draft **Ch 33**: *GPU Massively Parallel Compression* (`ch33-gpu-compression.qmd`).
+- [x] **5.11** `[D]` Draft **Ch 34**: *FPGAs, ASICs, and Spaceborne Radiation-Hardened Silicon* (`ch34-fpga-asic-silicon.qmd`).
 
 #### Part IX: Resilience, Security, Provenance, Information Hiding & Failures (`Ch 35`–`Ch 39`)
-- [ ] **5.12** `[D]` `[C]` Draft **Ch 35**: *Data Corruption, Truncation, Partial Decoding, and Error Correction* (`ch35-corruption-truncation-fec.qmd`).
-- [ ] **5.13** `[D]` `[C]` Draft **Ch 36**: *Security Vulnerabilities, Parsers, and Decompression Bombs* (`ch36-security-vulnerabilities.qmd`).
-- [ ] **5.14** `[D]` `[C]` Draft **Ch 37**: *Lineage, Processing History, Chain of Custody, and Lossy Forensics* (`ch37-lineage-forensics.qmd`).
-- [ ] **5.15** `[D]` `[C]` Draft **Ch 38**: *Steganography, Watermarking, and Information Hiding Across Codecs* (`ch38-steganography-watermarking.qmd`).
-- [ ] **5.16** `[D]` `[C]` Draft **Ch 39**: *Real-World Disasters, Forensic Recovery, Digital Preservation, and Patent Wars* (`ch39-failures-preservation-patents.qmd`).
-- [ ] **5.17** `[M]` `[G]` Run multi-model LLM verification (≥2 distinct model families) on Parts VI–IX (Ch 24–39), commit each completed chapter/part + review reconciliations to git, and log SHAs in `LEDGER.md`.
+- [x] **5.12** `[D]` `[C]` Draft **Ch 35**: *Data Corruption, Truncation, Partial Decoding, and Error Correction* (`ch35-corruption-truncation-fec.qmd`).
+- [x] **5.13** `[D]` `[C]` Draft **Ch 36**: *Security Vulnerabilities, Parsers, and Decompression Bombs* (`ch36-security-vulnerabilities.qmd`).
+- [x] **5.14** `[D]` `[C]` Draft **Ch 37**: *Lineage, Processing History, Chain of Custody, and Lossy Forensics* (`ch37-lineage-forensics.qmd`).
+- [x] **5.15** `[D]` `[C]` Draft **Ch 38**: *Steganography, Watermarking, and Information Hiding Across Codecs* (`ch38-steganography-watermarking.qmd`).
+- [x] **5.16** `[D]` `[C]` Draft **Ch 39**: *Real-World Disasters, Forensic Recovery, Digital Preservation, and Patent Wars* (`ch39-failures-preservation-patents.qmd`).
+- [x] **5.17** `[M]` `[G]` Run multi-model LLM verification (≥2 distinct model families) on Parts VI–IX (Ch 24–39), commit each completed chapter/part + review reconciliations to git, and log SHAs in `LEDGER.md`.
 
 ---
 

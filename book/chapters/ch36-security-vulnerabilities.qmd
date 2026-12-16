@@ -1,0 +1,270 @@
+---
+title: "Chapter 36: Security Vulnerabilities, Parsers, and Decompression Bombs"
+subtitle: "Part IX -- Resilience, Security, Provenance, Information Hiding, and Failures"
+---
+
+**In this chapter.** You will analyze why image, geospatial, and scientific array decoders represent one of the highest-risk attack surfaces in modern software. Progressing from the elementary arithmetic of integer allocation wraparound through real-world memory corruption vulnerabilities across `libwebp`, `Apple CoreGraphics` (`JBIG2`), `libtiff`, `OpenJPEG`, `libpng`, `libjxl`, `GDAL`, and `HDF5`, we dissect how untrusted header lengths, Huffman table lookups, and variable-length segment indices escalate into heap buffer overflows and zero-click remote code execution. We then examine non-recursive overlapping DEFLATE zip bombs, pixel-header and sparse-tile image bombs, and multi-format polyglots, before deriving a defense-in-depth engineering hierarchy built on continuous fuzzing (`OSS-Fuzz`), compile-time bounds-proven languages (`Wuffs`), memory-safe `Rust` decoders, bounded header preflight wrappers, and OS or WebAssembly sandboxing. This chapter primarily serves Track D (Systems, Hardware & Security) and Track E (Full Reference), pairing with Chapter 28 and Appendix F.
+
+## 36.1 Core Intuition: Untrusted Headers Are Code Execution and Memory-Exhaustion Vectors {#sec-ch36-intuition}
+
+When an application opens a raster image or multidimensional matrix file from an email attachment, browser request, cloud ingestion bucket, or clinical archive, a parser sitting on an untrusted boundary reads attacker-controlled lengths before verifying payload size. Unlike plain text parsers, compression decoders combine three hazardous properties simultaneously:
+
+1. **Multiplicative Expansion**: A `4`-byte `width`, `4`-byte `height`, and `1`-byte channel count inside a `33`-byte file header command the decoder to allocate gigabytes of heap RAM (`width * height * channels * bytes_per_sample`). Even before pixel decoding starts, a single unchecked header field dictates massive kernel page commits or integer multiplication wraparound.
+2. **State-Machine Bitstream Parsing**: Entropy stages (Huffman trees, arithmetic coders, LZ77 back-references) and container directories (TIFF IFDs, HDF5 fractal heaps, JP2K marker segments) update table pointers dynamically from bit-level inputs where off-by-one invariants are notoriously easy to violate in C and C++.
+3. **Ubiquitous Privileged Execution**: Media and geospatial parsers routinely execute automatically in messaging previews (`FORCEDENTRY`), browser renderers (`CVE-2023-4863`), serverless ingestion workers, and thumbnail daemons without explicit user interaction. An attacker does not need to persuade a user to click "run" on an executable; simply sending an unread message attachment or dropping a satellite tile into a catalog triggers parser execution inside privileged media services.
+
+Think of a compression decoder as an interpreter whose bytecode happens to look like pixels. In `PNG`, `TIFF`, `JPEG 2000`, and `HDF5`, the file format is never a passive array of bytes waiting to be copied into memory---it is a sequence of allocation directives, jump offsets, Huffman tree constructors, filter predictors, and run-length loops evaluated sequentially against heap memory. Whenever a C decoder trusts an integer decoded from disk to size a buffer, compute a pointer stride, or index a lookup array without runtime bounds checking, an adversary who controls the compressed bytes gains arbitrary read or write primitives across the process heap.
+
+In ordinary programming, an arithmetic bug such as multiplying two dimensions together causes an incorrect number. Inside a memory-unsafe C/C++ decoder, however, an integer overflow turns a gigabyte dimension claim into a tiny heap allocation followed by an unbounded pixel-copy loop across adjacent heap objects. Worse still, many vulnerabilities arise not inside the core mathematical transform (`DCT` or `DWT`), which receives intense academic scrutiny, but inside peripheral housekeeping code: color-space upsamplers, ancillary keyword strings, XML metadata parsers, and global-heap deserializers.
+
+::: {.callout-important title="Security & Resilience"}
+**File-Size Checks Do Not Bound Memory Allocation.** Checking that an incoming upload is smaller than $1\text{ MiB}$ provides almost zero protection against either memory exhaustion or heap corruption. A `42.37 kB` non-recursive zip bomb expands to `5.46 GB`, a `4.14 kB` constant RGBA PNG expands to `4.19 MB` (`4.00 MiB`, and larger constant tiles scale at $> 1000\times$), and a `33`-byte PNG `IHDR` prefix can request a `40 GB` raw framebuffer before a single compressed pixel is read.
+:::
+
+---
+
+## 36.2 Worked Example: Bounded Header Preflight and Hard-Capped Wrappers {#sec-ch36-worked}
+
+Let us trace concrete exploit math and build a safe defensive preflight wrapper using `code/ch36/safe_parser_demo.py`. Every step below runs deterministically in pure Python without allocating untrusted gigabyte framebuffers.
+
+### Step 1: 32-Bit Stride Integer Overflow (`uint32` Wraparound)
+
+Suppose a legacy C decoder parses a 32-bit unsigned image width $W = 65{,}536$, height $H = 65{,}537$, and bytes-per-pixel $B = 4$ (`RGBA8`), and computes its heap allocation using 32-bit unsigned arithmetic (`uint32_t` or an older `int` multiplication before promotion to `size_t`):
+
+$$
+\text{exact bytes} = 65{,}536 \times 65{,}537 \times 4 = 17{,}180{,}131{,}328\text{ B} \quad (\approx 17.18\text{ GB}).
+$$
+
+In 32-bit modulo-$2^{32}$ arithmetic ($2^{32} = 4{,}294{,}967{,}296$):
+
+$$
+17{,}180{,}131{,}328 \bmod 2^{32} = (4 \times 2^{32}) + 262{,}144 \equiv 262{,}144\text{ B} \quad (256\text{ KiB}).
+$$
+
+A vulnerable `malloc(width * height * 4)` allocates only `262,144` bytes ($256\text{ KiB}$), yet the subsequent row loop `for (y = 0; y < 65537; y++)` copies `65,536 * 4 = 262,144` bytes *per row*---meaning row `0` fills the entire allocated heap chunk, and row `1` immediately begins overwriting adjacent heap allocations with attacker-controlled pixels! Running `code/ch36/safe_parser_demo.py` verifies both numbers directly:
+
+```text
+uint32 overflow (65536 x 65537 x 4): exact=17,180,131,328 B, wrapped_32=262,144 B
+```
+
+Notice a subtler trap: signed 32-bit `int` multiplication (`int32_t`) wraps even sooner at $2^{31} = 2{,}147{,}483{,}648$ bytes, producing a *negative* signed size `sz < 0` that passes naive sanity checks such as `if (sz > MAX_BUF) return ERR;` before implicitly converting to a giant unsigned `size_t` inside `malloc((size_t)sz)` or bypassing bounds checks altogether. Promoting every dimension to `uint64_t` and verifying against overflow intrinsics (`__builtin_mul_overflow` in GCC/Clang or Rust's `checked_mul()`) before multiplication is mandatory, yet `uint64_t` alone only hands a `17.18 GB` allocation request straight to the OS allocator unless explicit dimension and memory ceilings exist.
+
+### Step 2: Header-Only Preflight Without Pixel Allocation
+
+Consider how a safe ingestion wrapper inspects an untrusted `PNG` stream before invoking a full codec library. The first `33` bytes of every valid `PNG` encode its entire memory commitment:
+
+* Bytes `0..7`: PNG magic signature (`89 50 4E 47 0D 0A 1A 0A`).
+* Bytes `8..15`: Chunk length (`13` big-endian) and ASCII chunk type (`IHDR`).
+* Bytes `16..28`: `width` (`uint32`), `height` (`uint32`), `bit_depth` (`uint8`), `color_type` (`uint8` mapping to `1`, `2`, `3`, or `4` channels), `compression`, `filter`, and `interlace` method bytes.
+* Bytes `29..32`: IEEE 802.3 CRC-32 over `IHDR` + its `13`-byte payload.
+
+By reading and validating *only* those `33` bytes in `inspect_png_header()` (`code/ch36/safe_parser_demo.py`) using Python's arbitrary-precision integers, we compute the uncompressed raster footprint safely before allocating any scanline buffer. Feeding a crafted `100,000 x 100,000` RGBA `IHDR` header triggers instant rejection:
+
+```text
+header bomb preflight: 100000x100000x4 -> 40.0 GB raw from 33 B
+```
+
+In production geospatial and web gateways, the same header-only preflight applies to `JPEG` (`SOF0`/`SOF2` height and width fields), `TIFF`/`GeoTIFF` (`ImageWidth`, `ImageLength`, `BitsPerSample`, `SamplesPerPixel`, `TileOffsets`, `TileByteCounts`), `JPEG 2000` (`SIZ` box `Xsiz`, `Ysiz`, `Csiz`), and `HDF5`/`Zarr` (`shape`, `dtype`, `chunks`) metadata before decompressing a single compressed block.
+
+### Step 3: Streaming Byte Caps (`zlib.decompressobj` & `MAX_IMAGE_PIXELS`)
+
+Even when header dimensions sit safely inside application limits (for instance `1024 x 1024` pixels), compressed payloads and auxiliary metadata chunks can amplify memory exponentially inside streaming decoders. Constant-valued regions achieve roughly `1000:1` expansion under standard `DEFLATE`:
+
+* Running `code/ch36/safe_parser_demo.py` compresses a `262,144`-byte zero run with `zlib` level `9` down to **`277` bytes** (**`946.4x`** expansion ratio, limited slightly by standard dynamic Huffman block overhead).
+* Saving a valid `1024 x 1024` constant `RGBA` PNG via Pillow occupies **`4,144` bytes** on disk while decompressing to **`4,194,304` bytes** in RAM (**`1012.1x`** expansion).
+
+Two explicit runtime bounds defeat this amplification cleanly in Python:
+
+1. **Streaming `zlib` Output Cap**: Calling `zlib.decompress(payload)` allocates memory blindly until the stream finishes (or the OS `OOM` killer terminates the worker). Instead, `safe_inflate_bounded()` instantiates `dec = zlib.decompressobj()` and invokes `dec.decompress(payload, max_output_bytes)`. The moment decompressed bytes reach `max_output_bytes`, `zlib` pauses cleanly and leaves remaining compressed bytes in `dec.unconsumed_tail`, allowing the wrapper to raise a deterministic `MemoryError` without allocating a single extra megabyte.
+2. **Pixel-Budget Guard (`Image.MAX_IMAGE_PIXELS`)**: Calling `safe_open_png_budgeted(png_bytes, max_pixels=100_000)` on our `512 x 512` (`262,144`-pixel) test PNG intercepts the decode via both our header preflight check and Pillow's `Image.MAX_IMAGE_PIXELS` boundary [@ch36_pillow].
+
+::: {.callout-tip title="Bits on the Wire"}
+**Pillow Default Bomb Thresholds (`MAX_IMAGE_PIXELS`).** Upstream Pillow [@ch36_pillow] defaults `Image.MAX_IMAGE_PIXELS = 89_478_485` pixels (`~256 MiB` of 3-byte RGB data). Images exceeding `1x` this threshold emit a `DecompressionBombWarning`, while images exceeding `2x` (`178,956,970` pixels) raise a `DecompressionBombError` before pixel decoding proceeds. Because geospatial pipelines routinely ingest legitimate $20{,}000 \times 20{,}000$ GeoTIFF tiles, production ingestion workers must override `MAX_IMAGE_PIXELS` deliberately per-worker *or* stream subsets via GDAL windowed reads rather than disabling limits globally.
+:::
+
+---
+
+## 36.3 Memory Corruption Across Raster and Array Parsers [*] {#sec-ch36-theory}
+
+Every stage of the Chapter 5 unified pipeline---container IFD/heap traversal, predictor/color-space conversion, and bit-level entropy decoding---has produced high-severity vulnerabilities in widely deployed C and C++ compression libraries. @tbl-ch36-cves synthesizes `17` verified primary vulnerability records across seven core raster and array ecosystems.
+
+| CVE ID | Library / Component | Published (NVD) | Vulnerability Class & Exact Locus | Impact & Language | Primary Reference |
+| :--- | :--- | :---: | :--- | :--- | :--- |
+| `CVE-2023-4863` | `libwebp` (`< 1.3.2`) | 2023-09-12 | Heap buffer overflow in VP8L Huffman table construction (OOB write) | Zero-day RCE in browsers & apps (C) | [@ch36_cve_2023_4863] |
+| `CVE-2021-30860` | Apple CoreGraphics / `JBIG2` | 2021-08-24 | Integer overflow in `JBIG2` segment parser (*FORCEDENTRY*) | Zero-click RCE via JBIG2 VM (C/C++) | [@ch36_cve_2021_30860; @ch36_p0_forcedentry] |
+| `CVE-2023-41175` | `libtiff` | 2023-10-05 | Multiple integer overflows in `raw2tiff.c` | Heap overflow / DoS (C) | [@ch36_cve_2023_41175] |
+| `CVE-2023-40745` | `libtiff` | 2023-10-05 | Integer overflow in `tiffcp.c` | Heap overflow / DoS (C) | [@ch36_cve_2023_40745] |
+| `CVE-2023-6228` | `libtiff` | 2023-12-18 | Heap buffer overflow in `cpstriptotile()` (`tiffcp.c`) | Heap corruption / DoS (C) | [@ch36_cve_2023_6228] |
+| `CVE-2022-3970` | `libtiff` | 2022-11-13 | Integer overflow in `TIFFReadRGBATileExt()` (`tif_getimage.c`) | Critical heap corruption (C) | [@ch36_cve_2022_3970] |
+| `CVE-2021-3575` | `OpenJPEG` | 2022-03-04 | Heap buffer overflow in `color.c:379` (`sycc420_to_rgb`) | Potential RCE on `.j2k` (C) | [@ch36_cve_2021_3575] |
+| `CVE-2020-27845` | `OpenJPEG` (`< 2.4.0`) | 2021-01-05 | Out-of-bounds read in `src/lib/openjp2/pi.c` (packet iterator) | DoS via crafted JP2K (C) | [@ch36_cve_2020_27845] |
+| `CVE-2020-15389` | `OpenJPEG` (`<= 2.3.1`) | 2020-06-29 | Use-after-free / double-free in `opj_decompress.c` | Memory corruption / DoS (C) | [@ch36_cve_2020_15389] |
+| `CVE-2015-8540` | `libpng` (`0.90`--`1.6.x`) | 2016-04-14 | Integer underflow in `png_check_keyword()` (`pngwutil.c`) | Out-of-bounds read (C) | [@ch36_cve_2015_8540] |
+| `CVE-2024-11403` | `libjxl` | 2024-11-25 | OOB read/write on incomplete Huffman codes in JPEG decoder | Memory corruption (C++) | [@ch36_cve_2024_11403] |
+| `CVE-2024-11498` | `libjxl` | 2024-11-25 | Stack exhaustion DoS in JPEG XL decoder | Crash / DoS (C++) | [@ch36_cve_2024_11498] |
+| `CVE-2023-35790` | `libjxl` (`< 0.8.2`) | 2023-06-16 | Integer underflow in `dec_patch_dictionary.cc` | Infinite-loop DoS (C++) | [@ch36_cve_2023_35790] |
+| `CVE-2019-17545` | `GDAL` (`<= 3.0.1`) | 2019-10-13 | Double-free (`poolDestroy`) in `OGRExpatRealloc` (`ogr_expat.cpp`) | Critical memory corruption (C++) | [@ch36_cve_2019_17545] |
+| `CVE-2024-29160` | `HDF5` (`<= 1.14.3`) | 2024-05-14 | Heap buffer overflow in `H5HG__cache_heap_deserialize` | Memory corruption / DoS (C) | [@ch36_cve_2024_29160] |
+| `CVE-2024-32621` | `HDF5` (`<= 1.14.3`) | 2024-05-14 | Heap buffer overflow in `H5HG_read` (`H5HG.c`) | Memory corruption / DoS (C) | [@ch36_cve_2024_32621] |
+| `CVE-2021-45830` | `HDF5` (`1.13.1-1`) | 2022-01-05 | Heap buffer overflow in `H5F_addr_decode_len` | Memory corruption / DoS (C) | [@ch36_cve_2021_45830] |
+
+: Representative verified CVE records across raster, container, and scientific array codecs (all NVD publication dates; note MITRE CNA metadata for `CVE-2024-29160` and `CVE-2024-32621` lists `2024-05-09` prior to NVD `2024-05-14` publication). {#tbl-ch36-cves}
+
+### 36.3.1 Taxonomy of Four Recurring Bug Mechanics
+
+Examining the `17` records in @tbl-ch36-cves reveals four root implementation patterns rather than isolated accidents:
+
+1. **Huffman Table Bounds Miscalculations (`CVE-2023-4863`, `CVE-2024-11403`)**: Canonical Huffman decoders avoid bit-by-bit tree walks by packing prefix codes into two-level flat lookup arrays: a fixed root table indexed by the next `root_bits` (often `8` bits = `256` slots) plus dynamically sized second-level subtables for longer codes (`9..15` bits). In `libwebp` `VP8L` (`CVE-2023-4863`) [@ch36_cve_2023_4863], the fixed array allocating both root and second-level subtables assumed code-length histograms always satisfy a strict tree-packing bound; when an attacker crafted an invalid incomplete/over-deep distribution, the second-level table builder walked past the end of the fixed heap array, yielding an out-of-bounds heap write exploited in the wild as a zero-day across browsers and Electron applications. `CVE-2024-11403` in `libjxl` similarly exposed out-of-bounds memory access inside JPEG recompression Huffman decoding when fed incomplete codes [@ch36_cve_2024_11403].
+2. **Dimension and Stride Integer Overflows (`CVE-2022-3970`, `CVE-2023-41175`, `CVE-2023-40745`)**: In `libtiff`, computing RGBA tile buffer sizes in `TIFFReadRGBATileExt()` (`CVE-2022-3970` [@ch36_cve_2022_3970]), copying strips to tiles in `cpstriptotile()` (`CVE-2023-6228` [@ch36_cve_2023_6228]), or scaling command-line raw conversions (`CVE-2023-41175` [@ch36_cve_2023_41175]) can wrap 32-bit allocations or overflow pointer offsets. Similarly, signed subtraction underflows---such as subtracting `1` from an unsigned or zero-length keyword index in `libpng`'s `png_check_keyword()` (`CVE-2015-8540` [@ch36_cve_2015_8540]) or subtracting unsigned patch offsets in `libjxl`'s `dec_patch_dictionary.cc` (`CVE-2023-35790` [@ch36_cve_2023_35790])---wrap backward past buffer starts or stall decoders in infinite loops.
+3. **Color Upsampling & Post-Processing Desynchronization (`CVE-2021-3575`)**: In `OpenJPEG` (`sycc420_to_rgb`, `color.c:379` [@ch36_cve_2021_3575]), chroma `4:2:0` subsampled components have half the dimensions of luma, rounded up for odd image sizes (`(W + 1) // 2`). When odd widths/heights or precinct subbands misaligned the `2x` upsampling loop against output scanlines, the C color-transform loop wrote past the allocated RGB buffer. Meanwhile, packet iterator bounds checks in `pi.c` (`CVE-2020-27845` [@ch36_cve_2020_27845]) and cleanup ownership in `opj_decompress.c` (`CVE-2020-15389` [@ch36_cve_2020_15389]) caused out-of-bounds reads and double-frees.
+4. **Container Metadata, Global Heaps, and Weird Machines (`CVE-2021-30860`, `CVE-2024-29160`, `CVE-2024-32621`, `CVE-2019-17545`)**: Complex hierarchical containers embed pointer offsets, XML parsers (`GDAL` Expat wrapper double-free in `OGRExpatRealloc` [@ch36_cve_2019_17545]), or `HDF5` global-heap object descriptors (`H5HG.c` deserializing variable-length shared object collections [@ch36_cve_2024_29160; @ch36_cve_2024_32621] and `H5F_addr_decode_len` [@ch36_cve_2021_45830]) whose unchecked size fields corrupt heap metadata before scientific array values are ever decoded.
+
+Most dramatically, **FORCEDENTRY (`CVE-2021-30860`)** demonstrated how far a compression state machine can be weaponized [@ch36_cve_2021_30860; @ch36_p0_forcedentry]. Delivered through iMessage disguised with a `.gif` extension, the payload was actually a PDF embedding a `JBIG2` stream decoded by `Xpdf`-derived `CoreGraphics` code. An integer overflow in `JBIG2` page/segment dimension calculation allowed a single crafted `JBIG2` segment to expand its backing heap buffer far smaller than its addressable bitmap coordinates. Using standard `JBIG2` generic-region refinement and symbol-compositing commands (`AND`, `OR`, `XOR`, `XNOR` over arbitrary bitmap offsets), the exploit constructed over `70,000` logical segment instructions implementing a complete **NAND-gate virtual machine** (`register` bit arrays, adders, comparators, and memory-pointer indirection) entirely inside `JBIG2` bitmap memory---executing a multi-stage exploit without invoking a single JIT page or native ROP gadget until sandbox escape!
+
+### 36.3.2 From Two-Level Huffman Tables to Integer Underflow Mechanics
+
+To understand why two-level Huffman decoding causes such severe memory corruption across unrelated codebases (`libwebp`, `libjxl`, and legacy `zlib` wrappers), trace how high-speed C decoders bypass slow bit-by-bit binary tree traversal. Rather than branching one bit at a time from root to leaf, a decoder builds a flat lookup table `table[2^B]` indexed directly by peeking the next `B` bits (commonly $B = 8$ bits = `256` entries). Any code of length $\ell \le B$ fills $2^{B - \ell}$ replicated slots inside that root table, enabling constant-time $O(1)$ symbol lookup. Codes longer than $B$ bits point to a second-level subtable whose size equals $2^{\ell_{\max} - B}$ entries, allocated sequentially inside the same pre-allocated C array.
+
+When an encoder produces a valid canonical Huffman tree satisfying Kraft's equality $\sum_i 2^{-\ell_i} = 1$, the total number of second-level slots is strictly bounded (for `VP8L` `15`-bit codes and an `8`-bit root table, pre-computing exact worst-case slot counts across all valid prefix trees yields a tight static buffer constant). If an attacker feeds an **over-subscribed** or carefully crafted **incomplete** code-length histogram whose distribution violates the allocator's tree-packing assumption without triggering early header validation, the table builder advances its subtable write pointer past the pre-allocated array end---turning a malformed `100`-byte `VP8L` prefix into an arbitrary heap-buffer overwrite (`CVE-2023-4863` [@ch36_cve_2023_4863]).
+
+Integer **underflow** exploits follow a symmetric pattern. Inside `libpng`'s `png_check_keyword()` (`CVE-2015-8540` [@ch36_cve_2015_8540]), scanning trailing whitespace in an ancillary `tEXt` keyword decrements a counter index `i` down to zero; if the input keyword consists solely of spaces or zero-length delimiters, subtracting one wraps an unsigned or signed pointer offset backward *before* the start of the keyword buffer, reading or writing prior heap memory. Inside `libjxl`'s patch-dictionary decoder (`CVE-2023-35790` [@ch36_cve_2023_35790]), subtracting a decoded patch coordinate underflows an unsigned loop invariant, trapping decoder threads in non-terminating parsing loops. Because both Huffman builders and text-chunk validators execute *before* pixel checksum verification, every malformed packet triggers the vulnerable memory access immediately on header ingest.
+
+### 36.3.3 Container Heaps, Expat XML, and `GDAL` Driver Sniffing
+
+Hierarchical scientific containers introduce a secondary attack surface beyond raster entropy coding: recursive pointer-chasing inside container metadata. `HDF5` stores variable-length attributes, object references, and region pointers inside **Global Heap Collections** (`H5HG`), each prefixed by a `4`-byte signature (`GCOL`), version byte, and collection size. When `H5HG__cache_heap_deserialize()` or `H5HG_read()` (`CVE-2024-29160` and `CVE-2024-32621` [@ch36_cve_2024_29160; @ch36_cve_2024_32621]) reads an object length larger than the remaining deserialized heap buffer without cross-checking against the file's superblock bounds, `memcpy()` overflows heap buffers directly during file metadata open---well before an application calls `dataset[:]`.
+
+Geospatial pipelines face an equally subtle exposure through **driver auto-detection**. Calling `gdal.Open("upload.tif")` without restricting drivers triggers `GDAL`'s sequential `Identify()` loop across over a hundred raster and virtual drivers, including XML-based `VRT`, `WMS`, `KML`, and `GML` parsers backed by `libexpat` (where `CVE-2019-17545` exposed a double-free inside `OGRExpatRealloc` [@ch36_cve_2019_17545]) and sidecar directory scanners (`GDAL_DISABLE_READDIR_ON_OPEN`). Explicitly setting `allowed_drivers=["GTiff"]` shrinks the active C++ parser surface by an order of magnitude.
+
+::: {.callout-warning title="Trap Alert"}
+**Renaming Extensions Is Not File-Type Validation.** `FORCEDENTRY` bypassed messaging-app media filters because the payload arrived with a `.gif` extension while actually containing a `PDF` wrapping a `JBIG2` stream (`Apple CoreGraphics` sniffed magic bytes rather than trusting the filename [@ch36_p0_forcedentry]). Always enforce strict magic-byte allowlists and reject formats outside the expected parser contract (never route arbitrary PDFs through an image-thumbnailer).
+:::
+
+---
+
+## 36.4 Decompression Bombs and Format Polyglots {#sec-ch36-bombs}
+
+### 36.4.1 Recursive vs. Non-Recursive Overlapping Zip Bombs
+
+Classic **42.zip** achieved a $4.5\text{ PB}$ output from a `42 kB` archive by nesting `5` layers of `ZIP` files (`16` archives per layer, $16^5 = 1{,}048{,}576$ nested `4.3 GB` leaves). Antivirus and ingestion gateways quickly defeated recursive bombs by stopping at depth `> 1` or `2`, or refusing archive-in-archive extraction.
+
+In 2019, David Fifield demonstrated that recursion is completely unnecessary [@ch36_fifield2019]. Under `RFC 1951` `DEFLATE` [@ch36_rfc1951], a single dynamic-Huffman `LZ77` back-reference match copies up to $258\text{ bytes} = 2{,}064\text{ bits}$ at a time. When an archive repeats a single constant byte (`0x00`), a standard `DEFLATE` stream achieves roughly `1000:1` expansion (reaching $1032:1$ at the theoretical `2`-bit symbol limit for `258`-byte copies). Fifield amplified that `1032:1` single-stream ceiling quadratically by constructing **non-recursive overlapping zip bombs**:
+
+1. Instead of giving each archived file its own compressed `DEFLATE` stream, Fifield placed **one** shared maximal `DEFLATE` kernel at the end of the archive.
+2. Each preceding ZIP local file header `i` is embedded inside a `DEFLATE` uncompressed `STORE` block (`BTYPE=00`) immediately preceding entry `i - 1`, so file header `i - 1` interprets file header `i` and its `STORE` wrapper bytes as harmless literal prefix bytes before entering the same giant `DEFLATE` run of zeros!
+3. Every Central Directory record sits at **recursion depth `1`** yet points into overlapping regions of that single shared kernel:
+   * **`zbsm.zip`**: Expands **`42,374` bytes** ($\approx 42\text{ kB}$) into **`5,461,307,620` bytes** ($\approx 5.5\text{ GB}$, ratio **`128,883x`**) across `250` depth-1 files without `Zip64` extensions [@ch36_fifield2019].
+   * **`zbxl.zip`**: Uses `Zip64` 64-bit offsets to expand **`46 MB`** into **`4.5 PB`** at depth `1` [@ch36_fifield2019], matching nested `42.zip` while evading every naive recursion-depth guard.
+
+### 36.4.2 Single-Image Header and Container Bombs
+
+Raster and array formats do not even need overlapping archive headers to exhaust memory:
+
+* **PNG `IDAT` and `zTXt` Text-Chunk Bombs**: A PNG stream declaring large `width x height` in `IHDR` combined with zero-filled scanlines (`IDAT` expanding at $\sim 1000:1$), or an ordinary $16 \times 16$ PNG carrying multiple `zTXt`/`iTXt` compressed text metadata chunks filled with megabytes of compressed spaces, blows out memory in metadata loaders unless `MAX_TEXT_CHUNK` and `MAX_TEXT_MEMORY` are enforced [@ch36_pillow].
+* **TIFF Sparse and Repeated-Tile Bombs**: Classic TIFF and BigTIFF allow `TileOffsets` and `TileByteCounts` arrays where $10{,}000$ logical tile pointers alias the *same* `64`-byte compressed zero tile offset (or `0`-byte sparse tiles), allocating multi-gigabyte rasters from kilobyte containers. A single `512 x 512` zero-filled `DEFLATE` tile duplicated across a `100 x 100` tile grid consumes `~1 KB` on disk and `2.62 GB` of `uint8` RAM (or `10.49 GB` / `9.77 GiB` of `float32` DEM RAM) if read into a monolithic NumPy array.
+* **JPEG 2000 `SIZ` Marker Bombs**: The `SIZ` marker segment encodes `Xsiz` and `Ysiz` as `uint32` values up to $(2^{32}-1) \times (2^{32}-1)$, allowing empty packet headers to request petapixel image grids (`OpenJPEG` or `Kakadu` allocates tile/precinct descriptor arrays sized to canvas tile counts before reading codestream packets unless tile counts are bounded).
+
+### 36.4.3 Format Polyglots and Parser Differentials
+
+Because raster headers start at offset `0` (`PNG`, `GIF`, `TIFF`, `JPEG`) whereas `ZIP` Central Directory records reside at the *end* of a file (`EOCD`), and many containers permit arbitrary slack before or inside metadata tags/chunks, Ange Albertini's `corkami` `mitra` and `formats` work demonstrates valid **binary polyglots**---single files simultaneously parsed as two distinct formats [@ch36_corkami_mitra; @ch36_corkami_formats]:
+
+* **`PNG + ZIP` / `GIF + ZIP`**: Valid `GIF` or `PNG` images whose `tEXt` chunk or trailing bytes contain a `ZIP` archive whose `EOCD` offsets remain valid relative to the combined file. An upload firewall scanning only the initial magic bytes approves an innocent `PNG`, while a downstream Java/Python `ZIP` classloader or archive extractor opens the same artifact as a valid `JAR` or `ZIP`.
+* **`GIF + HTML/JS` and `TIFF + PDF`**: Files passing naive image header validators at the upload tier (`GIF89a...`) while containing active script tags or PDF objects executed when an HTTP server serves them with a permissive MIME type, `X-Content-Type-Options` omission, or different parser differential. Canonical re-encoding (decoding raw pixels and writing a fresh minimal container) neutralizes polyglots completely because trailing slack and unparsed header padding are discarded.
+
+---
+
+## 36.5 Defensive Engineering: OSS-Fuzz, Wuffs, Rust, and Sandboxing {#sec-ch36-defenses}
+
+Securing compression pipelines requires eliminating unsafe memory arithmetic and bounding resource consumption across four complementary layers:
+
+1. **Continuous Coverage-Guided Fuzzing (`OSS-Fuzz`)**: Google's `OSS-Fuzz` [@ch36_ossfuzz] continuously mutates bitstreams using `libFuzzer`, `AFL++`, and `AddressSanitizer`/`UndefinedBehaviorSanitizer` across `libtiff`, `libwebp`, `OpenJPEG`, `libpng`, `libjxl`, `GDAL`, and `HDF5`, catching integer overflows and Huffman OOB reads before attackers reach them (multiple CVEs in @tbl-ch36-cves were surfaced via fuzzing). Fuzzing alone, however, is probabilistic---it finds bugs after code exists rather than proving their absence.
+2. **Compile-Time Proven Memory Safety (`Wuffs`)**: `Wuffs` (*Wrangling Untrusted File Formats Safely* [@ch36_wuffs]) is a specialized memory-safe language that compiles to zero-dependency C/C++ files *only* if its compiler mathematically proves that every array index, integer addition/multiplication, and bit-shift lies strictly within bounds across all possible runtime inputs. Unlike runtime bounds checks, `Wuffs` uses range types (`base.u32[0..=255]`) so proof obligations are checked statically at compile time, yielding `0`-overhead C code. Production `PNG`, `GIF`, `DEFLATE`, and `JPEG` decoders written in `Wuffs` eliminate integer-overflow and buffer-overflow CVE classes while matching or exceeding hand-tuned C speeds.
+3. **Ownership-Checked Memory-Safe Ecosystems (`Rust`)**: Pure-Rust decoders (`image-rs`, `zune-jpeg`, `jxl-rs`, `zlib-rs`, `pcodec`) enforce bounds checks and eliminate use-after-free/double-free bugs by construction (motivating browser adoption of `jxl-rs` over C++ `libjxl` after `CVE-2024-11403`/`11498` and `wuffs`/Rust PNG/WebP investments). Note that `Rust` does not automatically prevent *decompression bombs* or logical panics from oversized allocations unless developers invoke `try_reserve()` and explicit pixel/chunk budget limits.
+4. **Preflight Dimension/Memory Caps and Process Sandboxing**: Never decode untrusted files inside monolithic privileged servers. Validate magic bytes, parse headers without pixel allocation (`inspect_png_header()`), cap decoded bytes (`MAX_IMAGE_PIXELS`, `MAX_TEXT_MEMORY`, `zlib` `max_length`), disable unneeded metadata/external-driver sniffing (`GDAL_DISABLE_READDIR_ON_OPEN=EMPTY_DIR` and explicit `allowed_drivers` such as `["GTiff", "PNG", "JPEG"]` so `GDAL` never routes an attacker-crafted `.xml`, `.vrt`, or `.pdf` through obscure secondary drivers), and run actual decode steps inside ephemeral `seccomp-bpf` / cgroup / WebAssembly sandboxes.
+
+### 36.5.1 Anatomy of a `Wuffs` Compile-Time Bounds Proof
+
+To appreciate why `Wuffs` [@ch36_wuffs] eliminates entire CVE families without sacrificing speed, contrast a typical C Huffman or scanline loop with `Wuffs` interval arithmetic. In C, a developer writes `buf[idx + len]` after checking `if (idx < buf_len)` earlier in the function, forgetting that `len` could equal `258` or wrap `idx + len` past `UINT32_MAX`. Unless an optional sanitizer builds the binary, C compiles blindly.
+
+In `Wuffs`, every integer variable carries an explicit compile-time range invariant, such as `base.u32[0..=258]` for a `DEFLATE` match length or `base.u32[0..=0x7FFF]` for a sliding-window distance. Every arithmetic operation computes the resulting interval statically: adding `base.u32[0..=0x7FFF]` and `base.u32[0..=258]` produces `base.u32[0..=33025]`, which cannot wrap `u32` and cannot index a `32768`-byte ring buffer unless the programmer inserts an explicit branch proving `idx <= 32509` or checks remaining slice capacity (`io_writer.available() >= 258`) *on the exact dominating control-flow path*. Because the `Wuffs` compiler verifies every arithmetic invariant and slice bound statically before emitting standard C code, zero runtime bounds-check branches remain in the compiled inner loop---achieving both C-level SIMD/scalar throughput and mathematical freedom from `CVE-2023-4863`-style heap overwrites.
+
+### 36.5.2 Concrete Cloud Ingestion Quarantine Checklist
+
+Organizations operating public upload endpoints, satellite ingestion workers, or medical PACS gateways should enforce five sequential gates before any downstream scientific or visual model touches an incoming raster:
+
+1. **Magic-Byte Allowlist & Polyglot Strip**: Read the first `64` bytes, reject mismatched extensions (`FORCEDENTRY`), reject unknown formats, and scan for unexpected trailing payloads (`EOCD` signatures after `PNG IEND` or `JPEG FF D9`).
+2. **Header-Only Dimension & Tile-Count Preflight**: Parse `IHDR`, `SOF`, `SIZ`, or `TIFF` IFDs via a memory-safe preflight parser; reject products exceeding explicit `width`, `height`, `total_pixels`, `samples_per_pixel`, or `num_tiles` thresholds (`MAX_IMAGE_PIXELS` [@ch36_pillow]).
+3. **Ephemeral Sandbox Execution**: Invoke actual decoding (`GDAL`, `libtiff`, `OpenJPEG`, `HDF5`) inside a dedicated subprocess or WebAssembly worker stripped of filesystem write privileges, network sockets (`seccomp-bpf` / `RLBox`), and capped with `RLIMIT_AS` virtual memory and CPU wall-clock timeouts.
+4. **Streaming Chunk & Metadata Output Caps**: Cap compressed metadata chunks (`MAX_TEXT_MEMORY`) and wrap raw zlib/DEFLATE streams with `max_output_bytes`.
+5. **Canonical Re-Serialization**: Output sanitized pixels into a freshly written minimal container (`COG`, `Zarr v3`, or clean `PNG`) before storing inside internal object storage, discarding malformed IFD chains, private tags, and binary polyglot slack permanently.
+
+---
+
+## Benchmark Spotlight {#sec-ch36-benchmark}
+
+While this chapter focuses on security mechanics and verified CVEs rather than empirical throughput tables, Chapters 27 and 28 directly connect parser safety to code complexity and multi-language runtime benchmarks (`complexity_census.csv` and `lang_comparison.parquet`): minimal clean-room specs such as `QOI` ($\sim 300$ lines of code) dramatically shrink the parser attack surface relative to sprawling multi-hundred-thousand-line C++ codec stacks, while `Wuffs` and pure `Rust` decoders preserve memory safety without forfeiting native throughput. Readers auditing production deployments should pair those empirical footprint comparisons in Part VI with the Safe-Decoding Engineering Checklist in Appendix F.
+
+---
+
+## Media, Hardware & Access {#sec-ch36-media-hardware}
+
+Browser, cloud, and hardware-offload boundaries amplify parser security consequences:
+
+* **Cloud Object-Store Range Preflight**: When streaming `COG` or `Zarr v3` objects from S3/GCS, preflight-reading only the `16 KiB` IFD header or `zarr.json` manifest checks tile dimensions, `dtype`, and `TileByteCounts` *before* pulling gigabytes of compressed tiles across paid egress links. Blocking suspicious files at the `16 KiB` range preflight saves both RAM and cloud egress charges.
+* **Hardware Decoders vs. Software Fallback**: Dedicated smartphone/GPU `JPEG`/`HEVC`/`AV1` decode silicon isolates pixel loops into fixed-function DMA engines with bounded tile buffers, yet host-CPU container demuxers (`ISOBMFF`, `TIFF`, `EXIF`) and fallback software Huffman paths remain full C/C++ attack surfaces (`CVE-2023-4863`, `CVE-2021-30860`). Never assume GPU hardware decode eliminates software container parsing risk.
+* **Worker Isolation (`RLBox` / WebAssembly / `seccomp`)**: Compiling legacy C/C++ codecs (`libtiff`, `OpenJPEG`, `GDAL`) to WebAssembly (`Wasm` linear-memory sandboxes) or isolating decode processes via `seccomp-bpf` and tight `RLIMIT_AS` memory limits turns remote heap corruption into a harmless single-worker restart.
+
+---
+
+## Failure, Security & Lineage {#sec-ch36-failure-security}
+
+Parser vulnerabilities also intersect directly with provenance (Chapter 37) and organizational disasters (Chapter 39):
+
+* **Polyglot Provenance Spoofing**: A polyglot file carrying both a signed `C2PA` image manifest and an appended `ZIP` or malformed auxiliary `TIFF` IFD can trick an upstream authenticity verifier into validating one interpretation while a downstream worker executes another. Canonicalization pipelines should re-serialize or strip unknown trailing data and private tags before downstream analytics, while logging the sanitization event cleanly in `STAC` or `C2PA` lineage records.
+* **Silent Denial-of-Service in Archival Pipelines**: Uncapped `TileByteCounts` or `HDF5` corrupted global heaps crash automated ingest queues repeatedly on "poison-pill" files unless bounded worker timeouts, `RLIMIT_AS` process caps, and dead-letter queues isolate malformed rasters on first failure.
+
+---
+
+## Try It Yourself {#sec-ch36-try-it}
+
+Run the companion bounded preflight and overflow demonstration from the repository root ([`safe_parser_demo.py`](../../code/ch36/safe_parser_demo.py) and [`test_ch36.py`](../../code/ch36/test_ch36.py)):
+
+```bash
+.venv/bin/python code/ch36/safe_parser_demo.py
+.venv/bin/pytest -v code/ch36
+```
+
+Experiment by modifying `build_minimal_png_header()` and `safe_inflate_bounded()` to inspect how early byte-level dimension and output-byte limits intercept gigabyte allocations in microseconds without touching pixel heap buffers.
+
+---
+
+## Key Takeaways {#sec-ch36-takeaways}
+
+1. **File Size Never Bounds Memory**: `33`-byte image headers can request `40 GB` framebuffers, constant `PNG` rasters compress $> 1000\times$ (`1012.1x` on `1024 x 1024` RGBA), and non-recursive overlapping `DEFLATE` bombs expand `42.37 kB` to `5.46 GB` (`128,883x`).
+2. **Integer Overflow Precedes Heap Corruption**: Multiplying `width * height * bpp` in 32-bit integers wraps gigabyte requests (`17.18 GB`) down to tiny allocations (`256 KiB`) followed by catastrophic heap overwrites (`libtiff`, `libpng`, `libjxl`).
+3. **Huffman Tables and Hierarchical Containers Are Prime Exploits**: `libwebp` (`CVE-2023-4863`), `libjxl` (`CVE-2024-11403`), `HDF5` (`CVE-2024-29160`/`32621`), and `JBIG2` (`CVE-2021-30860` NAND-gate VM) prove even stateless-looking image codecs harbor RCE primitives.
+4. **Adopt Memory-Safe Parsers for Untrusted Inputs**: Prefer `Wuffs` (compile-time bounds proofs) or pure `Rust` decoders (`image-rs`, `zune-jpeg`, `jxl-rs`) on internet-facing ingestion borders.
+5. **Enforce Defense-in-Depth Around Legacy C/C++**: Always preflight header dimensions without pixel allocation, pass hard `max_length`/`MAX_IMAGE_PIXELS`/`MAX_TEXT_MEMORY` budgets, pin GDAL `allowed_drivers`, and sandbox workers with `seccomp`/Wasm.
+
+---
+
+## Exercises {#sec-ch36-exercises}
+
+### Novice (Conceptual)
+1. Using the arithmetic in @sec-ch36-worked, find another pair `(width, height)` with `bpp = 4` (`RGBA8`) whose true byte size exceeds `4 GiB` yet wraps modulo $2^{32}$ to an allocation smaller than `1 MiB`.
+2. Why does restricting recursion depth to `1` stop `42.zip` completely while failing to stop David Fifield's `zbsm.zip` [@ch36_fifield2019]?
+3. Explain why checking magic bytes at byte offset `0` alone fails to detect a `PNG + ZIP` binary polyglot [@ch36_corkami_mitra].
+
+### Intermediate (Coding & Empirical)
+4. Extend [`code/ch36/safe_parser_demo.py`](../../code/ch36/safe_parser_demo.py) to parse Classic `TIFF` (`II*` / `MM*`) and `BigTIFF` headers directly from the first `4 KiB` of a file, rejecting images whose `ImageWidth * ImageLength * BitsPerSample * SamplesPerPixel / 8` exceeds `512 MiB` or whose `StripOffsets`/`TileOffsets` contain duplicate pointers or backward loops.
+5. Benchmark `zlib.decompressobj().decompress(payload, max_length)` on a `1 MiB` compressed zero-run vs. an untruncated decompression inside a `pytest` unit test verifying constant peak memory usage.
+
+### Expert (Research & Mathematics)
+6. Derive from `RFC 1951` [@ch36_rfc1951] the exact bit cost per `258`-byte back-reference match under (a) standard Huffman symbol lengths (`length` code + extra bits + `distance` code + extra bits) and (b) the theoretical lower limit enabling $\sim 1032:1$ `DEFLATE` expansion, explaining why real-world bombs like `zbsm.zip` multiply that limit via overlapping ZIP central-directory headers.
+7. Design an end-to-end ingestion sandbox architecture for a cloud geospatial worker that ingests untrusted GeoTIFF, JPEG 2000, and NetCDF-4 uploads using `GDAL` (`allowed_drivers`, `/vsicurl/` caps, memory limits, and `seccomp-bpf`), explicitly mapping each safeguard to at least two CVEs in @tbl-ch36-cves.
+
+---
+
+## References {#sec-ch36-references}
+
+::: {#refs}
+:::

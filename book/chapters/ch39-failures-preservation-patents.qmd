@@ -1,0 +1,268 @@
+---
+title: "Chapter 39: Real-World Disasters, Forensic Recovery, Digital Preservation, and Patent Wars"
+subtitle: "Part IX -- Resilience, Security, Provenance, Information Hiding, and Failures"
+---
+
+**In this chapter.** You will study how algorithmic trade-offs, header-less media failures, and patent thickets collide in production archives and historical deployments. Progressing from the core operational lesson that lossy shortcuts silently mutate institutional records decades later through a hands-on Python walkthrough in `code/ch39/forensic_recovery_demo.py`—carving corrupted `JPEG` markers, rebuilding clobbered `TIFF` IFDs from raw pixel strips, and reproducing `JBIG2` character-pattern substitution—we examine David Kriesel's 2013 Xerox `WorkCentre` disaster, medical Hounsfield unit truncation, `NoData` geospatial bleeding, `LTO-9` operational failures, and `OAIS` (`ISO 14721`), `Library of Congress` (`RFS`), and `NARA` archival preservation standards. Finally, we trace the verified patent timelines—`LZW`, arithmetic coding, Forgent `JPEG`, `MrSID`, `ECW`, `EBCOT`, and `HEVC` pool fragmentation—that birthed `PNG`, `DEFLATE`, `HTJ2K`, and `AV1`/`AVIF`. This chapter serves Track D (Systems & Resilience) and Track E (Full Reference), linking directly to Appendix A and Appendix G.
+
+## 39.1 Core Intuition: Technical Shortcuts Become Institutional Failures Decades Later {#sec-ch39-intuition}
+
+When an archive, hospital scanner, or satellite ground station selects a compression setting, the decision often feels tactical: save 40% on disk bills today or buy a turnkey SDK that already reads multi-resolution tiles. Five to thirty years later, however, those technical shortcuts resurface in three destructive ways:
+
+1. **Silent Semantic Alteration**: A lossy algorithm designed to preserve visual appearance alters critical quantitative values---turning `'6'` into `'8'` on a scanned construction invoice, shifting Hounsfield Units in oncology CT, or bleeding `-9999 NoData` masks into coastal elevations. Unlike random bit rot, the corrupted file passes CRC checks and renders crisply without errors.
+2. **Damaged Containers With Intact Pixels**: Power loss or storage-controller bugs frequently overwrite only the first kilobyte of a `TIFF` or `JPEG` file, erasing the `II*` IFD pointer or `FF D8` `SOI` header while leaving the compressed pixel payload completely intact. Without structural forensic tools, organizations discard 99% recoverable imagery.
+3. **Patent Lock-In and Format Rot**: Proprietary codecs (`MrSID`, `ECW`) or patent-encumbered standards force archives onto single-vendor SDKs that fail when licenses lapse or operating systems move to new ISAs, turning long-lived scientific collections into unreadable binary fossils.
+
+Notice the shared structural theme connecting these three failures: every shortcut optimizes *short-term convenience* (saving bytes on an office scanner, assuming headers will never be clobbered, or embedding closed vendor libraries) at the expense of *long-term verifiability*. Once petabytes of imagery or clinical scans are encoded under a hazardous assumption, migrating or auditing the archive retrospectively costs orders of magnitude more than choosing open, bit-exact, self-describing formats at ingest.
+
+::: {.callout-warning title="Trap Alert"}
+**Visual Legibility Is Not Semantic Integrity.** The 2013 Xerox `WorkCentre` `JBIG2` incident succeeded in fooling thousands of human reviewers precisely because the scanned numbers looked *razor sharp*---never blurry or noisy [@ch39_kriesel2013]. Any compression mode that synthesizes glyphs, textures, or missing high-frequency residuals (`lossy JBIG2`, GAN/diffusion super-resolution in Chapter 43) shifts failure from visible degradation to invisible hallucination.
+:::
+
+---
+
+## 39.2 Worked Example: Forensic Header Reconstruction, `JBIG2` Swap, and URAA Dates {#sec-ch39-worked}
+
+Let us walk through three concrete forensic and historical computations implemented in `code/ch39/forensic_recovery_demo.py`.
+
+### Step 1: Carving Truncated `JPEG` Markers and Clobbered `TIFF` Headers
+
+Suppose a storage failure overwrites the first `16` bytes of a `703`-byte baseline `JPEG` file (`FF D8 FF E0 ...`) with zero bytes, or overwrites the first `64` bytes of a `4,218`-byte uncompressed `64 x 64` grayscale Classic `TIFF` (destroying its `II*` magic header and IFD directory tags). Naive viewers report `cannot identify image file` immediately because offset `0` lacks a valid file signature. Yet almost `100%` of the image information remains intact inside the file.
+
+1. **`JPEG` Marker Carving (`carve_corrupted_jpeg_prefix`)**: Even when `SOI` (`FF D8`) and `APP0` (`FF E0` JFIF header) are overwritten, baseline `JPEG` writes its essential decode parameters downstream as self-delimiting marker segments: Quantization Tables (`DQT`, marker `FF DB`), Frame Header (`SOF0`, `FF C0` holding image width, height, and subsampling), Huffman Tables (`DHT`, `FF C4`), Scan Header (`SOS`, `FF DA`), entropy-coded scan bytes, and `EOI` (`FF D9`). Searching the damaged stream for the first `FF DB` marker through the trailing `FF D9` marker and prepending a fresh `2`-byte `FF D8` `SOI` restores a standard-compliant `JPEG` stream:
+
+   ```text
+   JPEG marker carving: len=703 B, diff_from_ref=0
+   ```
+
+   Every single reconstructed pixel matches the undamaged reference decode with `L_inf = 0`. Notice why this works even without knowing original dimensions: `SOF0` (`FF C0`) sits *inside* the carved byte slice! (If `DQT` or `SOF0` itself were overwritten, forensic analysts can still carve `FF DA` `SOS` entropy blocks and substitute standard IJG `Q`-tables and canonical Huffman tables to salvage partial scanlines.)
+
+2. **Classic `TIFF` Header + IFD Reconstruction (`reconstruct_raw_tiff_from_tail`)**: Unlike `JPEG`, an uncompressed `TIFF` strip contains raw scanlines with no inline `width`/`height` marker inside the pixels. However, when Pillow saves an uncompressed `64 x 64` grayscale raster (`4,096` pixels), it writes an `8`-byte header (`II 42 <ifd_offset>`) followed by the `114`-byte IFD before placing the `4,096`-byte pixel strip at offset `122` (`8 + 114 + 4096 = 4,218 B`). Overwriting the first `64` bytes (`0xFF`) destroys the `II*` magic signature and IFD tag list while leaving the pixel strip untouched at the tail. Rebuilding a `4,206`-byte little-endian `TIFF` with an `8`-byte header pointing to a tail-placed `8`-tag IFD (`96` directory bytes = `8 x 12 B` + `2`-byte entry count + `4`-byte next-IFD `0` = `102` bytes at offset `4,104`), and placing the carved `4,096`-byte strip at offset `8`, recovers the raster bit-exactly:
+
+   | Byte Offset / Tag | Field Name & Format | Value Reconstructed | Forensic Purpose |
+   | :--- | :--- | :---: | :--- |
+   | Bytes `0..7` | `TIFF` Header (`<2sHI`) | `b"II"`, `42`, `ifd_offset=4104` | Restores little-endian Classic `TIFF` signature |
+   | Tag `256` (`LONG`) | `ImageWidth` | `64` | Sets scanline width in pixels |
+   | Tag `257` (`LONG`) | `ImageLength` | `64` | Sets total scanline row count |
+   | Tag `258` (`SHORT`) | `BitsPerSample` | `8` | Declares `uint8` sample width |
+   | Tag `259` (`SHORT`) | `Compression` | `1` (`NONE`) | Selects raw uncompressed strip payload |
+   | Tag `262` (`SHORT`) | `PhotometricInterpretation` | `1` (`MinIsBlack`) | Maps `0 -> black`, `255 -> white` |
+   | Tag `273` (`LONG`) | `StripOffsets` | `8` | Points reader directly to carved pixel strip |
+   | Tag `278` (`LONG`) | `RowsPerStrip` | `64` | Covers entire `64`-row frame in one strip |
+   | Tag `279` (`LONG`) | `StripByteCounts` | `4096` | Validates exact strip payload byte length |
+
+   : Minimal `8`-tag Classic `TIFF` IFD reconstructed around a carved `64 x 64` pixel strip (`code/ch39/forensic_recovery_demo.py`). {#tbl-ch39-tiff-ifd}
+
+   Executing the script prints:
+
+   ```text
+   TIFF header reconstruction: raw_len=4218 B, exact_match=True
+   ```
+
+   In real `TIFF` recovery (where `width` and `height` may be unknown), analysts scan bytewise row autocorrelations across the stripped payload: when trial width $W$ aligns vertical edges across consecutive rows, column lag-$W$ pixel differences drop sharply, revealing the true raster width! When compressed strips or tiles (`DEFLATE` or `ZSTD`) lost only the IFD offset array, forensic carvers instead scan for `zlib` (`78 9C` / `78 DA`) or `Zstd` (`28 B5 2F FD`) frame magic signatures to locate each independent tile stream sequentially.
+
+### Step 2: Reproducing `JBIG2` Digit Substitution (`'6'` vs. `'8'`)
+
+Inside `code/ch39/forensic_recovery_demo.py`, `make_digit_glyphs()` constructs deterministic `9 x 7` (`63`-pixel) bi-level bitmaps for `'6'` and `'8'` whose upper-right vertical stroke differs by only `2` pixels (`row 2, columns 5..6`). Without lossless refinement coding, a greedy `JBIG2` symbol dictionary matcher operating with tolerance `max_hamming = 3` decides the `2`-pixel difference (`96.8%` pixel overlap) is scanner noise and maps `'6'` directly onto the existing `'8'` dictionary template:
+
+```text
+JBIG2 '6' vs '8' Hamming distance=2/63 pixels, unrefined swap=True
+```
+
+A financial document reading `$6,800` silently becomes `$8,800`---preserving crisp edges with zero blur or compression artifacts! Enabling `JBIG2` **lossless refinement** encodes that `2`-pixel XOR mask at roughly `1`--`2` bytes total, eliminating semantic drift completely while keeping file sizes far smaller than uncompressed bitmaps.
+
+### Step 3: Verifying US Patent Expiration Dates Under URAA Rules
+
+Under the Uruguay Round Agreements Act (`URAA`, effective June 8, 1995), US utility patents filed before June 8, 1995 and still in force on that date expire on $\max(\text{grant} + 17\text{ yr},\text{ earliest non-provisional filing} + 20\text{ yr})$, whereas filings on or after June 8, 1995 expire `20` years from earliest filing (subject to statutory term adjustments). Executing `urra_expiration_date()` in `code/ch39/forensic_recovery_demo.py` reproduces the exact statutory baseline dates verified against Google Patents records in @sec-ch39-patents:
+
+* `US4122440A` (filed `1977-03-04`, granted `1978-10-24`): `17` years from grant gives `1995-10-24` (after June 8, 1995, so still in force on the URAA cutoff!), extending its statutory expiration to `1977-03-04 + 20 yr = 1997-03-04`.
+* `US4464650A` (filed `1981-08-10`, granted `1984-08-07`): `max(2001-08-07, 2001-08-10) = 2001-08-10`.
+* `US4814746A` (continuation filed `1986-08-11`, priority `1983-06-01`, granted `1989-03-21`): `max(1989-03-21 + 17 = 2006-03-21, 1983-06-01 + 20 = 2003-06-01) = 2006-03-21`.
+* `US4698672A` (filed `1986-10-27`, granted `1987-10-06`): `max(1987-10-06 + 17 = 2004-10-06, 1986-10-27 + 20 = 2006-10-27) = 2006-10-27`.
+* Post-URAA filings (`US5710835A`, `US6201897B1`, `US6633688B1`, `US6778709B1`): `20` years from filing (`2015-11-14`, `2018-11-09`, `2020-04-28`, and `2019-03-12`).
+
+---
+
+## 39.3 Real-World Disasters: From Xerox `JBIG2` to Clinical and Tape Failures {#sec-ch39-disasters}
+
+@tbl-ch39-incidents summarizes five high-impact failure modes spanning office scanners, GIS rasters, medical imaging, and magnetic archival tape.
+
+| Incident / Failure Mode | Root Technical Cause | Domain Impact | Engineering & Policy Mitigation |
+| :--- | :--- | :--- | :--- |
+| **Xerox `WorkCentre` `JBIG2` Bug (2013)** [@ch39_kriesel2013] | Lossy `JBIG2` [@ch39_t88] symbol-matching dictionary substituted existing glyph templates (`6 <-> 8`, `5 <-> 3`) without lossless refinement coding | Architectural drawings, invoices, and medical forms altered silently while looking crisp | Prohibit lossy pattern matching/substitution in archival scanning (as enforced by `BSI TR-03138 RESISCAN`, noting `ISO 19005-2` `PDF/A-2` permits `JBIG2` [@ch39_loc_pdfa2]); require lossless `JBIG2` refinement, `CCITT4`, or `PNG` |
+| **`JPEG 4:2:0` on Categorical / Text Rasters** | `2x2` chroma subsampling averages adjacent colors while `8x8 DCT` rings around sharp edges | Indexed land-cover classes invent nonexistent categories; red-on-blue UI text blurs | Restrict `4:2:0` to continuous photos; use `PNG`, `WebP` lossless, `JXL Modular`, or `TIFF+DEFLATE/ZSTD` |
+| **`NoData` Sentinel Bleed in Wavelets / Resampling** | Encoding masked ocean/nodata as numeric `-9999` next to `0..1000 m` coast creates a `10,000`-unit step discontinuity | Wavelet ringing and cubic resampling corrupt valid coastal pixels (`example_grid` Row 13) | Isolate alpha/validity bitmasks (`GDAL` mask band, `LERC` bitmask, `NaN`) outside numeric transforms |
+| **Clinical / `DICOM` Over-Compression** | Aggressive lossy `JPEG`/`JP2K` quantization smooths subtle microcalcifications or biases Hounsfield Units | Reduced diagnostic sensitivity and radiomics measurement drift [@ch39_acr_standards] | Follow `ACR--AAPM--SIIM` clinical guidelines (lossless mandatory in mammography; `JPEG-LS`/`HTJ2K` lossless for primary diagnostics) |
+| **Host Bandwidth Starvation & `LTO-9` Shoe-Shining** | Drive hardware compression ($c \approx 2.5:1$) *multiplies* required host rate ($R_{\text{host}} \ge c \cdot R_{\min,\text{native}}$; on `LTO-9` FH with `180--400 MB/s` DRM window [@ch39_lto9], $2.5 \times 180 = 450\text{ MB/s}$). A `250 MB/s` host sending `2.5:1` raw data feeds only $250/2.5 = 100\text{ MB/s}$ to tape, triggering stop/rewind **shoe-shining**, whereas `1:1` pre-compressed data delivers `250 MB/s` steadily (unless inline single-threaded CPU compression drops $R_{\text{host}} < 180\text{ MB/s}$) | Mechanical head/tape wear and collapse of streaming write throughput | Stage writes on NVMe buffers (`>= c * R_min,native`), parallelize software codecs (`zstd -T0`), or tune drive compression policy |
+
+: Real-world compression disasters, physics pitfalls, and production mitigations. {#tbl-ch39-incidents}
+
+### 39.3.1 Deep Dive: Anatomy of the 2013 Xerox `JBIG2` Incident
+
+In July--August 2013, computer scientist David Kriesel discovered that scanning an architectural room plan on a Xerox `WorkCentre` multifunction copier had silently changed room areas and dimension digits (`6` swapped to `8` and similar pairs) [@ch39_kriesel2013]. Xerox's default "Normal" scan profile enabled **lossy `JBIG2` (`ITU-T T.88` [@ch39_t88]) Pattern Matching and Substitution (`PM&S`)**: instead of coding pixel differences between a newly scanned connected component and a previously seen template (which `JBIG2` *lossless refinement* does via context-adaptive arithmetic coding), the scanner threw away the `2`-pixel residual entirely to trim kilobytes per page. When Kriesel inspected multiple scans of identical test sheets, he found that the substitutions were **non-deterministic** across scans because slight paper skew or threshold shifts moved different glyphs into the shared dictionary first.
+
+Crucially, regulatory response differed by jurisdiction and profile: `ISO 19005-2` (`PDF/A-2`) [@ch39_loc_pdfa2] continues to allow `JBIG2` streams, whereas German federal replacement-scanning specification `BSI TR-03138` (`RESISCAN`) prohibited lossy symbol matching so legal paper-destruction scans cannot swap digits. Xerox responded first with a firmware update defaulting "Normal" scanning away from lossy `PM&S`, and later patched legacy enterprise fleets. The engineering lesson is universal: **never deploy dictionary-substitution compression where single-character errors carry legal, clinical, or structural consequences**.
+
+### 39.3.2 Why `NoData` and Medical Over-Compression Fail Quietly
+
+Two equally silent pitfalls plague operational raster workflows:
+
+1. **Sentinel `NoData` Mixing in Wavelets and Resampling**: When a `16`-bit or `float32` elevation model stores missing coastline water pixels as numeric `-9999` rather than an external alpha/mask band, a `CDF 9/7` wavelet transform (`JPEG 2000`, `SPERR`) or bicubic overview generator treats the jump from `-9999` (water) to `+5` m (coastal plain) as a massive `10,004`-unit step cliff. High-pass filter sidelobes ring across valid inland pixels by hundreds of meters, turning dry beach tiles into synthetic trenches or false flooding peaks unless `NoData` cells are cleanly masked out (`LERC` validity bitmask or harmonic inpainting, Chapter 23).
+2. **Clinical Diagnostic Sensitivity vs. File Size**: As documented by the `ACR--AAPM--SIIM Technical Standard for Electronic Practice of Medical Imaging` [@ch39_acr_standards], irreversible compression can only be deployed clinically where modality-specific reader studies validate zero loss of diagnostic accuracy; primary **digital mammography** prohibits irreversible compression entirely because `100`-micron microcalcifications resemble high-frequency noise to perceptual `DCT`/`DWT` codecs.
+
+### 39.3.3 Triage Decision Framework: Header Loss vs. Payload Bit Rot
+
+When an archive operator encounters an unreadable `TIFF`, `JPEG`, `PNG`, or `HDF5` object, choosing between forensic header carving and discarding the record follows a strict diagnostic triage sequence:
+
+1. **Inspect Tail and File Size Before Abandoning**: Check whether actual file length matches historical metadata records (`Catalog` byte count). If a `10 MiB` `TIFF` still weighs `10 MiB` yet fails to open at byte `0`, only the header or root IFD (`< 1 KiB`) was overwritten; `99.9%` of pixel tiles remain intact and cleanly recoverable via strip/tile marker carving (`reconstruct_raw_tiff_from_tail()`).
+2. **Audit Per-Tile CRCs (`PNG IDAT`, `Zstd`, `Zarr v3`)**: Formats wrapping each tile in `CRC-32` (`PNG`), `XXH64` (`Zstd`), or `CRC32C` (`Zarr v3`) immediately isolate corruption down to a single damaged tile without tainting neighboring healthy chunks.
+3. **Separate Visual Failures From Silent Semantic Failures**: If an image opens cleanly yet downstream numerical outputs appear suspect (altered invoice digits, broken `D8` drainage networks, sudden `NoData` coastal rings), verify encoder provenance (`Software`, `Compression`, `PREDICTOR`, `JBIG2` refinement flags) and compare against uncompressed or lossless checksum baselines immediately rather than trusting crisp visual appearance.
+
+---
+
+## 39.4 Preservation Standards (`OAIS`, `LoC`, `NARA`) and Patent Wars [*] {#sec-ch39-patents}
+
+### 39.4.1 Designing Archives for 50--100+ Year Survival
+
+Institutional archives rely on three complementary governance frameworks to prevent format obsolescence:
+
+1. **OAIS (`CCSDS 650.0-M-2` / `ISO 14721:2012`)** [@ch39_oais]: Defines the **Submission Information Package (`SIP`)**, **Archival Information Package (`AIP`)**, and **Dissemination Information Package (`DIP`)**. Every `AIP` binds raw compressed data objects to explicit **Representation Information** (format specifications, coordinate systems, calibration scales, and open decoder dependencies) plus **Preservation Description Information (`PDI`)** (`SHA-256` fixity checksums, provenance, and access rights) so future engineers can reconstruct pixels without guessing proprietary metadata.
+2. **Library of Congress `RFS` and `Sustainability of Digital Formats` (`SDF`)** [@ch39_loc_rfs; @ch39_loc_sdf]: Evaluates formats against seven sustainability factors:
+   * *Disclosure*: Are full normative bitstream specifications publicly available without NDA?
+   * *Adoption*: Is the format implemented independently by multiple organizations?
+   * *Transparency*: Can headers and bitstreams be inspected cleanly without obfuscated wrappers?
+   * *Self-documentation*: Do spatial CRS, units, and dimensions live inside the file (`GeoTIFF`, `FITS`, `NetCDF-4`)?
+   * *External dependencies*: Does decoding require proprietary hardware dongles or abandoned SDK binaries?
+   * *Impact of patents*: Are licensing royalties or submarine claims attached?
+   * *Technical protection mechanisms*: Does DRM or encryption prevent migration?
+   Guided by these seven factors, LoC consistently ranks `TIFF` (`NONE`, `LZW`, `DEFLATE`), `PNG`, lossless `JPEG 2000` (`5/3`), `JPEG-LS`, `GeoTIFF`/`COG`, `HDF5`/`NetCDF-4`, `FITS`, and `FFV1` ahead of proprietary formats (`ECW`, `MrSID`).
+3. **U.S. `NARA` Digital Preservation Framework** [@ch39_nara]: Ranks open, unencumbered specifications with multiple independent open-source decoders as Preferred (`TIFF`, `PNG`, `JPEG 2000` Part 1 lossless, `CCITT4`), flagging single-vendor or patent-encumbered codecs as high migration risk and requiring documented risk acceptance before storing lossy derivatives.
+
+@tbl-ch39-preservation synthesizes operational preservation recommendations across four domains grounded in `OAIS`, `LoC RFS`, and `NARA` policies.
+
+| Domain | Preferred Long-Term Archival Choices | Conditional / Domain-Specific | Avoid for 50+ Year Preservation | Primary Rationale |
+| :--- | :--- | :--- | :--- | :--- |
+| **Still Raster & Scans** | `TIFF` (`NONE`, `DEFLATE`, `LZW`), `PNG`, lossless `JPEG 2000` (`5/3`) | `JPEG-LS` lossless, `JPEG-1` (only if camera-native) | `ECW`, `MrSID`, lossy `JBIG2` | Open specs, multiple independent clean-room decoders [@ch39_loc_rfs; @ch39_nara] |
+| **Geospatial Rasters** | `GeoTIFF` / `COG` (`NONE`, `DEFLATE`, `LZW`) | `JPEG 2000` Part 1, documented error-bounded `LERC` | `ECW`, `MrSID` | Non-proprietary spatial CRS metadata (`OGC 19-008r4`) [@ch39_loc_sdf] |
+| **Bi-Level Documents** | `TIFF` `CCITT Group 4` (`T.6`), lossless `JBIG2` refinement | `PNG` `1`-bit (`DEFLATE`) | Lossy symbol-matching `JBIG2` | Eliminates semantic digit swapping [@ch39_kriesel2013] |
+| **Scientific Arrays** | `HDF5` / `NetCDF-4` (`CF` conventions) with `DEFLATE` / `libaec` | `Zarr v2/v3` (emerging), `FITS` (`RICE_1` / `GZIP_2`) | Undocumented lossy floats without $\epsilon$ manifest | Self-describing axes, physical units, and fixity checksums [@ch39_oais] |
+
+: Cross-domain digital preservation format tiers grounded in `OAIS`, `LoC RFS`, and `NARA`. {#tbl-ch39-preservation}
+
+Across all four domains, preservation policy intentionally trades modest storage savings for specification longevity. A museum digitizing glass-plate negatives at `600 dpi` might save `25%` more bytes with a complex arithmetic or neural compressor than with `TIFF DEFLATE` or `PNG`, yet those `25%` savings evaporate instantly if an entire collection requires custom binary migration thirty years later because only a single unmaintained C++ decoder compiles on future architectures. Consequently, `OAIS` stewards weigh **ecosystem redundancy** (at least three independent, permissively licensed decoders in active use) alongside raw compression ratio: when disk costs drop faster than curatorial labor, slightly larger simple open containers (`DEFLATE`, `CCSDS 121.0-B-3` / `libaec`, `COG`) consistently win total lifecycle cost analyses.
+
+### 39.4.2 How Compression Patent Wars Reshaped Modern Codecs
+
+@tbl-ch39-patents lists ten primary US patent families that directly forced clean-room rewrites, delayed standards by decades, or catalyzed royalty-free consortia.
+
+| Patent ID | Official Title & Codec | Inventors / Assignee | Filing Date | Grant Date | US Expiration (URAA) | Historical Impact on Ecosystem |
+| :--- | :--- | :--- | :---: | :---: | :---: | :--- |
+| `US4122440A` | *Method and means for arithmetic string coding* | Langdon & Rissanen (IBM) | 1977-03-04 | 1978-10-24 | **1997-03-04** | Early arithmetic claim; combined with later QM-coder patents, kept open baselines on Huffman [@ch39_us4122440a] |
+| `US4464650A` | *Apparatus and method for compressing data signals...* (`LZ78`) | Eastman, Lempel, Ziv & Cohn (Sperry) | 1981-08-10 | 1984-08-07 | **2001-08-10** | Restricted `LZ78` trees; steered open ecosystems toward `LZ77`/`DEFLATE` [@ch39_us4464650a] |
+| `US4558302A` | *High speed data compression and decompression...* (`LZW`) | Terry Welch (Sperry / Unisys) | 1983-06-20 | 1985-12-10 | **2003-06-20** | 1994--1995 Unisys `GIF` royalty demand sparked "Burn All GIFs" and birthed `PNG` [@ch39_us4558302a] |
+| `US4814746A` | *Data compression method* (`IBM LZW` variant) | Miller & Wegman (IBM) | 1986-08-11 *(prio 1983-06-01)* | 1989-03-21 | **2006-03-21** | Parallel IBM `LZW` claim overlapping Unisys; expired March 2006 [@ch39_us4814746a] |
+| `US4698672A` | *Coding system for reducing redundancy* (Forgent `JPEG`) | Chen & Klenke (Compression Labs / Forgent) | 1986-10-27 | 1987-10-06 | **2006-10-27** | Forgent sued 31 firms in 2004 over baseline `JPEG`; PUBPAT re-exam & 2006 expiry [@ch39_us4698672a] |
+| `US4905297A` | *Arithmetic coding encoder and decoder system* (`Q-Coder`) | Langdon, Mitchell, Pennebaker & Rissanen (IBM) | 1988-11-18 | 1990-02-27 | **2008-11-18** | Blocked free `libjpeg` arithmetic mode and `JBIG` QM-coder until late 2008 [@ch39_us4905297a] |
+| `US5710835A` | *Storage and retrieval of large digital images* (`MrSID`) | Bradley (UC / LizardTech) | 1995-11-14 | 1998-01-20 | **2015-11-14** | Locked multi-resolution geospatial wavelets into LizardTech's closed SDK [@ch39_us5710835a] |
+| `US6201897B1` | *Transformation and selective inverse transformation...* (`ECW`) | Stuart Nixon (Earth Resource Mapping) | 1998-11-09 | 2001-03-13 | **2018-11-09** | Core `ECW` tiling patent blocking clean open-source `GDAL` `ECW` encoding (paired with `US6442298B1`) [@ch39_us6201897b1; @ch39_us6442298b1] |
+| `US6633688B1` | *Method system and apparatus for providing image data in client/server systems* (`ECWP`) | Nixon, Cope & Sheridan (ER Mapper) | 2000-04-28 | 2003-10-14 | **2020-04-28** | Proprietary `ECWP` client/server streaming protocol patent alongside `ECW` wavelet claims [@ch39_us6633688b1] |
+| `US6778709B1` | *Embedded block coding with optimized truncation* (`EBCOT` / `JP2K`) | David Taubman (Hewlett-Packard; later Dolby) | 1999-03-12 | 2004-08-17 | **2019-03-12** | Fear of Part 2 / submarine claims stalled web `JP2K`; expiry coincided with `HTJ2K` (`ISO 15444-15`) launch [@ch39_us6778709b1] |
+
+: Verified US compression patent records, exact titles, inventors/assignees, and URAA expirations. {#tbl-ch39-patents}
+
+### 39.4.3 Four Turning Points in Compression IPR History
+
+Examining @tbl-ch39-patents chronologically exposes four decisive moments where patent disputes redirected entire industries:
+
+1. **The `GIF` Royalty Shock and Birth of `PNG` (1994--1997)**: CompuServe published `GIF87a` in 1987 unaware that Terry Welch's `LZW` algorithm was covered by Unisys's `US4558302A` [@ch39_us4558302a]. When Unisys began demanding royalties from commercial GIF software vendors in December 1994 (backed later by IBM's parallel `US4814746A` [@ch39_us4814746a]), web developers launched the "Burn All GIFs" campaign and drafted **`PNG`** (`RFC 2083`) atop `DEFLATE` (`RFC 1951`) within months---permanently shifting open-source compression from `LZ78`/`LZW` toward `LZ77` sliding windows.
+2. **The `Q-Coder` Lockout and `ANS` Disruption (1988--2016)**: Although arithmetic coding (`US4122440A` [@ch39_us4122440a]) achieved superior compression ratios over Huffman trees, IBM's subsequent `Q-Coder` hardware-friendly renormalization patent (`US4905297A` [@ch39_us4905297a], co-invented by Langdon, Mitchell, Pennebaker, and Rissanen) remained active until November 2008. Open encoders disabled arithmetic coding in `JPEG-1` (`libjpeg`) for nearly two decades; once `Q-Coder` expired and `ANS` (`2009`--`2013`) emerged cleanly in the public domain, `Zstandard`, `JPEG XL`, and `Pcodec` swept past legacy `DEFLATE`.
+3. **The Forgent `JPEG` Assertion (`2004`--`2006`) and `EBCOT` Hesitation (`2000`--`2019`)**: In 2004, Forgent Networks asserted `US4698672A` (`1986-10-27` $\to$ `2006-10-27` [@ch39_us4698672a]) against `31` companies over baseline `JPEG`, only to watch `PUBPAT` prior-art re-examination invalidations and the patent's October 2006 expiration defang the threat. Simultaneously, even though `JPEG 2000` Part 1 contributors offered royalty-free baseline terms, overlapping Part 2 extensions and Hewlett-Packard / Dolby's `EBCOT` patent (`US6778709B1`, expiring March 2019 [@ch39_us6778709b1]) kept `JPEG 2000` out of web browsers---clearing the runway only in 2019 when `HTJ2K` (`ISO/IEC 15444-15`) arrived alongside `US6778709B1`'s expiry.
+4. **Proprietary Geospatial Wavelets (`MrSID`, `ECW`) vs. `COG` and `HEVC` vs. `AOMedia`**: LizardTech's `US5710835A` (`MrSID` [@ch39_us5710835a]) and Earth Resource Mapping's `US6201897B1`/`US6442298B1`/`US6633688B1` (`ECW` and `ECWP` streaming [@ch39_us6201897b1; @ch39_us6442298b1; @ch39_us6633688b1]) confined high-speed wavelet GIS pyramids inside closed binary SDKs until cloud object storage catalyzed open `Cloud Optimized GeoTIFF` (`COG`) after 2016. Similarly, **`HEVC` (`H.265`) patent-pool fragmentation** across competing licensing administrators---including MPEG LA (now Via Licensing Alliance [@ch39_viala]), Access Advance [@ch39_accessadvance], and Velos Media, plus holdout patent owners outside every pool---created unbounded royalty uncertainty for browser vendors. In direct response, major hardware, browser, and cloud vendors formed the **Alliance for Open Media (`AOMedia`, September 2015)** under a binding royalty-free **AOMedia Patent License 1.0** [@ch39_aom_lic], delivering `AV1` and `AVIF` directly to browsers without pool royalties.
+
+### 39.4.4 Institutional Preservation Migration Checklist
+
+Organizations maintaining legacy digital raster archives over multi-decade lifespans should audit collections every `5`--`7` years against five engineering gates:
+
+1. **Vendor-Lock Inventory**: Flag all files encoded in `MrSID`, `ECW`, `HDF4`, or undocumented custom containers for priority migration to `COG`, `Zarr v3`, `HDF5`/`NetCDF-4`, or `HTJ2K`.
+2. **Bit-Exact Decode Verification**: Validate every converted `AIP` against original decompressed pixels (`L_inf = 0` for lossless migrations) and record both source and target `SHA-256` digests inside `OAIS` `PDI` logs [@ch39_oais].
+3. **Self-Contained CRS & Units**: Embed `OGC 19-008r4` GeoTIFF keys, `CF` metadata attributes, or `FITS` world-coordinate headers directly inside archival files rather than relying on fragile `.tfw` or `.aux.xml` external sidecars.
+4. **Separate Explicit `NoData` Masks**: Convert legacy `-9999` or `1e20` sentinel floats into explicit TIFF internal transparency masks or `IEEE-754` `NaN` bitmasks before running any spatial resampling or overview generation.
+5. **Dual-Copy Heterogeneous Media**: Combine fast cloud/NVMe replication with offline `LTO-9` tape staging (`>= 450 MB/s` aggregate NVMe feed when drive compression is active [@ch39_lto9]) so neither hardware shoe-shining nor cloud account compromise destroys master archives.
+
+Beyond single-file format checks, sound archival engineering treats migration itself as an auditable transformation step inside the `OAIS` lifecycle. Whenever a collection transitions across storage media or container standards (for instance, flattening external `.aux.xml` and legacy striped `TIFF` directories into canonical `Cloud Optimized GeoTIFF` files), administrators should package batches with self-contained checksum manifests (such as `BagIt` directory manifests storing `SHA-256` and `SHA-512` digests per object), run automated spot-checks decoding random tiles on independent clean-room readers (comparing `GDAL`/`libtiff` against `tifffile` or `OpenJPH` against `OpenJPEG`), and retain the conversion software container hash alongside the `AIP`. Recording the exact migration toolchain guarantees that if a subtle regression---such as an off-by-one `NoData` mask or mis-ordered planar band---is discovered years later, engineers can pinpoint the affected cohort deterministically rather than guessing across petabytes of dark storage.
+
+::: {.callout-note title="Historical Note"}
+**Three Direct Offspring of Patent Enforcement.** Virtually every dominant open raster format today owes its existence or timing to an intellectual-property barrier listed in @tbl-ch39-patents and Appendix A: (1) Unisys enforcing `US4558302A` against `GIF` in December 1994 created **`PNG`** (`RFC 2083`) within months; (2) IBM `Q-Coder` (`US4905297A`) expiring in late 2008 unlocked royalty-free arithmetic compression just ahead of `ANS` (`2009`--`2013`) and **`Zstandard`** (`2016`); and (3) `HEVC` pool fragmentation directly produced **`AV1`/`AVIF`** (`2018`), just as `EBCOT` (`US6778709B1`) expiry in March 2019 aligned with **`HTJ2K`**!
+:::
+
+---
+
+## Benchmark Spotlight {#sec-ch39-benchmark}
+
+Archival and operational disasters cannot be diagnosed solely from throughput tables, yet Chapter 27 (`complexity_census.csv`) and Chapter 31 (`random_access.parquet`) illuminate three core quantitative pillars of digital preservation: first, codecs with concise open specifications (`PNG`, `DEFLATE`, `Zstandard`, `COG`) exhibit smaller maintenance footprints and independent clean-room implementations that survive compiler and vendor transitions over 30--50+ year horizons; second, migrating legacy `MrSID`/`ECW` and striped archival TIFF holdings to `Cloud Optimized GeoTIFF` (`COG`) eliminates proprietary SDK lock-in while slashing cloud random-access read amplification by orders of magnitude (`HTTP Range` tile fetches instead of full-archive transfers); and third, tiling imagery into bounded `512 x 512` or `1024 x 1024` compressed chunks isolates any media bit rot to a single tile whose `zlib` (`78 9C`) or `Zstd` (`28 B5 2F FD`) frame magic and `CRC32C`/`XXH64` footer make forensic triage local rather than catastrophic across an entire scene.
+
+---
+
+## Media, Hardware & Access {#sec-ch39-media-hardware}
+
+Preservation and failure modes depend tightly on physical storage media and long-term access patterns (Chapter 30 and Chapter 31):
+
+* **`LTO-9` Magnetic Tape Streaming**: Because drive-side hardware compression shrinks bytes reaching the write head by factor $c$, streaming raw `2.5:1`-compressible imagery at `250 MB/s` over the wire starves the `180--400 MB/s` Data Rate Matching window (`100 MB/s < 180 MB/s`), accelerating mechanical **shoe-shining** [@ch39_lto9]. Archives storing pre-compressed `Zstd`/`LERC`/`Pcodec` files actually match the tape head `1:1` cleanly (`250 MB/s`)---provided host CPU software encoding keeps pace ahead of the tape buffer! Furthermore, writing standardized `LTFS` linear tape directory indexes ensures cartridges remain mountable without proprietary backup catalog databases if an archival vendor disappears.
+* **Self-Describing Metadata Overhead**: Storing a `50`-year `OAIS` archival package (`HDF5`, `GeoTIFF`, `FITS`) requires keeping full projection CRS, unit strings, `NoData` bitmasks, and calibration coefficients inside the same file so future readers need no external database sidecars. Splitting spatial projection into `.tfw` worldfiles or storing radiometric scaling in external relational tables virtually guarantees metadata detachment across decades of filesystem migrations.
+* **Cloud Object-Store Format Agility**: Migrating legacy archives from opaque `MrSID`/`ECW` containers or un-tiled striped `TIFF` collections into `Cloud Optimized GeoTIFF` (`COG`) or `Zarr v3` sharded stores aligns long-term `LoC`/`NARA` open-spec compliance with cloud-native `HTTP Range` partial reads, turning dark archival dumps directly into queryable scientific catalogs.
+
+---
+
+## Failure, Security & Lineage {#sec-ch39-failure-security}
+
+Real-world archival disasters bind security (Chapter 36), forensics (Chapter 37), and institutional continuity together:
+
+* **Forensic Carving vs. Container Checksums**: Notice in @sec-ch39-worked that `JPEG` marker carving recovered `diff_from_ref = 0` when `SOI` was lost, and `TIFF` header reconstruction similarly depended on knowing raster dimensions and tile offsets when the leading `IFD` vanished. Conversely, any bit flip *inside* a variable-length Huffman scan without `RST` restart markers propagates desynchronization downstream (Chapter 35), and truncating an unframed `zlib` payload leaves trailing symbols unrecoverable. Pairing tiled archival streams (`TIFF`, `COG`, `Zarr v3`, `Zstd`) with predictable chunk magic headers and per-tile `CRC32C` / `XXH64` checksums tells forensic engineers immediately whether corruption struck container headers (recoverable via header grafting) or entropy payloads (requiring `FEC` or replica restore).
+* **Preservation Manifests and Legal Chain of Custody**: Always record codec name, library version (`libtiff`, `libjxl`, `pco`), exact lossless versus bounded-lossy parameters (`MAX_Z_ERROR`), `LossyImageCompression` flags (`DICOM`), and `SHA-256` fixity checksums inside `OAIS` `PDI` or `STAC` provenance records at ingest. When Xerox `JBIG2` altered numbers invisibly [@ch39_kriesel2013], organizations without archival parameter logging could not even identify *which* historical PDF scans had been processed with lossy Pattern Matching & Substitution!
+* **Security Patching vs. Bit-Exact Reproducibility**: When applying parser security patches across an archive pipeline (Chapter 36), validate with automated regression tests that patched decoders (`libtiff`, `OpenJPEG`, `HDF5`) continue reproducing bit-exact arrays (`L_inf = 0`) for existing canonical holdings while rejecting malformed exploits.
+
+---
+
+## Try It Yourself {#sec-ch39-try-it}
+
+Run the companion forensic header carving, synthetic `JBIG2` digit-swap, and URAA patent expiration script from the repository root ([`forensic_recovery_demo.py`](../../code/ch39/forensic_recovery_demo.py) and [`test_ch39.py`](../../code/ch39/test_ch39.py)):
+
+```bash
+.venv/bin/python code/ch39/forensic_recovery_demo.py
+.venv/bin/pytest -v code/ch39
+```
+
+Inspect how `reconstruct_raw_tiff_from_tail()` builds an `8`-tag Classic `TIFF` IFD from scratch and verify the `URAA` expiration logic against @tbl-ch39-patents.
+
+---
+
+## Key Takeaways {#sec-ch39-takeaways}
+
+1. **Lossy Dictionary Matching Creates Silent Semantic Corruption**: `JBIG2` Pattern Matching & Substitution (`2` pixels Hamming gap between `'6'` and `'8'`) alters critical numerals while remaining visually crisp [@ch39_kriesel2013]; enforce lossless refinement or `CCITT4`/`PNG`.
+2. **Header Corruption Often Leaves Pixels 100% Intact**: Carving downstream `FF DB`..`FF D9` `JPEG` markers or rebuilding an `8`-tag Classic `TIFF` IFD recovers bit-exact rasters even after prefix erasure.
+3. **`LTO` Drive Compression Raises Host Rate Requirements**: Hardware `2.5:1` compression requires $\ge 2.5\times$ physical minimum host feed rate (`450 MB/s` for a `180 MB/s` floor), making slow hosts shoe-shine on raw compressible cubes rather than `250 MB/s` pre-compressed `1:1` streams.
+4. **Long-Term Archives Require Open Multi-Decoder Specs**: `OAIS`, `LoC RFS`, and `NARA` favor `TIFF`, `PNG`, `JPEG-LS`, lossless `JP2K`, `GeoTIFF`/`COG`, `HDF5`, `FITS`, and `FFV1` over single-vendor proprietary codecs (`ECW`, `MrSID`).
+5. **URAA Patent Terms Governed Adoption Lag**: `US4122440A` (`1997-03-04`), `US4558302A` (`2003-06-20`), `US4814746A` (`2006-03-21`), `US4698672A` (`2006-10-27`), `US4905297A` (`2008-11-18`), and `US6778709B1` (`2019-03-12`) directly drove `PNG`, `DEFLATE`, `AV1`/`AVIF`, and `HTJ2K`.
+
+---
+
+## Exercises {#sec-ch39-exercises}
+
+### Novice (Conceptual)
+1. Why did `US4122440A` (filed `1977-03-04`, granted `1978-10-24`) expire on `1997-03-04` rather than `1995-10-24` under the `URAA` transition rule, and why did `US4814746A` (priority `1983-06-01`, granted `1989-03-21`) expire on `2006-03-21` rather than `2003-06-01`?
+2. Explain why the Xerox `WorkCentre` `JBIG2` bug is harder for a human reviewer to detect than severe `JPEG` blockiness or `4:2:0` color bleed.
+
+### Intermediate (Coding & Empirical)
+3. Extend [`code/ch39/forensic_recovery_demo.py`](../../code/ch39/forensic_recovery_demo.py) to reconstruct a corrupted `16`-bit signed `int16` DEM `TIFF` (`SampleFormat=2`, `BitsPerSample=16`, `SamplesPerPixel=1`) whose first `64` bytes were zeroed, verifying exact `int16` array equality against the original array.
+4. Modify `simulate_lossy_symbol_substitution()` to implement a synthetic **lossless refinement residual** step (storing the XOR difference `g6 ^ g8` compressed by `zlib`), verifying that both glyphs reconstruct bit-exactly at tiny extra byte cost.
+
+### Expert (Research & Mathematics)
+5. Evaluate a `100`-year scientific satellite raster archive currently split across `MrSID`, `ECW`, and `HDF4` against all seven `Library of Congress` sustainability factors [@ch39_loc_sdf] and `OAIS` `AIP` invariants [@ch39_oais]; write a migration policy specifying target formats (`COG`, `Zarr v3`, `HTJ2K` lossless) and bit-exact verification gates.
+6. Model an `LTO-9` tape backup pipeline (`v_min = 180 MB/s`, `v_max = 400 MB/s` native DRM window) ingesting from a `300 MB/s` NAS array across three compressibility ratios $c \in \{1.0, 2.5, 4.0\}$ (hardware LZ enabled vs. disabled) and inline host CPU `zstd -3` vs. `zstd -22`, identifying every regime that triggers shoe-shining.
+
+---
+
+## References {#sec-ch39-references}
+
+::: {#refs}
+:::

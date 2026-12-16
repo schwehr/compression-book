@@ -1,0 +1,246 @@
+---
+title: "Chapter 33: GPU Compression — Compute vs. PCIe Trade-offs"
+subtitle: "Part VIII — Hardware Acceleration: CPU SIMD, GPUs, FPGAs, and ASICs"
+---
+
+**In this chapter.** Graphics Processing Units pack tens of thousands of lightweight arithmetic threads fed by multi-terabyte-per-second HBM memory, yet naive ports of CPU compression algorithms routinely collapse to single-digit percent efficiency on GPUs due to SIMT warp divergence, scattered DRAM writes, and PCIe bus bottlenecks. We begin with the core architectural intuition explaining why thousands of GPU threads despise sequential variable-length dependencies. Next, we inspect three concrete calculations in `code/ch33/gpu_crossover_and_warp.py`: deriving the exact PCIe Host-to-Device (`H2D`) transfer crossover condition, measuring how variable-length streams waste nearly half of `32`-thread warp slots compared to fixed-rate blocks, and encoding/decoding an exact `64`-bit `4x4` `BC1` texture tile at `6:1` fixed ratio. In the advanced sections, we analyze warp divergence, memory coalescing, batched `nvCOMP`, `cuSZ`, `ZFP-CUDA`/`cuZFP`, `nvJPEG`, `nvJPEG2000`, `GPUDirect Storage`, dedicated `BC1–BC7`/`ASTC` texture units, and fixed-function `NVENC`/`NVDEC` video blocks. Because our local build workstation has no discrete NVIDIA GPU installed, all hardware GPU benchmarks cited below are explicitly tagged *Literature-Synthesized* (`D5`). Suitable for Track A (skipping `[*]`), Track B, Track C, and Track E.
+
+## 33.1 Core Intuition: Why Thousands of Threads Hate Sequential Dependencies {#sec-ch33-intuition}
+
+A modern multi-core server CPU resembles a small team of eight to sixty-four elite specialists sitting next to gigabytes of fast private L1/L2/L3 cache. A modern data-center GPU (`NVIDIA Hopper`, `Blackwell`, `AMD CDNA`) resembles an army of **ten thousand assembly-line workers** organized into squads of **`32` threads (`warps` on NVIDIA, or `64`-thread `wavefronts` on AMD)** that march strictly in lockstep on a single instruction stream (`SIMT` — Single Instruction, Multiple Threads).
+
+That massive concurrency turns classical compression design inside out:
+
+1. **Warps Stall at the Longest Variable-Length Chunk:** If `32` threads in the same GPU warp decode `32` independent LZ4 or Huffman blocks concurrently, every thread must wait until the **longest** block in that `32`-block group finishes before the warp can retire or advance uniformly together.
+2. **Prefix Sums & Bit-Offset Alignment Are Mandatory:** On a single CPU thread, appending variable-length output chunks (`chunk_0`, `chunk_1`, ...) means writing bytes sequentially to one growing cursor. On a GPU launching `100,000` parallel threads simultaneously, nobody knows where thread `42,817` should write its compressed output unless all threads first compute their exact byte counts and run a parallel **prefix scan (`exclusive_scan`)** across GPU shared memory and HBM!
+3. **Host-to-Device `PCIe` Is `40x–100x` Slower Than `HBM3`:** High-end GPU HBM memory moves **`2,000–4,800 GB/s`** (`2–4.8 TB/s`, *Literature-Synthesized*), whereas a **`PCIe 4.0 x16`** link delivers only **`~25 GB/s`** sustained unidirectional DMA (`~50–55 GB/s` on **`PCIe 5.0 x16`**). Compressing tiles *before* sending them across PCIe and decompressing them directly inside GPU HBM effectively multiplies PCIe bandwidth—*provided* GPU decode runs faster than PCIe and kernel launch overheads do not erase the gain!
+4. **Dedicated Hardware Beats Shader Compute:** Inside every consumer and cloud GPU sit two specialized silicon blocks completely separate from programmable CUDA/HIP shaders: **Texture Mapping Units (`TMUs`)** that decode `BC1–BC7` and `ASTC` compressed rasters in single-cycle hardware during sampling, and **Video Codec Engines (`NVENC`/`NVDEC`, `AMD VCN`)** that encode/decode `H.264`, `HEVC`, and `AV1` streams on zero shader occupancy.
+
+::: {.callout-note title="Intuition Check"}
+Think of GPU compression like loading a stadium full of `10,000` concertgoers through a narrow turnstile: the stadium's internal aisles (`HBM3` at `3+ TB/s`) can move everyone simultaneously, but the single subway staircase (`PCIe` at `25 GB/s`) jams instantly. Sending compressed tiles over PCIe is like putting each group of commuters into compact shuttle vans across the bridge (`ratio = 2.5x`), then letting the stadium's `10,000` ushers unpack everyone simultaneously once inside—unless every van waits synchronously at one tiny ticket booth (`15 us` kernel launch latency on `4 KiB` chunks).
+:::
+
+---
+
+## 33.2 Worked Examples: PCIe Crossover, Warp Waste, and `BC1` Fixed-Rate Tiles {#sec-ch33-worked}
+
+Let us make all three GPU compression bottlenecks quantitative using `code/ch33/gpu_crossover_and_warp.py`.
+
+### 33.2.1 The PCIe Host-to-Device (`H2D`) Transfer Crossover Equation
+
+Suppose a remote sensing or scientific visualization pipeline holds $V_{\text{raw}}$ gigabytes of `float32` rasters in host CPU RAM and must deliver uncompressed pixels into GPU VRAM over a PCIe bus with sustained unidirectional DMA bandwidth $B_{\text{PCIe}}$ (`25.0 GB/s` typical on `PCIe 4.0 x16`).
+
+* **Uncompressed transfer time:** $T_{\text{raw}} = \frac{V_{\text{raw}}}{B_{\text{PCIe}}}$.
+* **Sequential compressed transfer + GPU decode time:** If the host already holds compressed bytes at ratio $R > 1$ (say, read from `Zarr`/`COG`/`nvCOMP` files on disk) and a GPU kernel decompresses at VRAM bandwidth $B_{\text{dec}}$ with fixed launch overhead $t_{\text{launch}}$, then:
+  $$T_{\text{comp,seq}} = \frac{V_{\text{raw}}}{R \cdot B_{\text{PCIe}}} + \frac{V_{\text{raw}}}{B_{\text{dec}}} + t_{\text{launch}}$$ {#eq-ch33-pcie-seq}
+
+Setting $T_{\text{comp,seq}} < T_{\text{raw}}$ in the large-payload limit ($t_{\text{launch}} \to 0$) yields the exact **GPU decode break-even threshold** (`pcie_transfer_crossover_gb_s()`):
+
+$$B_{\text{dec}} > \frac{B_{\text{PCIe}}}{1 - 1/R}$$ {#eq-ch33-pcie-thresh}
+
+Notice the striking algebraic identity with Chapter 30's DRAM memory-wall threshold, except $B_{\text{PCIe}}$ (`25–50 GB/s`) replaces CPU `DRAM` bandwidth (`50–100 GB/s`), while GPU `HBM` decompression regularly reaches **`100–600+ GB/s`** (*Literature-Synthesized*, `nvCOMP` `LZ4`/`ANS`)!
+
+Evaluating `code/ch33/gpu_crossover_and_warp.py` gives concrete numbers for a `PCIe 4.0 x16` bus ($B_{\text{PCIe}} = 25.0\text{ GB/s}$) and compression ratio $R = 2.5$:
+
+1. **Break-even GPU decode threshold:** `pcie_transfer_crossover_gb_s(25.0, 2.5) = 41.67 GB/s`. Any GPU codec slower than `41.67 GB/s` actually makes total CPU-to-VRAM delivery *slower* than DMA-ing raw floats!
+2. **Sequential `64 MB` tile batch at $B_{\text{dec}} = 150\text{ GB/s}$ (`15 us` launch):** `pcie_effective_throughput_gb_s(..., overlapped_streams=False) = 43.67 GB/s` (`1.75x` effective PCIe speedup!).
+3. **Double-buffered `CUDA Stream` pipelined overlap (`max(t_h2d, t_dec)`):** When chunk `k+1` streams across PCIe Copy Engine `CE` simultaneously while CUDA SMs decompress chunk `k` inside GPU memory (`overlapped_streams=True`), effective delivery jumps to **`62.50 GB/s`**—hitting the theoretical $R \cdot B_{\text{PCIe}} = 2.5 \times 25.0\text{ GB/s}$ link ceiling!
+4. **The `4 KiB` Launch-Overhead Trap (`15 us` launch):** Sending individual `4 KiB` (`0.004 MB`) chunks one kernel launch at a time collapses `pcie_effective_throughput_gb_s` to **`0.265 GB/s`**—nearly **`100x` slower** than raw DMA—because launching a CUDA kernel takes ~`10–20 us` while `4 KiB` across `PCIe 4.0` takes just `0.16 us`! Moral: **always batch tiny chunks into one contiguous `nvCOMP` batched array (`nvcompBatched*DecompressAsync`) before calling the GPU!**
+
+Consider also what changes when upgrading hardware generations from `PCIe 4.0 x16` (`25 GB/s`) to `PCIe 5.0 x16` (`50 GB/s`) or unified **`Grace Hopper NVLink-C2C`** (`450 GB/s`, *Literature-Synthesized*). Plugging `B_PCIe = 50.0 GB/s` and `R = 2.5` into @eq-ch33-pcie-thresh immediately doubles the break-even GPU decode floor to **`83.33 GB/s`**. And across a coherent `450 GB/s` chip-to-chip link, the threshold hits **`750.0 GB/s`**—higher than many complex lossless GPU decoders (`Zstd`/`Deflate`), meaning ultra-fast interconnects shift the justification for compression from *transfer speedup* toward *VRAM capacity multiplication* and *checkpoint I/O savings*.
+
+::: {.callout-warning title="Common Mistake: Compressing on Host CPU Right Before H2D"}
+Notice that @eq-ch33-pcie-seq assumes the data is *already* compressed in host RAM or on NVMe disk (`Zarr` / `HDF5` / `COG`). If a CPU thread tries to read uncompressed floats in RAM, compress them on CPU at `2 GB/s`, and send them to the GPU over `25 GB/s` PCIe, CPU encoding immediately becomes a **`12.5x` bottleneck** unless compression happens offline before storage or directly inside GPU VRAM after compute!
+:::
+
+### 33.2.2 Quantifying Warp Serialization Waste vs. Fixed-Rate Blocks
+
+Inside `simulate_warp_serialization()` (`code/ch33/gpu_crossover_and_warp.py`), we model `1,024` compressed chunks grouped into `32`-thread SIMT warps where every thread in a warp steps through one bit or symbol per cycle until the longest block in its `32`-thread group finishes (`total_slots = 32 * max(batch)`):
+
+* **Variable-Length Entropy Batches (`80–960` bits uniformly distributed):** Measured simulation yields `avg_bits = 511.86`, `warp_efficiency = 0.5526`, and `wasted_fraction = 0.4474`. Simply because one unlucky chunk in every `32`-chunk warp happens to be near `~940` bits long while the warp average is `512` bits, **`44.7%` of all GPU shader execution slots sit idle** waiting at the warp barrier! Real skewed image residual distributions (flat sky `40` bits vs. busy urban edges `1,400` bits) suffer even worse (`< 30%–40%` warp efficiency) unless codecs explicitly sort chunks by compressed length, process `1` chunk per *warp* (using shared-memory collaborative decoding), or use fixed-rate blocks.
+* **Fixed-Rate Blocks (`ZFP` fixed-rate / `BC1` / `ASTC`):** Every block has identical size (`256` bits in the simulation), yielding `warp_efficiency = 1.0000` (`wasted_fraction = 0.0000`). Even better: because thread `i` knows its exact input byte offset (`i * stride`) in `1` integer multiply with **zero prefix-sum scan or pointer index table**, fixed-rate codecs support true $O(1)$ random GPU indexing right inside compute shaders!
+
+### 33.2.3 Fixed-Rate `4x4` Hardware Texture Encoding (`BC1`, `6:1` Fixed Compression)
+
+In `bc1_encode_decode_4x4_tile()` (`code/ch33/gpu_crossover_and_warp.py`), we implement the exact **`64`-bit (`8`-byte) `BC1`/`DXT1`** hardware block encoding and decoding rules used inside every GPU texture unit since `DirectX 6`:
+
+1. Input is a `4 x 4` `RGB uint8` tile (`16 x 3 = 48` bytes raw).
+2. We fit a `1D` line through the `16` RGB points along their top PCA covariance eigenvector, quantize the two extreme endpoints to `RGB565` (`c0_16`, `c1_16`, `2` bytes each with `c0_16 > c1_16`), and reconstruct a `4`-entry palette: $c_0, c_1, \frac{2c_0 + c_1}{3}, \frac{c_0 + 2c_1}{3}$.
+3. Each of the `16` texels picks the closest palette entry as a `2`-bit index (`16 x 2 = 32` bits = `4` bytes).
+4. Total compressed size is **strictly `2 + 2 + 4 = 8` bytes**—exact **`6.0x`** compression for `RGB888` (`8.0x` for `RGBA8888`)! On our correlated `4x4` test gradient, reconstruction finishes with `RMSE = 8.59 DN` and **zero cross-block dependencies**, allowing GPU texture silicon to fetch and interpolate any texel coordinate $(u, v)$ directly out of VRAM in a single hardware clock without ever decompressing the full image!
+
+---
+
+## 33.3 GPU Architecture Primitives & Compression Libraries [*] {#sec-ch33-libraries}
+
+Moving from conceptual intuition to production CUDA/HIP systems requires mastering three GPU hardware mechanics alongside the major open-source and vendor GPU codec ecosystems.
+
+### 33.3.1 Memory Coalescing, Bank Conflicts, and Warp-Collaborative Decoding
+
+On CPU caches, reading `1` byte fetches a `64`-byte cache line cleanly for that single thread. On NVIDIA/AMD GPUs, global VRAM transactions service an entire **`32`-thread warp simultaneously** across `32`-byte sectors (`128`-byte cache lines):
+
+* **Coalesced Reads (`Good`):** When threads `0..31` read `uint32` words at addresses `base + 4 * tid`, the hardware merges all `32` accesses into **one `128`-byte VRAM transaction**.
+* **Uncoalesced Strided / Scattered Reads (`Catastrophic`):** When `32` threads in a warp jump independently into `32` widely separated variable-length Huffman streams (`stream_offset[tid] + bit_pos`), each warp cycle issues up to `32` separate memory transactions, discarding `~90%` of fetched HBM bytes!
+* **How Production GPU Codecs Fix Coalescing:** Modern GPU lossless codecs (`nvCOMP` `ANS`/`LZ4`, `cuSZ` Huffman) use **shared-memory staging + warp-level prefix scans** (`__shfl_up_sync` / CUB `BlockScan`) or **bitstream interleaving (`32`-lane GPU `rANS` / sub-streamed Huffman)** so `32` threads read contiguous `32`-bit chunks into on-chip `SRAM` shared memory (`~19+ TB/s` aggregate across SMs, *Literature-Synthesized*) and shuffle bytes internally before writing coalesced uncompressed tiles back out to HBM. Specifically, suppose a threadblock of `256` threads produces variable numbers of outlier indices (as in `cuSZ` dual-quantization) or LZ77 match tokens. Calling `BlockScan` across shared memory computes each thread's exact output slice `[offset_t, offset_t + count_t)` in roughly twenty clock cycles without atomic contention on global HBM, and a final cooperative store loop (`for i = tid; i < total_bytes; i += blockDim.x`) writes `4`-byte or `16`-byte (`int4`) aligned words smoothly to VRAM. When writing shared-memory lookup tables (`256`-entry histograms or Huffman tables), padding or spreading across `32` shared-memory banks (for example, storing `33` columns or privatized per-warp sub-histograms before reduction) prevents `32`-way bank conflicts that would otherwise serialize shared-memory reads by `32x`.
+
+### 33.3.2 Why `cuSZ` Redesigns Prediction for GPU Threads (`Dual-Quantization`)
+
+Look closely at the architectural contrast between classical CPU `SZ` (`Lorenzo` causal prediction) and GPU `cuSZ` [@ch33_tian2020cusz]:
+
+1. **Sequential Feedback Loop on CPU `SZ`:** In a standard causal `1D`/`2D`/`3D` `Lorenzo` predictor, reconstructing or encoding grid point $(i, j)$ uses the *already quantized-and-reconstructed* neighbors $\hat{x}_{i-1,j}$, $\hat{x}_{i,j-1}$, and $\hat{x}_{i-1,j-1}$ so quantization error does not accumulate unboundedly. That guarantees strict error bounds, yet creates a strict **wavefront data dependency** across the entire array—serializing GPU threads!
+2. **`cuSZ` Dual-Quantization Removes Feedback Loops:** Tian et al. [@ch33_tian2020cusz] observed that pre-quantizing *all* raw input grid values upfront onto a uniform grid $\tilde{x} = \text{round}(x / 2\epsilon) \cdot 2\epsilon$ makes every value's quantized reconstruction known immediately *before* prediction runs! Every GPU thread inside a threadblock can now evaluate its integer prediction residual $q_{i,j} = \tilde{x}_{i,j} - (\tilde{x}_{i-1,j} + \tilde{x}_{i,j-1} - \tilde{x}_{i-1,j-1})$ completely in parallel using zero sequential feedback—followed by coalesced coarse-grained GPU Huffman coding and compact sparse outlier tracking (`cuSZx` / `cuSZp`). That single algorithmic insight turns serial error-bounded compression into **`50–300+ GB/s`** GPU bandwidth (*Literature-Synthesized*).
+
+### 33.3.3 Major GPU Codec Stacks (`nvCOMP`, `cuSZ`, `ZFP-CUDA`, `nvJPEG`, `nvJPEG2000`, `GPUDirect`)
+
+| Library / Engine | Compression Domain | Key GPU Parallelization Strategy | Primary Strength & Limitation (`Literature-Synthesized`) |
+| :--- | :--- | :--- | :--- |
+| **`NVIDIA nvCOMP`** [@ch33_nvcomp] | Lossless (`LZ4`, `Snappy`, `Zstd`, `Deflate`, `Gdeflate`, `Bitcomp`, `Cascaded`, `ANS`) | Batched chunk API (`64 KiB` typical chunks), warp-cooperative matching & multi-stream `ANS`/`Gdeflate` | **`Gdeflate`** redesigns RFC 1951 streams into `32`-substream interleaved tiles (`DirectStorage` friendly) reaching hundreds of `GB/s` on modern datacenter GPUs (*Literature-Synthesized*); standard `Zstd`/`Deflate` remain fundamentally harder to parallelize on GPU encode than `ANS`/`Bitcomp` |
+| **`cuSZ` (`cuSZx` / `cuSZp`)** [@ch33_tian2020cusz; @ch33_cusz_repo] | Error-bounded lossy (`float32`/`float64` scientific arrays) | Dual-quantization (`Lorenzo` predictor + `quant-code`) removing sequential feedback dependencies, followed by parallel GPU Huffman + outlier sparse storage | Achieves **`~50–300+ GB/s`** error-bounded compression/decompression (`abs`/`rel` bounds) directly inside GPU memory (*Literature-Synthesized*)—vital for GPU HPC checkpointing and visualization pipelines |
+| **`ZFP-CUDA` / `cuZFP`** [@ch33_zfp_repo; @ch33_cuzfp] | Fixed-rate `4^d` multidimensional float blocks | `1` CUDA thread or micro-group per independent `4x4` / `4x4x4` block (`64` floats); zero cross-block state | Fixed-rate mode delivers **`100%` warp efficiency**, deterministic byte offsets, and `in-memory` GPU-native compression (`cuZFP`); variable-rate `ZFP` loses random-access alignment on GPU |
+| **`nvJPEG`** [@ch33_nvjpeg] | `JPEG` (`8`-bit & `12`-bit baseline/progressive) | Hybrid GPU decode + dedicated **Hardware JPEG Decode Engine** on `A100`/`H100`/`L40S` GPUs | Dedicated hardware JPEG decoder offloads color conversion + `IDCT` + Huffman off CUDA SMs completely for DL image loading (`DALI`); older/other GPUs fall back to CUDA Huffman decode |
+| **`nvJPEG2000`** [@ch33_nvjpeg2000] | `JPEG 2000` (`Part 1` & `HTJ2K Part 15`) | Parallel tile + code-block CUDA decoding (`2D DWT` + `FBCOT`/`MQ`) directly into GPU device memory | `HTJ2K` (`ISO/IEC 15444-15`) unlocks far higher GPU concurrency than serial `MQ` arithmetic coding—ideal for GPU-accelerated digital pathology, satellite imagery (`COG`/`JP2`), and cinema pipelines |
+| **`GPUDirect Storage (GDS)`** [@ch33_gds] | `NVMe` / `NVMe-oF` -> GPU VRAM DMA | Bypasses host CPU bounce buffers (`cuFileRead`) directly from NVMe SSD/NIC to GPU `BAR` memory (`PCIe P2P`) | Eliminates host RAM copies (`50%` less host DRAM traffic!); pairs cleanly with `nvCOMP Gdeflate`/`ZFP`/`cuSZ` so data hits disk compressed and lands straight in VRAM before GPU decompression |
+
+: Major GPU compression libraries and storage acceleration paths (`Literature-Synthesized`). {#tbl-ch33-gpu-libs}
+
+Look closely at **`Gdeflate`** inside `nvCOMP` (@tbl-ch33-gpu-libs): classical RFC 1951 `DEFLATE` encodes a single serial bitstream per block, capping GPU Huffman decode parallelism unless you split inputs into thousands of tiny `4 KiB` chunks (which ruins LZ77 compression ratio!). Microsoft `DirectStorage` and NVIDIA `nvCOMP` solved this cleanly with **`Gdeflate`**: keeping standard `DEFLATE`-style LZ77 match tokens, while **interleaving `32` independent Huffman/bit streams per tile**—one per thread in a `32`-thread CUDA warp! Consequently, all `32` threads read `32`-bit aligned words in lockstep with **zero warp divergence on bit-stream shifts**, unlocking **`hundreds of GB/s`** batched decompression throughput approaching HBM bandwidth limits on modern datacenter GPUs [@ch33_nvcomp] (*Literature-Synthesized*) while retaining `DEFLATE`-class compression ratios!
+
+---
+
+## 33.4 Dedicated Texture Hardware (`BC1–BC7`, `ASTC`) and Video Engines (`NVENC`/`NVDEC`) [*] {#sec-ch33-hardware-blocks}
+
+Programmable CUDA/HIP shaders are only half of the GPU compression story. Every modern GPU devotes substantial non-programmable fixed-function die area to **Texture Compression (`BPTC`/`BC`/`ASTC`)** and **Video Codecs (`NVENC`/`NVDEC`)**, both of which offer massive energy and throughput advantages when raster data fits their contracts.
+
+### 33.4.1 Random-Access Fixed-Rate Texture Silicon (`BC1`–`BC7`, `ASTC`, `KTX2` / `Basis`)
+
+Why can a modern game or 3D Earth globe (`Cesium`, `Deck.gl`, `Unreal Engine`) stream tens of gigabytes of `4K`/`8K` satellite imagery and normal maps at `120+ FPS` without overflowing VRAM or decompressing PNGs/JPEGs upfront? Because textures stay **permanently compressed in GPU VRAM** using hardware-native **block compression (`BC1–BC7` or `ASTC`)** and decode on-the-fly inside Texture Mapping Units (`TMUs`) at **billions of texels per second** with zero shader instructions!
+
+| Hardware Texture Format | Block Footprint & Compressed Bits | Nominal Rate (`bpp`) | Channel Support & Quality Profile (`Literature-Synthesized`) |
+| :--- | :--- | :--- | :--- |
+| **`BC1` (`DXT1`)** | `4 x 4` texels $\to$ `64` bits (`8 B`) | `4.0 bpp` (`6:1` `RGB8`) | `RGB` (+ `1`-bit binary alpha); `1` line segment in RGB space—fast `RGB565` interpolation, bands on orthogonal color gradients |
+| **`BC3` (`DXT5`)** | `4 x 4` texels $\to$ `128` bits (`16 B`) | `8.0 bpp` (`4:1` `RGBA8`) | `BC1` RGB (`64` bits) + separate `64`-bit `3`-bit interpolated alpha block; standard legacy UI/RGBA texture workhorse |
+| **`BC4` / `BC5`** | `4 x 4` texels $\to$ `64` / `128` bits | `4.0` / `8.0 bpp` (`2:1`) | `1`-channel (`uint8`/`snorm8`, e.g., single-band DEM/roughness) and `2`-channel (`RG`, e.g., surface normals `X, Y`) with `8`-bit endpoints + `3`-bit ramp (`8` levels) |
+| **`BC6H` (`BPTC Float`)** | `4 x 4` texels $\to$ `128` bits (`16 B`) | `8.0 bpp` (`6:1` `FP16 RGB`) | **Half-float (`FP16`) HDR RGB**; up to `2` partitions and `14` encoding modes—ideal for HDR environment lighting or high-dynamic-range radiance maps |
+| **`BC7` (`BPTC UNORM`)** | `4 x 4` texels $\to$ `128` bits (`16 B`) | `8.0 bpp` (`4:1` `RGBA8`) | Near-lossless visual quality for `8`-bit `RGBA`; `8` partitioning modes (`1–3` sub-regions per `4x4` block) handle sharp edges and orthogonal color pairs cleanly |
+| **`ASTC` (`ARM`)** [@ch33_astc_enc] | Variable `4 x 4` up to `12 x 12` $\to$ `128` bits | **`8.0 down to 0.89 bpp`** | Superset standard (`LDR`/`HDR`, `1–4` channels, fractional bit-per-pixel trade-offs via Bounded Integer Sequence Encoding `BISE`); native across mobile/Apple/modern desktop GPUs |
+
+: Hardware-native fixed-rate GPU texture compression formats (`Literature-Synthesized` specs). {#tbl-ch33-texture-formats}
+
+Two practical rules govern GPU texture compression in geospatial and scientific pipelines:
+
+1. **Asymmetry Is Extreme (`100x–1,000x` Slower to Encode Than Decode):** While a GPU `TMU` decodes `BC7` or `ASTC` in a single hardware clock, finding optimal partitions and endpoint pairs across `BC7`'s `8` modes or `ASTC`'s exhaustive search takes heavy offline CPU (`astc-encoder`) or GPU compute (`10–500 ms` per texture). **Solution: `KTX2` with `Basis Universal` supercompression [@ch33_ktx_spec]!** `KTX2` solves two competing headaches simultaneously—shipping smaller files over the internet *and* avoiding platform lock-in (`BC7` on Windows/Linux desktops vs. `ASTC` on iOS/Android mobile GPUs vs. `ETC2` on older WebGL devices). Specifically, `KTX2` offers two supercompression modes:
+   * **`ETC1S` + LZ (`Zstd`):** Vector-quantizes shared color endpoints and selector palettes into global codebooks followed by `Zstd` entropy coding, compressing natural textures down to **`~0.5–1.5 bpp`** over HTTP before fast client-side transcoding to native `BC7`/`ASTC`/`ETC2`.
+   * **`UASTC` + `Zstd`:** Encodes every `4x4` block into a carefully constrained subset of `ASTC` modes (`16` bytes/block) optimized for lossless or near-lossless mathematical equivalence to `BC7` partitions, shrinking roughly `2x` under `Zstd` on wire while guaranteeing high visual fidelity (`~1.5–4 dB` higher PSNR than `ETC1S`, *Literature-Synthesized*) upon transcoding into `BC7` or `ASTC` directly on client load!
+2. **Never Feed Arbitrary Scientific `Float32` Elevation Data Into `BC1`/`BC7` Without Understanding Quantization:** Standard `BC1` stores `5-6-5` bit (`RGB565`) endpoints and only `4` discrete levels along a single line per `4x4` tile—destroying elevation contours (`DEM` accuracy) or multi-spectral scientific photometry! Reserve `BC4` (`8`-bit heightfields when `0.4%` quantization is acceptable), `BC6H` (`FP16` HDR), or `cuZFP` (`float32`/`float64` fixed-rate blocks) for quantitative data. Notice also one architectural bonus of GPU texture mipmapping: `KTX2` stores pre-filtered downsampled mip levels (`2x`, `4x`, `8x`, ...) inside the same compressed file, preventing anisotropic moiré aliasing while streaming only coarse mip pyramids across PCIe during zoomed-out rendering.
+
+### 33.4.2 Fixed-Function Video Engines (`NVENC` / `NVDEC`) on Raster Stacks
+
+Modern NVIDIA (`NVENC`/`NVDEC` [@ch33_nvenc]), AMD (`VCN`), and Intel (`Quick Sync`) GPUs embed dedicated multi-stream hardware video silicon completely isolated from shader SMs. While engineered for cinema and streaming (`H.264`, `HEVC`, `AV1`), geospatial time-series stacks (`Sentinel-2` 3D temporal cubes, weather radar sweeps, volumetric tomography slices) increasingly evaluate **`NVENC` (`8`/`10`-bit `HEVC 4:4:4` / `AV1`) and `NVDEC` (`8`/`10`/`12`-bit hardware decode)** when lossy perceptual/temporal compression of `uint8`/`uint10` image stacks matters more than random slice access:
+
+* **Zero SM Contention:** An `NVDEC` block decodes multiple concurrent `4K60` video streams directly into GPU VRAM frames while `100%` of Tensor Cores and CUDA cores run neural inference or rendering simultaneously (*Literature-Synthesized*).
+* **Lossless vs. Hardware Constraints:** Although `HEVC` and `NVENC` offer lossless predictive profiles on select GPU SKUs, consumer/datacenter `NVENC` hardware enforces strict **GOP (`I`/`P`/`B`-frame) structures, bit-depth caps (`8`/`10`-bit typical, no arbitrary `float32`), and frame-dimension limits** (for example, max `4096x4096` or `8192x8192` per stream, requiring large `32,768x32,768` satellite scenes to be tiled into smaller video streams). Furthermore, inter-frame `P/B` dependencies mean extracting a single arbitrary time slice $t$ forces decoding from the nearest preceding `IDR` keyframe—trading random temporal seek latency for `5x–20x` temporal compression!
+
+---
+
+## Benchmark Spotlight {#sec-ch33-benchmark}
+
+Because our current benchmark environment lacks a discrete GPU (`nvidia-smi` unavailable, local toolchain `Ch 30`–`Ch 32` CPU-only), all Phase 3 live measurements in `bench/results/` cover CPU and NVMe/HTTP cloud codecs, whereas GPU pipeline sizing follows the verified analytical/simulation models in `code/ch33/gpu_crossover_and_warp.py` combined with *Literature-Synthesized* vendor/peer-reviewed benchmarks (`nvCOMP`, `cuSZ`, `cuZFP`) per Decision `D5`:
+
+1. **Analytical PCIe Break-Even (`code/ch33/gpu_crossover_and_warp.py`):** Across a `25.0 GB/s` `PCIe 4.0 x16` bus at $R = 2.5$, GPU decompression must exceed **`41.67 GB/s`** to outperform raw DMA. With $B_{\text{dec}} = 150\text{ GB/s}$ (well within typical GPU `ANS`/`Gdeflate`/`cuSZ` decode bandwidths, *Literature-Synthesized*), sequential `64 MB` batch transfer reaches **`43.67 GB/s`** (`+75%`), and overlapping PCIe H2D with GPU decode via double-buffered CUDA streams pushes effective throughput to the full **`62.50 GB/s`** compressed link limit (`2.5x` raw PCIe!).
+2. **Batching Granularity Is Everything:** Submitting tiny unbatched `4 KiB` chunks with a `15 us` CUDA kernel launch latency reduces effective GPU transfer throughput in our model to **`0.265 GB/s`**—proving why batched GPU APIs (`nvcompBatched*`) and `512 KiB–64 MiB` `Zarr` shards / `COG` macro-tiles are indispensable before offloading decompression to a GPU.
+3. **Warp Efficiency (`0.5526` vs. `1.0000`):** Variable-length chunks inside `32`-thread warps forfeit **`44.7%`** of shader execution slots to tail-waiting stalls, motivating GPU-native `32`-stream formats (`Gdeflate`), `cuSZ` shared-memory staging, and fixed-rate `ZFP`/`BC1` blocks.
+
+---
+
+## Media, Hardware & Access {#sec-ch33-media-hardware}
+
+* **Production Checklist for GPU-Accelerated Raster & Matrix Pipelines:**
+  * **Keep Hot Data GPU-Resident (`GPUDirect Storage` + `nvCOMP`/`cuZFP`):** Do not pay `PCIe` twice (NVMe $\to$ Host RAM $\to$ CPU decode $\to$ PCIe H2D). Read compressed chunks directly from NVMe/NIC into GPU VRAM via `cuFileRead` (`GPUDirect Storage`) and decompress in-place using `nvCOMP` (`Gdeflate`/`LZ4`/`ANS`) or `cuSZ`/`cuZFP`.
+  * **Use Double-Buffered CUDA Streams (`cudaMemcpyAsync` + `nvcompBatchedDecompressAsync`):** Partition `128–512 MiB` uploads into `4–16 MiB` pinned host staging chunks across `2–4` CUDA streams so Copy Engine DMA transfers overlap cleanly with SM decompression kernels, pushing effective PCIe utilization close to $R \cdot B_{\text{PCIe}}$.
+  * **Match Codec Type to Pipeline Task:**
+    * *3D Rendering & Web/Cloud Map Tiles:* `KTX2` (`Basis Universal`) on wire $\to$ transcode to `BC7`/`ASTC`/`BC4` for single-cycle `TMU` sampling directly out of compressed VRAM.
+    * *Deep Learning Training on Large `JPEG`/`JP2` Imagery:* Use `nvJPEG` (hardware JPEG engine on `A100`/`H100`/`L40S`) or `nvJPEG2000` (`HTJ2K`) via NVIDIA `DALI` so images land decoded straight in GPU tensors without touching CPU cores.
+    * *Scientific PDE / Climate / Seismic Arrays (`float32`/`float64`):* Use `cuZFP` (fixed-rate random access inside compute shaders) or `cuSZ` (strict `abs`/`rel` error bounds at `50–300+ GB/s`).
+  * **Avoid Synchronous Unbatched Launches:** Never call a GPU decompression kernel per `4 KiB` HDF5/Zarr micro-chunk; coalesce chunks into `>= 1–16 MiB` batched descriptor arrays on host pinned memory (`cudaMallocHost`) before launching. Even better, when training loops or visualization pipelines repeatedly decode identically shaped tile batches across thousands of iterations, capturing the `H2D` copy, prefix-scan, and batched `nvCOMP` decode sequence inside a **CUDA Graph** (`cudaStreamBeginCapture` / `cudaGraphLaunch`) collapses repeated per-kernel CPU driver dispatch overheads into a single hardware-sequenced launch.
+  * **Right-Size Batched Chunks (`64 KiB–1 MiB`) for Both `HBM` & Ratio:** Splitting a `256 MiB` array into `4,096` chunks of `64 KiB` keeps `nvCOMP LZ4`/`Gdeflate`/`ANS` dictionaries local inside fast GPU shared memory while launching `4,096` parallel threadblocks—enough concurrency to saturate `100+` SMs on `Hopper`/`Blackwell` GPUs simultaneously! Shrinking chunks down to `4 KiB` harms both LZ77 match ratio and prefix-scan metadata overhead (`size[]` + `offset[]` pointers per chunk), whereas growing chunks to `16 MiB` each leaves too few threadblocks to keep every SM busy unless you process dozens of files in one batch.
+  * **Manage Pinned Staging Rings Deterministically:** Pair `GPUDirect Storage` (where supported over NVMe/RDMA) with a fixed pre-allocated circular pool (`2–4` buffers of `32–64 MiB`) of host `cudaMallocHost` memory for POSIX/S3 fallback paths, preventing dynamic driver `mmap` locking spikes during sustained multi-worker geospatial ingestion.
+
+---
+
+## Failure, Security & Lineage {#sec-ch33-failure-security}
+
+::: {.callout-important title="Security & Resilience: GPU Out-of-Bounds DMA, VRAM Exhaustion & Precision Pitfalls"}
+1. **Unbounded GPU Output Sizes (`Zip-Bomb` inside VRAM):** A tiny `50 KiB` crafted compressed stream uploaded to `nvCOMP` or `nvJPEG2000` can claim a `20 GiB` uncompressed buffer or `65536 x 65536` image header—immediately exhausting shared GPU VRAM (`cudaErrorMemoryAllocation`), triggering CUDA Out-of-Memory kills across co-resident inference jobs, or corrupting device memory if `nvcompBatchedDecompressAsync` output buffers are under-allocated! Always validate uncompressed chunk sizes via `nvcompBatched*GetDecompressSizeAsync` *and* clamp against hard per-tenant VRAM ceilings before allocating output tensors.
+2. **Untrusted GPU Decoder Inputs & ECC/Device Reset Hazards:** Unlike CPU processes where an out-of-bounds read kills one isolated OS process (`SIGSEGV`), an unchecked pointer offset inside a custom CUDA/HIP decompression kernel corrupts memory across the entire CUDA context—forcing an asynchronous sticky CUDA error (`cudaErrorIllegalAddress`) that tears down *every* active GPU tensor in the worker process! Treat GPU kernel bounds checks (`idx < num_bytes`) as strictly as network-facing CPU C parsers, and fuzz custom GPU decoders with `compute-sanitizer --tool memcheck`.
+3. **Pinned Host Memory Starvation (`cudaMallocHost`):** Achieving peak PCIe DMA speed requires page-locked (`pinned`) host RAM so GPU Copy Engines can DMA without OS page faults. Pinning tens of gigabytes carelessly on shared compute nodes starves the Linux kernel page cache and triggers host OOM kills; manage a bounded reusable `64–256 MiB` pinned ring pool instead of pinning per raster file.
+4. **Silent `BC1–BC7` / `NVENC` Scientific Distortion:** Accidentally routing `uint16`/`float32` geospatial elevation or scientific radiometry into `BC1`/`BC3` (or `8`-bit `NVENC` `YUV 4:2:0` chroma subsampling!) silently destroys numerical gradients and spatial `2x2` sub-pixel alignment while visually looking "smooth." Enforce explicit dtype/metadata guards blocking `YUV 4:2:0` or `RGB565` codecs on quantitative channels.
+:::
+
+---
+
+## Try It Yourself {#sec-ch33-try-it}
+
+The companion script [`code/ch33/gpu_crossover_and_warp.py`](../../code/ch33/gpu_crossover_and_warp.py) models the PCIe `H2D` break-even threshold, double-buffered CUDA stream overlap, SIMT `32`-thread warp serialization efficiency, and exact `64`-bit `4x4` `BC1` texture block compression, verified by [`code/ch33/test_ch33.py`](../../code/ch33/test_ch33.py):
+
+```python
+import numpy as np
+from gpu_crossover_and_warp import (
+    bc1_encode_decode_4x4_tile,
+    pcie_effective_throughput_gb_s,
+    pcie_transfer_crossover_gb_s,
+    simulate_warp_serialization,
+)
+
+print("Crossover B_dec (PCIe4, R=2.5):", round(pcie_transfer_crossover_gb_s(25.0, 2.5), 2))
+print("Overlapped 64MB (150 GB/s dec):", round(pcie_effective_throughput_gb_s(25.0, 150.0, 2.5, 15.0, 64.0, True), 2))
+print("Fixed-rate warp efficiency:", simulate_warp_serialization([256] * 1024))
+
+yy, xx = np.mgrid[0:4, 0:4]
+base = 35 + 16 * xx + 12 * yy
+tile = np.stack([base + 15, base, np.clip(base - 15, 0, 255)], axis=-1).astype(np.uint8)
+blk, dec = bc1_encode_decode_4x4_tile(tile)
+print(f"BC1 block bytes={len(blk)}, dec shape={dec.shape}")
+```
+
+Run the linter and unit tests locally with:
+
+```bash
+.venv/bin/ruff check code/ch33
+.venv/bin/pytest -v code/ch33/test_ch33.py
+```
+
+---
+
+## Key Takeaways {#sec-ch33-takeaways}
+
+* **GPU compression accelerates the `PCIe` bottleneck, not just VRAM storage:** Compressed `H2D` transfers beat raw `PCIe` DMA whenever GPU decode bandwidth exceeds $B_{\text{PCIe}} / (1 - 1/R)$ (`41.67 GB/s` on `PCIe 4.0 x16` at `2.5:1`) and batches amortize CUDA kernel launch latency (`~15 us`).
+* **SIMT warps punish variable-length entropy tails:** Inside `32`-thread lockstep warps, uniform random chunk sizes waste `~45%` of thread execution slots waiting on the longest stream—motivating `32`-stream interleaved `Gdeflate`, shared-memory staging (`nvCOMP`, `cuSZ`), and fixed-rate blocks (`cuZFP`).
+* **Coalescing and batching decide GPU kernel speed:** Always pack tiny chunks into single batched descriptors and coalesce `32`-thread memory accesses across `128`-byte cache sectors; unbatched `4 KiB` calls collapse effective throughput below `0.3 GB/s`.
+* **Fixed-function texture and video silicon give "free" acceleration:** Keep `RGB`/`normal`/`HDR` rendering textures natively compressed in VRAM via `BC1–BC7` or `ASTC` (`TMU` hardware decode at zero shader cost), and offload temporal `8–10`-bit video stacks to `NVENC`/`NVDEC`.
+* **Never compress on host CPU right before GPU upload:** Pair offline/storage-compressed formats (`Zarr`, `COG`, `KTX2`) with `GPUDirect Storage` + in-VRAM decompression (`nvCOMP`, `cuSZ`, `cuZFP`, `nvJPEG2000`) so the CPU ceases to bottleneck the GPU.
+
+---
+
+## Exercises {#sec-ch33-exercises}
+
+### Novice (Conceptual) {#sec-ch33-ex-novice}
+
+1. Why can a GPU render a scene with `BC7`-compressed `8K` textures directly from compressed VRAM without decompressing the full texture into an `RGBA8` buffer first, whereas a `PNG` or `Zstd` tile must be fully decoded before bilinear texture sampling?
+2. Explain in plain terms why double-buffering `4` asynchronous `CUDA` streams improves compressed `H2D` transfer throughput from `43.67 GB/s` to `62.50 GB/s` in `code/ch33/gpu_crossover_and_warp.py`.
+
+### Intermediate (Coding & Empirical) {#sec-ch33-ex-interm}
+
+3. Extend `simulate_warp_serialization()` in `code/ch33/gpu_crossover_and_warp.py` to sort the `1,024` variable-length chunks by bit length *before* grouping them into `32`-thread warps. Measure the new `warp_efficiency` and explain how length-binning in `nvCOMP` / `cuSZ` improves warp occupancy without changing the bitstream format!
+4. Run `bc1_encode_decode_4x4_tile()` on (a) a smooth correlated `4x4` tile and (b) a synthetic `4x4` tile where the Red channel varies purely horizontally (`xx * 60`) while the Green channel varies purely vertically (`yy * 60`). Compare the resulting `RMSE` values and explain geometrically why `BC1`'s single `1D` RGB line fails on orthogonal 2D color variations while `BC7` (with multiple partitions) succeeds.
+
+### Expert (Research & Mathematics) {#sec-ch33-ex-expert}
+
+5. Upgrade the `PCIe` crossover calculation (@eq-ch33-pcie-thresh) from `PCIe 4.0 x16` ($25\text{ GB/s}$) to **`PCIe 5.0 x16`** ($50\text{ GB/s}$) and **`NVLink C2C` (`Grace Hopper`)** ($450\text{ GB/s}$). Compute the required minimum GPU decode bandwidth $B_{\text{dec}}$ at $R \in \{1.5, 2.5, 4.0\}$ for each interconnect. At what interconnect speed does even `300 GB/s` `nvCOMP` GPU decompression cease to accelerate host-to-GPU transfers, shifting the optimization goal solely to VRAM capacity savings?
+6. Consider a `CUDA` kernel compressing `100,000` independent `64 KiB` raster chunks into variable-length `LZ4` outputs stored sequentially in a single output array. Prove why an **exclusive parallel prefix scan** of exact chunk output sizes ($\text{out\_offsets}[i] = \sum_{j < i} \text{compressed\_sizes}[j]$) requires either a two-pass kernel (`pass 1: measure sizes -> scan -> pass 2: compress`) or a temporary `64 KiB x N` scratch buffer (`6.4 GiB`!), and derive the memory vs. compute trade-off between two-pass `cuSZ`/`nvCOMP` execution and fixed-rate `ZFP` single-pass compression.
+
+---
+
+## References {#sec-ch33-references}
+
+::: {#refs}
+:::

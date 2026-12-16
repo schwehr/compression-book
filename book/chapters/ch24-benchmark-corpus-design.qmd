@@ -1,0 +1,313 @@
+---
+title: "Chapter 24: Designing a Comprehensive Benchmark Corpus"
+subtitle: "Part VI — Empirical Benchmark Design, Evaluation, and Language Impacts"
+---
+
+**In this chapter.** Most codec evaluations in textbooks and vendor marketing rest on a handful of 8-bit sRGB photographs—historically the 24-image Kodak suite or single portraits—and extrapolate those scores across terrain elevations, floating-point ocean models, complex radar echoes, crisp desktop screenshots, and multi-hundred-band hyperspectral cubes. That single-domain bias hides catastrophic failure modes: subsampling traps that destroy colored CAD lines, byte-ordering artifacts that blind dictionary compressors on `float64` arrays, `NaN` coastlines that inject ringing across whole tiles, and L2 cache edge effects that reverse speed winners between tiny crops and multi-megabyte production tiles. This chapter presents the mathematical and engineering blueprint behind this book's deterministic benchmark corpus (`bench/corpus/`): extending Kurt Schwehr's 83-panel `example_grid` to 101 panels across 7 data types plus a 3D cube, partitioning 15 real-world imaging and scientific domains into 63 reproducible datasets (`71` total entries, `5.61 GiB` uncompressed in `--profile=full`), enforcing order-independent `PCG64` seeding and SHA-256 manifest verification, and controlling tile-size warm-up biases. Relevant to **Track B (Geospatial & Remote Sensing)**, **Track C (Scientific HPC & Arrays)**, and **Track E (Full Reference)**.
+
+## 24.1 Core Intuition: Why Testing Only on Lena and Kodak Misleads Everyone {#sec-ch24-intuition}
+
+For over three decades, image-compression papers compared codecs on a narrow canon of `8`-bit continuous-tone RGB photographs: the 24 Kodak True Color frames [@ch24_kodak] ($768 \times 512$ Film scans), `USC-SIPI` portraits, or perceptual distortion databases derived from them such as `TID2013` [@ch24_ponomarenko2015]. Natural camera scenes share four forgiving statistical assumptions:
+1. Smooth spatial autocorrelation driven by defocused optics and finite sensor point-spread functions;
+2. Modest dynamic range (`8` bits per channel, bounded $[0, 255]$ without `NaN` holes or IEEE-754 subnormals);
+3. Strong luminance-chrominance redundancy where `4:2:0` chroma subsampling hides half-resolution color blurring inside textured foliage or skin tones;
+4. Stationary additive sensor noise rather than high-contrast 1-bit CAD strokes, multiplicative radar speckle, or multi-decade exponential HDR spectra.
+
+Evaluate a compression stack solely on those photographs and your benchmark becomes a **selection-bias trap**. A codec tuned for smooth natural gamma-encoded `uint8` RGB routinely fails catastrophically on real scientific and engineering workloads:
+
+* **Chroma Subsampling Blindness:** `JPEG 4:2:0` drops barely `1.7 dB` of PSNR on a fur-textured cat photo while cutting bitrate by nearly a fifth, yet turns alternating 1-pixel saturated red-and-cyan CAD or map patterns into gray mud (`8.20 dB` PSNR, peak error `152` out of `255`).
+* **Float Mantissa Opacity:** `ZSTD` or `DEFLATE` achieves `2x`–`3x` on smooth 8-bit images, yet collapses near `1.04x` on raw unshuffled `float64` grids because IEEE-754 mantissas and interleaved byte planes break byte-level LZ77 matching unless byte-shuffling (`PREDICTOR=3`) or floating-point predictors intervene.
+* **NoData & Coastline Ringing:** Photographic test suites never carry sentinel holes (`-9999` or IEEE-754 `NaN`). Feed a DEM or ocean velocity field with `-9999` land masks into a naive DCT, wavelet, or spline codec, and the vertical step between `+12` and `-9999` triggers violent Gibbs ringing across an entire tile or corrupts lossless dictionary bounds with NaN propagation.
+* **Bit-Depth & Complex-Number Blindness:** `sRGB` `uint8` benchmarks tell you nothing about `int16` Hounsfield-unit CT scans (`[-1024, +3071]`), `uint16` 13-band Sentinel-2 scenes, `224`-band hyperspectral radiance cubes, `1`-bit CAD schematics, or `complex64` Single-Look Complex (SLC) SAR phase chips whose $I$ and $Q$ components look like zero-mean white Gaussian noise.
+* **Micro-Crop & Cache-Size Bias:** Benchmarking on $64 \times 64$ thumbnails fits entirely in L1/L2 CPU cache while starving LZ77's `32 KiB` sliding window and inflating per-chunk framing overhead by double digits.
+
+::: {.callout-note title="Intuition Check"}
+Think of a compression benchmark corpus the way an aviation test pilot treats a flight envelope rather than a straight runway. Smooth `uint8` photographs test straight-and-level cruise in calm air. To trust a codec in production, you also need stall tests (white noise and 1-look SAR speckle), control-reversal tests (chroma subsampling grids and prime-period moire), structural load tests (`NaN` coastlines and IEEE-754 subnormals), and cross-wind tests (`int16`, `float64`, `complex64`, and 4D cubes).
+:::
+
+### Quantifying What a Single-Domain Test Suite Misses
+
+Every codec family encodes implicit priors about the data generating process. Let $X$ denote an array with shape $(B, H, W)$ or $(T, Z, Y, X)$ and numerical type $\tau$. A compressor exploits structure along at least one of four axes:
+1. **Spatial correlation** (smooth derivatives in `terrain` and `slopes`, exact piecewise-constant plateaus in `categorical` maps);
+2. **Inter-channel / temporal correlation** (cross-band reflectance in `02_spectral_cubes`, inter-frame advection in `10_temporal_sequences`);
+3. **Bit-plane and mantissa sparsity** (unused MSBs in `int16`, deterministic decimal rounding in financial/engineering tables, sign/exponent constancy in `float32`/`float64`);
+4. **Block and dictionary repetition** (tiled UI chrome in `08_ui_screenshots`, repeating architectural symbols in `11_cad_blueprints`).
+
+Any benchmark missing one of those axes yields a blind leaderboard. Worse, because compression ratios across codecs invert depending on data structure—`LZ4` loses on `float64` polynomials without bitshuffle, `JPEG 4:2:0` fails on UI subpixel fonts, `SZ3` overshoots if unmasked `NaN`s infect neighbors, and `WebP` lossless excels on synthetic UI gradients yet cannot natively store `float32`—a scientific benchmark corpus must separate **isolated diagnostic probes** (one variable changed per panel) from **realistic domain composites** (realistic mixtures of geometry, noise, bit depth, and masking).
+
+## 24.2 Worked Example: Walkthrough of the Extended `example_grid` and 15 Domain Thumbnails {#sec-ch24-worked}
+
+Let us verify these failure modes empirically using our self-contained, deterministic Python script [`code/ch24/corpus_audit_demo.py`](../../code/ch24/corpus_audit_demo.py) and its unit tests [`code/ch24/test_ch24.py`](../../code/ch24/test_ch24.py), which call directly into `bench.corpus.make_synthetic_grid`.
+
+### Step 1: Deterministic Panel Coordinates and Order-Independent Seeding
+
+In `bench/corpus/make_synthetic_grid.py`, panels live on a 6-column by 17-row regular mosaic separated by `guard_px = 100` zero-filled pixels and bounded by `margin_px = 100` borders. The pitch between adjacent panels is:
+$$\text{pitch} = \text{panel\_px} + \text{guard\_px}.$$
+For any slot $(r, c)$ with $r \in \{0,\dots,16\}$ and $c \in \{0,\dots,5\}$, the top-left pixel coordinate is:
+$$(x_0, y_0) = (\text{margin\_px} + c \cdot \text{pitch},\; \text{margin\_px} + r \cdot \text{pitch}).$$
+Running `corpus_audit_demo.py` prints the exact alignment geometry for both profiles (rounded up to multiples of $2^5 = 32$ so 5-level `2x` overview pyramids subdivide without odd-edge rounding artifacts):
+* **`--profile=small` (`panel_px=256`):** $\text{pitch} = 356\text{ px}$; raw mosaic `2236 x 6152` px aligns to **`2240 x 6176`** px (`13.83` megapixels; `52.77 MiB` as `float32`, `211.09 MiB` as 8-band `uint16`). Row `14` starts at `(100, 5084)`, and the final panel `(16, 5)` sits at `(1880, 5796)`.
+* **`--profile=full` (`panel_px=1024`):** $\text{pitch} = 1124\text{ px}$; raw mosaic `6844 x 19208` px aligns to **`6848 x 19232`** px (`131.70` megapixels; `502.40 MiB` as `float32`, `2009.59 MiB` as 8-band `uint16`). Row `14` starts at `(100, 15836)`, and `(16, 5)` sits at `(5720, 18084)`.
+
+Crucially, stochastic panels do **not** share a single global random stream. Each panel derives an independent `PCG64` [@ch24_oneill2014] generator via `np.random.SeedSequence([559677208, zlib.crc32(panel_id.encode("utf-8"))])`. Running `verify_order_independence()` at `panel_px=64` confirms bit-exact SHA-256 prefixes whether panels execute forward, backward, or standalone:
+* `quant_ieee754_subnormal`: SHA-256 prefix `32155db971480850` (`order_invariant = True`)
+* `stress_chroma_subpixel`: SHA-256 prefix `62f94be6d3e050dc` (`order_invariant = True`)
+* `noise_speckle_sar`: SHA-256 prefix `729606cbb636d5f8` (`order_invariant = True`)
+
+### Step 2: Exposing the `4:2:0` Chroma Subsampling Trap
+
+Next, `chroma_trap_comparison(panel_px=128, quality=90)` encodes two `uint8_rgb` panels with `JPEG` at identical `quality=90` under `4:4:4` (full-resolution chroma) versus `4:2:0` (2x2 chroma downsampling):
+1. **`img_cat` (Row 12, Col 0 — natural `skimage.data.chelsea` photo [@ch24_skimage]):**
+   * `JPEG 4:4:4`: `6,405` bytes (`3.127 bpp`), `PSNR = 38.94 dB`, $L_\infty = 19$.
+   * `JPEG 4:2:0`: `5,205` bytes (`2.542 bpp`), `PSNR = 37.22 dB`, $L_\infty = 32$.
+   * Switching to `4:2:0` saves `18.7%` of bytes at only **`1.72 dB`** PSNR cost—the comforting illusion Kodak-style benchmarks give!
+2. **`stress_chroma_subpixel` (Row 16, Col 1 — saturated alternating red `[240, 20, 20]` vs. cyan `[20, 220, 220]` 1-px stripes & checkerboards):**
+   * `JPEG 4:4:4`: `14,258` bytes (`6.962 bpp`), `PSNR = 37.98 dB`, $L_\infty = 14$.
+   * `JPEG 4:2:0`: `5,235` bytes (`2.556 bpp`), `PSNR = 8.20 dB`, $L_\infty = 152$.
+   * Switching to `4:2:0` triggers a **`29.78 dB` quality collapse** and `152`-level per-pixel corruption! Why? Because `2x2` box-averaging complementary red and cyan chroma components yields zero net chrominance (`Cb = Cr = 128`), obliterating colored cartographic symbols, HUD outlines, and subpixel-antialiased text.
+
+### Step 3: Exposing IEEE-754 Float Predictors and Tile-Size Warm-Up
+
+In `float_predictor_probe(panel_px=128)`, three `float64` diagnostic panels (`131,072` raw bytes each) compare raw `zlib` (`level=6`) against `PREDICTOR=3` (big-endian 8-byte-plane transpose followed by horizontal modulo-256 byte differencing):
+
+| Diagnostic Panel (`128x128 float64`) | Raw `zlib` (bytes / ratio) | `PREDICTOR=3 + zlib` (bytes / ratio) | Physical & Algorithmic Lesson |
+| :--- | :---: | :---: | :--- |
+| `quant_poly_linear_quad` (Row 14, Col 0) | `60,454 B` (`2.168x`) | `23,101 B` (`5.674x`) | Byte-plane differencing eliminates repeating high-order IEEE-754 sign/exponent bytes and regularizes mantissa deltas (`2.62x` relative gain) |
+| `quant_ieee754_subnormal` (Row 14, Col 3) | `62,390 B` (`2.101x`) | `55,398 B` (`2.366x`) | Exact `+0.0`/`-0.0` runs and $2^k$ steps compress even raw, while random subnormal mantissas bound final gain |
+| `noise_gaussian` (Row 11, Col 2) | `125,523 B` (`1.044x`) | `117,331 B` (`1.117x`) | Sign/exponent concentration yields tiny marginal structure, while `52` random mantissa bits hit the Shannon limit |
+
+Finally, `tile_size_sweep()` sweeps an `int16` smooth terrain raster from $64 \times 64$ (`8.0 KiB`) up to $1024 \times 1024$ (`2048.0 KiB`) using horizontal integer differencing plus `zlib` (`level=6`) and a realistic `32`-byte per-chunk IFD/header charge:
+* `64 x 64` (`8.0 KiB`): `3,185 B` -> **`6.221 bpp`** (`2.572x`)
+* `128 x 128` (`32.0 KiB`): `12,117 B` -> **`5.917 bpp`** (`2.704x`)
+* `256 x 256` (`128.0 KiB`): `45,901 B` -> **`5.603 bpp`** (`2.856x`)
+* `512 x 512` (`512.0 KiB`): `179,879 B` -> **`5.489 bpp`** (`2.915x`)
+* `1024 x 1024` (`2048.0 KiB`): `704,681 B` -> **`5.376 bpp`** (`2.976x`)
+
+Testing on $64 \times 64$ tiles inflates measured bitrate by **`+0.845 bpp` (`+15.7%`)** over $1024 \times 1024$ because DEFLATE's Huffman dynamic tree header plus `32 KiB` LZ77 history buffer has barely warmed up before the chunk ends.
+
+::: {.callout-tip title="Bits on the Wire"}
+To verify these numbers directly from the repository root, run the demo script and unit suite:
+```bash
+.venv/bin/python code/ch24/corpus_audit_demo.py
+.venv/bin/pytest -v code/ch24
+```
+Notice how both `--profile=small` and `--profile=full` preserve identical `panel_id -> CRC32` random streams while cleanly isolating per-panel edge effects behind `100`-pixel guard bands.
+:::
+
+## 24.3 Extending Kurt Schwehr's 83-Panel `example_grid` to Multi-Dtype, Multi-Band, and 3D Cubes {#sec-ch24-extended-grid}
+
+Kurt Schwehr originally created `example_grid` in `schwehr/gdal-autotest2` [@ch24_schwehr_blog; @ch24_schwehr_repo] to audit **raster resampling kernels** (nearest neighbor, bilinear, cubic spline, Lanczos, mode, average) inside `GDAL`. An ideal resampling test image packs **83 orthogonal failure modes** into a single GeoTIFF across `14` rows (`0`..`13`) and `6` columns (leaving `(12, 5)` empty), bounded in $[-1000, +1000]$ with `NoData` isolated strictly to Row `13` so guard bands (`100` px) prevent kernel bleed across neighboring probes.
+
+When we pivot from *resampling* to *compression*, 80 of those 83 panels already stress critical codec behaviors—calibration ties, Voronoi categorical regions, fine/coarse checkerboards, Siemens stars, USAF-1951 bars, 1-px impulses, terraced cones, Perlin/simplex noise, Landsat coastal texture, crisp/antialiased typography, and coastline `NoData` masks. Yet a pure resampling grid lacks three dimensions central to modern compression:
+1. **Explicit Compressor & Predictor Traps (Rows `14`–`16`, `18` new panels):** Resampling never cared whether a float was IEEE-754 subnormal (`1e-42`), signed `-0.0`, quadratic vs. cubic smooth, or repeating across `32`-px LZ tiles.
+2. **Heterogeneous Numeric Types (`GRID_DTYPES`):** Compression behavior changes drastically across `uint8`, `int16`, `float32`, `float64`, `complex64`, 3-band `uint8_rgb`, and 8-band `uint16_spectral`, plus a 3D spatiotemporal `float32` diagnostic cube (`example_grid_cube3d_float32.npy`).
+3. **Public Redistribution Hygiene:** The original `example_grid` `(12, 3)` slot included a proprietary logo (`img_ee_logo`) unsuitable for open redistribution; our offline `Assets` loader synthesizes a clean geometric globe/terrain RGBA emblem in pure Pillow vector primitives while preserving the panel slot layout and bounding geometry.
+
+### Complete 17-Row Architecture (`101` Panels = `83` Original + `18` Compression Extensions)
+
+@tbl-ch24-grid-rows summarizes the complete 17-row `make_synthetic_grid.py` taxonomy:
+
+| Row | Family Key | Panels (`6` cols, except Row `12`: `5`) | Primary Stress Target (Resampling + Compression) |
+| :---: | :--- | :--- | :--- |
+| `0` | `calibration` | `calib_constants`, `calib_full_pos`, `calib_rounding_int`, `calib_mode_ties`, `calib_impulse_pos`, `calib_impulse_neg` | Constant RLE/prefix saturation, exact bit-pattern round-tripping, single-pixel outlier preservation |
+| `1` | `categorical` | `cat_voronoi_large`, `cat_voronoi_fine`, `cat_landcover_codes`, `cat_thin_features`, `cat_majority_dither`, `cat_edge_phase` | Discrete palette/NLCD labels; exposes ringing and illegal interpolated label IDs in lossy codecs |
+| `2` | `lines` | `lines_horizontal`, `lines_vertical`, `lines_crosshatch`, `lines_widths`, `lines_angled`, `lines_crossing_diagonal` | Directional predictor asymmetry (horizontal `PREDICTOR=2/3` loves horizontal lines, hates vertical lines) |
+| `3` | `checkers` | `checker_fine`, `checker_coarse`, `stripes_vertical`, `stripes_horizontal`, `checker_offset`, `stripes_duty_cycle` | Nyquist frequency energy (`1`-px checkerboard breaks low-pass DCT/wavelet quantization; stresses Paeth/MED) |
+| `4` | `frequency` | `freq_zone_plate`, `freq_chirp_xy`, `freq_siemens_star`, `freq_sine_gratings`, `freq_sine_gratings_oblique`, `freq_usaf1951` | Continuously varying spatial frequency sweeps exposing wavelet/DCT contrast-sensitivity cutoffs |
+| `5` | `sparse` | `sparse_posts_square`, `sparse_holes_square`, `sparse_posts_disk`, `sparse_holes_disk`, `sparse_on_slope`, `sparse_dipoles` | Isolated impulses and zero-background blobs; tests quadtree/RLE sparsity and localized error bounds ($L_\infty$) |
+| `6` | `steps` | `step_horizontal`, `step_vertical`, `step_both`, `step_phase`, `step_bars`, `step_small` | Sharp amplitude discontinuities triggering Gibbs overshoot in `9/7` wavelets and `8x8` DCT blocking |
+| `7` | `diagonal` | `diag_step_45`, `diag_step_5deg`, `diag_step_30_60`, `diag_diamond`, `diag_bars_45`, `diag_edge_antialiased` | Non-axis-aligned edges exposing separable 1D predictor failure and diagonal ringing |
+| `8` | `terrain` | `terrain_mountains`, `terrain_pits`, `terrain_ridges_valleys`, `terrain_saddle`, `terrain_monkey_saddle`, `terrain_peaks` | Realistic smooth topography testing `LERC`, `ZFP`, `SZ3` spline predictors, and terrain slope/aspect metrics |
+| `9` | `terraces` | `terrace_cone`, `terrace_peaks`, `terrace_spiral`, `terrace_sinuous`, `terrace_fine`, `terrace_soft_vs_sharp` | Mixed piecewise-smooth + quantized step plateaus stressing hybrid `DPCM` and `VarDCT`/Modular codecs |
+| `10` | `slopes` | `slope_x`, `slope_y`, `slope_diagonal`, `slope_gentle`, `slope_sawtooth`, `slope_cone_bowl` | Exact first-order constant gradients (exact zero residual under linear predictors except boundary wraps) |
+| `11` | `noise` | `noise_uniform`, `noise_biased`, `noise_gaussian`, `noise_perlin`, `noise_simplex`, `noise_salt_pepper` | Entropy floor bounds (incompressible white noise vs. smooth coherent procedural fBm noise) |
+| `12` | `imagery` | `img_cat`, `img_text_google_binary`, `img_text_google_aa`, `img_ee_logo`, `img_landsat` | Mixed natural photo (`chelsea`), crisp/antialiased Roboto typography, RGBA vector logo, panchromatic satellite chip |
+| `13` | `nodata` | `nodata_holes_on_ramp`, `nodata_random_masks`, `nodata_lines_checker`, `nodata_step_gaps`, `nodata_coastline`, `nodata_categorical` | Sentinel/mask robustness (`255`, `-9999`, `NaN`, `65535`): exposes `NaN` block poisoning and boundary blur |
+| `14` | `quant_predictor` | `quant_poly_linear_quad`, `quant_poly_cubic`, `quant_hdr_exponential`, `quant_ieee754_subnormal`, `quant_prime_period`, `quant_sparse_islands` | Polynomial residual orders (`2nd`/`3rd`), $10^{-6}\dots 10^6$ exponential range, subnormals/`-0.0`, prime periods `(3..19)` |
+| `15` | `noise_extended` | `noise_poisson`, `noise_speckle_sar`, `noise_pink_1f`, `noise_red_1f2`, `noise_anisotropic`, `noise_sensor_striping` | Photon shot ($\lambda=1..1000$), `1/4`-look Gamma speckle, $1/f$/$1/f^2$ spectra, oriented anisotropy, column/row sensor stripes |
+| `16` | `compression_stress` | `stress_dct_blocking`, `stress_chroma_subpixel`, `stress_mantissa_entropy`, `stress_bitplane_sparse`, `stress_repeating_tiles`, `stress_complex_chirp` | `8x8` jump blocks, `4:2:0` red/cyan traps, `8`-bit vs. noisy mantissas, `10` bitplanes, `32x32` LZ tiles, wrapped complex I/Q chirp |
+
+: Complete 17-row `example_grid` compression extension structure (`101` panels across `Rows 0..16`). {#tbl-ch24-grid-rows}
+
+### Multi-Dtype Materialization and the 3D Spatiotemporal Cube
+
+To expose data-type bugs across codecs without inventing 7 separate spatial layouts, `_panel_to_dtype()` maps every canonical `float64` panel in `[-1000, +1000]` (preserving exact `raw_float64`, `complex_values`, or `rgb_values` overrides for Row `14`/`16` specialized panels) into **seven aligned GeoTIFFs** plus **one 3D NumPy array**:
+
+1. **`uint8`** (`NoData=255`, GDAL `PREDICTOR=2`): linear quantizes $[-1000, +1000] \to [0, 250]$ via $\operatorname{round}((v + 1000) \times 0.125)$, reserving `251..254` spare and `255` strictly for Row `13` masks.
+2. **`int16`** (`NoData=-9999`, GDAL `PREDICTOR=2`): round-half-away-from-zero inside $[-1000, +1000]$, safely isolating `-9999` nearly `9,000` counts away from valid signals.
+3. **`float32`** (`NoData=NaN`, GDAL `PREDICTOR=3`): casts `raw_float64` (so `quant_ieee754_subnormal` TL quadrant truly emits `float32` subnormals `1e-42..1e-38`!) and marks Row `13` with IEEE-754 `NaN`.
+4. **`float64`** (`NoData=NaN`, GDAL `PREDICTOR=3`): preserves full 53-bit significands, `1e-315..1e-309` double subnormals, alternating `+0.0`/`-0.0`, and $10^{-6}\dots 10^6$ exponentials.
+5. **`complex64`** (`NoData=None`, GDAL `CFloat32`, `PREDICTOR=1`): stores analytic chirp waveforms (`stress_complex_chirp`) or Hilbert-like horizontal derivative imaginary channels `vals + 1j * (roll(vals, -1) - vals)`, testing codecs that support or reject complex pairs.
+6. **`uint8_rgb`** (`3` bands, `NoData=255`, GDAL `PREDICTOR=2`): passes explicit red/cyan subpixel edges for `stress_chroma_subpixel` and real `chelsea` RGB for `img_cat`, and derives correlated false-color bands `(r, g, b)` elsewhere so color-space transforms (`YCbCr`, `RCT`, `XYB`) see non-trivial inter-band structure.
+7. **`uint16_spectral`** (`8` bands, `NoData=65535`, GDAL `PREDICTOR=2`): maps normalized values into 8 correlated `[0, 65000]` bands weighted `(0.55..1.00)` with band-specific `crc32(panel_id)` harmonic modulation—probing `3D`/`spectral` codecs before touching full `224`-band hyperspectral cubes.
+8. **`example_grid_cube3d_float32.npy`** (`shape = (64, 512, 512)` full, `(16, 128, 128)` small; `64.0 MiB` full): synthesizes an advecting Gaussian vortex + sharp $\tanh$ front + dispersive internal wave + $\sigma=5.0$ noise with a diagonal corner coastline `(x + y) < 0.18 * W` set to `NaN`—benchmarking `3D` block codecs (`ZFP`, `SZ3`, `MGARD`, `SPERR`, `Zarr v3`, `OpenVDB`-style chunk skipping) against coastline `NaN` propagation.
+
+Every GeoTIFF in `00_synthetic_grid` is written with `TILED=YES`, `ZSTD_LEVEL=9`, `BIGTIFF=IF_SAFER`, and `CRS=EPSG:3857` (`512x512` tiles in `--full`, `256x256` in `--small`). In our materialized `--profile=full` cache (`bench/cache/full_corpus/corpus_manifest.json`), those `8` synthetic grid datasets total **`5,339.18 MiB`** uncompressed and **`674.12 MiB`** on disk.
+
+::: {.callout-warning title="Pitfall Alert"}
+Notice an important detail when reading `corpus_manifest.json`: never mistake *on-disk GeoTIFF compressed size* for *raw uncompressed array bytes*! Because `example_grid_*.tif` files are stored on disk with `COMPRESS=ZSTD`, their on-disk bytes (`674.12 MiB`) already reflect `7.92x` lossless Zstd+Predictor compression, whereas `.npy` domain datasets are stored raw (`raw_bytes` matches payload size minus the `128`-byte NumPy `.npy` header). Always normalize compression ratio and MB/s throughput strictly against **`raw_bytes`** (`prod(shape) * itemsize`), never `stat().st_size`!
+:::
+
+## 24.4 Taxonomy of All 15 Domain Categories {#sec-ch24-domains}
+
+While `00_synthetic_grid` isolates individual mathematical phenomena one panel at a time, real production archives combine textures, geometry, noise models, bit depths, and masks simultaneously. To prevent blind spots across engineering fields, `bench/corpus/make_domain_datasets.py` pairs the synthetic grid with **`63` domain datasets spanning all `15` domain categories** (`01_noise_suite` through `15_medical_imaging`), bringing the full corpus manifest to **`71` datasets** totaling **`6,023,481,344` raw bytes (`5,744.44 MiB` / `5.61 GiB`)** and `1,131,819,894` bytes on disk (`1,079.39 MiB`), complemented by `10` open/CC0 redistributable reference samples (`2.19 MiB` in `data/PROVENANCE.md`).
+
+### How the 15 Categories Stress Different Codec Architectures
+
+@tbl-ch24-15-domains maps every category from `bench/cache/full_corpus/corpus_manifest.json` (`--profile=full`) alongside its datasets, array shapes, data types, real-world open portal counterparts, and primary codec failure mode exposed:
+
+| Cat | Domain ID & Title | `--full` Count & Raw Size | Representative Shapes & Dtypes (`full_corpus`) | Real-World Open Source Counterparts | Primary Codec Stress / Trap |
+| :---: | :--- | :---: | :--- | :--- | :--- |
+| `01` | `01_noise_suite` — Wide range of noise | `10` (`34.00 MiB`) | `1024^2` (`uint8`, `int16`, `float32`, `float64`) | Synthetic stochastic fields (CC0) | Separates incompressible white noise from `1/f`, `1/f^2`, fBm, SAR speckle, and sensor striping |
+| `02` | `02_spectral_cubes` — Multispectral & hyperspectral | `3` (`84.00 MiB`) | `1024^2` (`uint16`), `13x1024^2` (`uint16`), `224x256^2` (`float32`) | USGS Landsat [@ch24_usgs_landsat], Copernicus Sentinel-2 [@ch24_esa_sentinel2] | Exposes 2D spatial codecs leaving spectral band redundancy unexploited vs. `CCSDS 123.0` / `3D` |
+| `03` | `03_scientific_dtypes` — Scientific & engineering types | `9` (`13.75 MiB`) | `512^2` (`int8`..`int64`, `uint32`, `float16`..`float64`, `complex64`/`128`) | Mathematical wavefields & IEEE-754 corner probes (CC0) | Breaks codecs lacking `float16`, `int64`, `complex128`, subnormal, or `NaN` support |
+| `04` | `04_elevation_dem` — Elevation & bathymetry | `3` (`10.00 MiB`) | `1024^2` (`int16` `NoData=-9999`, `float32` `NaN`) | Copernicus GLO-30 DEM [@ch24_cop_dem] | Tests `PREDICTOR=2/3`, `LERC MAX_Z_ERROR`, and false slope/hydrological sink generation |
+| `05` | `05_geophysical_insar` — Seismic & wrapped phase | `3` (`40.00 MiB`) | `128x256^2` (`float32`), `1024^2` (`float32`) | SEG F3 seismic, wrapped InSAR phase $[-\pi, \pi)$ | Wrapped $2\pi$ branch cuts destroy linear predictors and smooth splines |
+| `06` | `06_astronomy_fits` — Optical exposures & radio cubes | `3` (`22.00 MiB`) | `1024^2` (`float32`, `int16`), `64x256^2` (`float32`) | NASA MAST / GSFC FITS samples [@ch24_fits_samples] | Faint stars over Poisson sky noise trigger photometry bias without FITS `ZQUANTIZ` dither |
+| `07` | `07_ortho_oblique_sar` — Aerial ortho/oblique & SAR | `4` (`18.00 MiB`) | `1024^2x3` (`uint8`), `1024^2` (`complex64`, `float32`) | NAIP ortho, Sentinel-1 SLC/GRD | `complex64` SLC raw I/Q behaves like Gaussian noise, defeating lossless LZ codecs (`~1.0x`) |
+| `08` | `08_ui_screenshots` — Screenshots & UI chrome | `2` (`13.84 MiB`) | `1080x1920x3` (`uint8`), `1080x1920x4` (`uint8`) | Headless terminal, syntax text & alpha UI (CC0) | Sharp `1`-px fonts, palette blocks, and `alpha=0` transparency leak punish DCT/wavelet ringing |
+| `09` | `09_rendered_cgi` — Shaded & path-traced CGI | `5` (`29.66 MiB`) | `1080x1920x3` (`uint8`), `540x960x3` (`float32`) | Gouraud, Phong, linear HDR EXR, radiosity, HUD (CC0) | Banding on smooth Gouraud ramps vs. specular highlights & HDR $>1.0$ tone linearity |
+| `10` | `10_temporal_sequences` — Temporal sequences | `5` (`32.00 MiB`) | `64x256^2` (`uint8`, `float32`; $\rho \in \{0.99, 0.8, 0.3, 0.0\}$) | Advected turbulence & uncorrelated noise sequences | Locates exact temporal correlation $\rho$ crossover where inter-frame video beats intra-frame |
+| `11` | `11_cad_blueprints` — Bi-level & gray CAD plans | `2` (`8.00 MiB`) | `2048^2` (`bool`, `uint8`) | Parametric mechanical & architectural CAD (CC0) | Separates `CCITT T.6` / `JBIG2` / `PNG` bi-level efficiency from general-purpose compressors |
+| `12` | `12_maps_charts_weather` — Topo, nautical, radar, NLCD | `4` (`11.00 MiB`) | `1024^2` (`uint8` indexed, RGB, RGBA) | USGS Topo, NOAA ENC, NEXRAD, NLCD land cover | Discrete legends, fine contour lines, and alpha overlays expose blurring and label mixing |
+| `13` | `13_vector_roads` — Rasterized vector networks | `2` (`4.00 MiB`) | `1024^2x3` (`uint8`), `1024^2` (`uint8`) | OpenStreetMap antialiased & aliased road masks | Thin 1–3 px diagonal networks challenge `4x4` / `8x8` block transforms and `4:2:0` chroma |
+| `14` | `14_ocean_flow_hycom` — Masked 4D ocean fields | `4` (`64.00 MiB`) | `16x16x128^2` (`float32` $u,v,T,S$, `NoData=NaN`) | HYCOM Global 4D Reanalysis [@ch24_hycom] | Land-mask `NaN` coastlines break dense `ZFP`/`SZ3`/`SPERR` blocks without harmonic inpainting |
+| `15` | `15_medical_imaging` — X-ray, 3D MRI/CT, pathology | `4` (`21.00 MiB`) | `1024^2` (`uint16`), `64x256^2` (`int16`), `1024^2x3` (`uint8`) | TCIA DICOM [@ch24_tcia], Shepp-Logan [@ch24_shepp1974] | Sharp bone/lung/soft-tissue HU jumps (`-1024..+3071`) + subtle lesion contrast preservation |
+
+: Complete 15-category benchmark domain taxonomy materialized in `bench/cache/full_corpus/corpus_manifest.json`. {#tbl-ch24-15-domains}
+
+### Open Redistributable Anchors (`data/samples/`) vs. Deterministic Generators
+
+Notice an unavoidable tension in open-access benchmark engineering: redistributing several gigabytes of raw vendor DICOMs, full Sentinel-2 L1C granules, or copyrighted demo renders inside a Git repository creates multi-gigabyte clone bloat and license entanglement (`BY-NC`, EULA restrictions, or patient-anonymization audits). `bench/corpus/` resolves that tension via a **two-tier provenance split** (stored in `data/PROVENANCE.md` and `bench/corpus/fetch_open_samples.py`):
+
+1. **Tier A — Bundled Real-World CC0 / Public-Domain Samples (`data/samples/`, `2,297,310` bytes = `2.19 MiB`):** Strictly capped below `10 MiB` for instant Git clones and offline CI execution. Holds `10` verified fixtures with full SHA-256 digests: `chelsea_cat.png` (`[300, 451, 3]` `uint8`, `CC0`), `astronaut_nasa.png` (`[512, 512, 3]` `uint8`, NASA Public Domain via `skimage.data` [@ch24_skimage]), `hubble_deep_field_crop.png` (`[512, 512, 3]`, NASA/ESA Public Domain), `moon_pd.png` (`[512, 512]` `uint8`, Public Domain), `text_corner_pd.png` (`[172, 448]` `uint8`, Public Domain), `shepp_logan_phantom.npy` (`[400, 400]` `float32`, CC0 / Shepp & Logan 1974 [@ch24_shepp1974]), `astro_sample.fits` (`[256, 256]` `float32`, NASA FITS WCS fixture), `sample_dem_int16.tif` (`[256, 256]` `int16`, GeoTIFF `EPSG:3857` `NoData=-9999`), `sample_sar_slc_complex64.npy` (`[128, 128]` `complex64`), and `sample_hycom_uvts.npz` (`[2, 4, 32, 32]` `float32` with `NaN` land mask).
+2. **Tier B — Seeded Large-Scale Domain Generators (`make_domain_datasets.py`, `405.26 MiB` / `424,941,568 B` across `63` arrays in `--profile=full`):** Deterministically reconstructs all `15` domains at publication dimensions (`1024x1024`, `2048x2048`, `1920x1080`, `224x256x256`, `16x16x128x128`) offline in seconds without flaky network dependencies, while optionally loading larger external downloads (`Sentinel-2`, `Copernicus GLO-30`, `TCIA`, `HYCOM`) through the identical manifest schema whenever a researcher runs full external cloud benchmarks.
+
+::: {.callout-important title="Scale & Production Note"}
+Never benchmark proprietary datasets you cannot legally commit a hash or reproduction script for. Mixing closed-license scenes into an academic or open-source benchmark breaks reproducibility the day a URL rots. Pairing `< 10 MiB` CC0/Public-Domain anchors in Git with deterministic seeded generators guarantees any contributor on a plane or air-gapped HPC cluster can regenerate bit-identical arrays—and identical SHA-256 checksums—with zero external downloads.
+:::
+
+## 24.5 Determinism, Seeding, SHA-256 Manifests, and Size-Sweep Methodology {#sec-ch24-methodology}
+
+A benchmark result is scientific evidence only if another machine reproduces the exact same input bits, detects silent truncation or dtype coercion, and separates *algorithmic* scaling from *memory-hierarchy* artifacts. `bench/corpus/` enforces four methodological invariants across `make_synthetic_grid.py`, `make_domain_datasets.py`, and `manifest.py`.
+
+### Invariant 1: Domain-Separated `PCG64` Seeding
+
+Never initialize sequential dataset generators from a single mutable `np.random.seed(42)`. Any time a new dataset or panel is inserted into a pipeline, subsequent calls shift state and silently invalidate every historical comparison. Both `make_synthetic_grid.py` (`panel_rng()`) and `make_domain_datasets.py` (`_rng_for()`) isolate every generator via:
+$$\text{SeedSequence}\!\left([\, s_0,\; \operatorname{CRC32}(\text{utf8}(\text{dataset\_id})) \,]\right) \longrightarrow \text{PCG64},$$
+where $s_0 = 559677208$ (`DEFAULT_SEED`). Because `CRC32` depends solely on the string identifier and `SeedSequence` hashes `[seed, tag]` into independent 128-bit initial states for `PCG64` [@ch24_oneill2014], adding Row `17` tomorrow leaves every pixel of Rows `0`–`16` and all `63` domain files bit-for-bit unchanged.
+
+### Invariant 2: Dual Payload + Container SHA-256 Checksums
+
+Containers lie silently when versions drift. A GeoTIFF written with `GDAL 3.13.2` `ZSTD` level `9` today and `libtiff 4.8` tomorrow may yield slightly different container bytes (`file_sha256`) even when every decoded pixel matches identically (`data_sha256`). Therefore `bench/corpus/manifest.py` records **both** RFC 6234 SHA-256 digests [@ch24_rfc6234]:
+* **`data_sha256`:** Computed across raw uncompressed raster strips via `_sha256_gdal_raster()` (or `.tobytes()` for `.npy` payloads), proving pixel-level identity across OSes and GDAL/Zstd upgrades.
+* **`file_sha256`:** Computed over serialized container bytes on disk (`sha256_file()`), allowing `verify_corpus_manifest()` to detect truncated downloads, stray edits, or missing files in milliseconds before launching multi-hour codec runs.
+
+`verify_corpus_manifest()` additionally checks `require_all_15=True`—refusing to validate a benchmark cache unless every category $1 \dots 15$ is represented.
+
+### Invariant 3: Two-Profile Scaling (`--profile=small` vs. `--profile=full`)
+
+Running 30+ codecs across 71 `5.61 GiB` datasets on every pull request would freeze CI for hours. Splitting generation cleanly into two deterministic profiles solves both needs without maintaining separate codebases:
+* **`--profile=small`:** Shrinks `panel_px` from `1024` to `256` (`4x` linear / `16x` pixel reduction on `example_grid`) and scales domain tiles proportionally (`256x256` instead of `1024x1024`, `640x360` CGI instead of `1080p`), enabling fast smoke validation of every pipeline path, dtype, `NoData` contract, and `15`-category manifest in seconds inside CI.
+* **`--profile=full`:** Materializes full publication geometries (`6848 x 19232` grids, `1024x1024`–`2048x2048` tiles, `1080p` UI/CGI, `224 x 256 x 256` hyperspectral cubes, `16 x 16 x 128 x 128` 4D ocean arrays) large enough to exceed L2/L3 CPU caches, saturate LZ77/Zstd sliding windows, and populate `256x256`/`512x512` tile pyramids faithfully.
+
+### Invariant 4: Separating Algorithmic Scaling from Cache & Window Effects (Size Sweeps)
+
+Why can we never extrapolate compression speed or ratio from a single raster dimension? Three hardware and algorithmic thresholds distort measurements as tile size $N \times N$ grows:
+1. **Header & Entropy-Table Amortization ($N \le 128$):** Fixed chunk headers (Huffman code lengths, Zstd FSE probability tables, `Pcodec` bin headers, TIFF IFDs) add a fixed floor $\Delta B_{\text{hdr}}$, inflating effective bits/pixel by $\Delta B_{\text{hdr}} / N^2$.
+2. **Dictionary Window Saturation ($32\text{ KiB}$ to $8\text{ MiB}$):** `DEFLATE` caps back-references at `32 KiB`; `ZSTD` default windows span `128 KiB`–`8 MiB`. As our `tile_size_sweep()` demonstrated, crossing from `8 KiB` (`64x64 int16`) to `2048 KiB` (`1024x1024 int16`) cut DEFLATE bitrate from `6.221` to `5.376 bpp` purely from dictionary horizon length.
+3. **CPU Cache Hierarchy Crossover (`L1 32 KiB` $\to$ `L2 256 KiB–1 MiB` $\to$ `L3` $\to$ `DRAM`):** A `256x256 uint8` tile (`64 KiB`) stays hot in L2 cache during multi-pass wavelet or JPEG XL transforms, masking memory-bandwidth bottlenecks (`MB/s` ceilings) that immediately throttle a real `4096x4096 float32` (`64 MiB`) tile spilling out to main DRAM.
+
+For honest engineering evaluation, report **both** fixed-tile random-access dimensions (`256x256` and `512x512` GeoTIFF/COG tiles, where cloud byte-range efficiency governs performance) and out-of-cache full-frame streaming (`1024x1024`+ / multi-megabyte arrays) alongside `raw_bytes`, `compressed_bytes`, `ratio`, median + IQR runtime, and peak RSS memory.
+
+::: {.callout-note title="Cross-Link"}
+Chapters 25 and 26 put this exact 71-dataset corpus through the full codec harness (`bench/harness/runner.py`): Chapter 25 maps lossless speed-vs-ratio Pareto frontiers across all `7` grid dtypes and `15` domain categories, while Chapter 26 exposes where human perceptual metrics (`SSIM`, `FLIP`, `LPIPS`) diverge sharply from scientific metrics (`L_inf`, terrain slope, SAR speckle ENL, and hyperspectral SAM) across those same categories.
+:::
+
+## Benchmark Spotlight {#sec-ch24-benchmark}
+
+Unlike codec chapters that report lossless speed-vs-ratio curves, Chapter 24's benchmark focus is **corpus coverage and generation scaling**: verifying that the test suite spans every statistical regime, numerical type, and spatial scale before a single codec runs. Using the materialized `--profile=full` corpus (`bench/cache/full_corpus/corpus_manifest.json`) alongside `code/ch24/corpus_audit_demo.py`, four structural metrics validate corpus health:
+
+| Corpus Tier / Slice | Dataset Count | Uncompressed `raw_bytes` | On-Disk Footprint | Deterministic Runtime / Verification Guarantee |
+| :--- | :---: | :---: | :---: | :--- |
+| **`00_synthetic_grid` (`--profile=full`)** | `8` | `5,339.18 MiB` | `674.12 MiB` | `39.673 s` total generation (`make_synthetic_grid.py`, `GDAL 3.13.2`); `101` panels per dtype |
+| **`domains/` Categories `01..15` (`--full`)** | `63` | `405.26 MiB` (`424,941,568 B`) | `405.26 MiB` (`424,949,632 B`) | Exact `.npy` payload fidelity; covers all `15` `DOMAIN_CATEGORIES` |
+| **Combined `full_corpus` Manifest** | `71` | `6,023,481,344 B` (`5.61 GiB`) | `1,131,819,894 B` (`1,079.39 MiB`) | `verify_corpus_manifest(..., require_all_15=True)` enforces `100%` SHA-256 & category coverage |
+| **Git-Bundled Open Anchors (`data/samples/`)** | `10` | `2.19 MiB` (`2,297,310 B`) | `2.19 MiB` | Strict `< 10 MiB` CI ceiling; CC0 / Public Domain with per-file SHA-256 in `data/PROVENANCE.md` |
+
+Notice how cleanly those tiers balance **statistical power** against **engineering ergonomics**: `5.61 GiB` of uncompressed raster pixels stresses out-of-cache streaming, SIMD predictors, and multi-thread GeoTIFF tiling while serializing cleanly into just `1.05 GiB` on local NVMe scratch (`bench/cache/`, gitignored). Meanwhile, the `--profile=small` profile scales `00_synthetic_grid` down `16x` in pixel count (`2240 x 6176` vs. `6848 x 19232`) and shrinks domain cubes proportionally so automated test suites validate all `71` generator paths and SHA-256 contracts in seconds.
+
+When executing the full Phase 3 benchmark sweep (`bench/harness/runner.py --profile full --threads 1,4`), `_select_corpus_entries(profile="full")` deterministically selects all `8` datasets from `00_synthetic_grid` plus up to `3` representative datasets per domain category (`01..15`), evaluating **`50` datasets covering 100% of all `15` domain categories** across `80` codecs (`3,736` measured rows in `bench/results/bench_results.parquet`, `run_id = 20261216T014044Z_5362d8c0`). @fig-ch24-corpus-entropy illustrates how single-threaded lossless compression ratios span more than two orders of magnitude across those 16 corpus categories (`1.075x` on `01_noise_suite` up to `147.07x` on `11_cad_blueprints`).
+
+<!-- bench:query file="bench_results.parquet" filter="codec=='blosc2_zstd_bitshuffle' and threads==1" metric="ratio" agg="count" expected="50" tol="0" -->
+<!-- bench:query file="bench_results.parquet" filter="codec=='gtiff_zstd_9' and threads==1" metric="ratio" agg="median" expected="4.415" tol="0.01" -->
+
+![Empirical lossless compression ratio distribution across corpus categories (`bench/results/bench_results.parquet`, `--profile=full`, `threads=1`, `mode=lossless`), verifying dynamic range spanning stochastic noise, floating-point fields, UI screenshots, and bi-level CAD maps.](../../figures/ch24/corpus_entropy_summary.svg){#fig-ch24-corpus-entropy}
+
+## Media, Hardware & Access {#sec-ch24-media-hardware}
+
+* **Memory & Cache Footprint During Generation:** Materializing `example_grid_uint16_spectral` (`8` bands at `6848 x 19232` `uint16`) produces **`2,009.59 MiB` (`2.11 GB`)** of uncompressed raster samples. Rather than allocating a single `2 GiB` dense `(8, 19232, 6848)` tensor in RAM and holding seven copies open simultaneously, `make_synthetic_grid.py` renders **one panel at a time** (`1024 x 1024`, only `8 MiB` in `float64`), streams it directly into each GDAL dataset's `512x512` tiled band window via `band.WriteArray(arr, ox, oy)`, and flushes compressed tiles cleanly with `NUM_THREADS=4`. Peak generator memory stays bounded at tens of megabytes even on modest developer laptops!
+* **Out-of-Core Streaming Checksums:** Naive `hashlib.sha256(path.read_bytes()).hexdigest()` breaks as soon as a multi-terabyte HDF5/GeoTIFF archive exceeds host RAM or reads compressed file bytes rather than decoded raster pixels. `bench/corpus/make_synthetic_grid.py` avoids both pitfalls: `_sha256_gdal_raster()` iterates sequentially through each band in `512`-row strips (`band.ReadAsArray(0, y, XSize, rows)`) into `digest.update(...)`, keeping verification RAM under `30 MiB` while hashing decoded uncompressed pixels independently of tile size or Zstd version. Meanwhile `sha256_file()` streams container bytes in `64 KiB` chunks for fast preflight integrity checks.
+* **Tile Alignment for Pyramids and Cloud Storage:** Setting `overview_count = 5` yields alignment multiple $2^5 = 32$ pixels (`6848 x 19232` vs. raw `6844 x 19208`). Without aligning canvas dimensions to $2^k$, a 5-level `2x` Cloud Optimized GeoTIFF overview pyramid encounters fractional boundary pixels at deep overview tiers, shifting subpixel weights differently between `512x512` and `256x256` tile configurations.
+* **NVMe Scratch vs. Git Repository Separation:** Storing `1+ GiB` generated datasets inside `bench/cache/` (explicitly gitignored) while committing only deterministic Python generators (`bench/corpus/`) and `< 3 MiB` redistributable anchors (`data/samples/`) prevents repository history bloat while guaranteeing exact bit-level regeneration on any CI runner or HPC scratch filesystem.
+
+## Failure, Security & Lineage {#sec-ch24-failure-security}
+
+::: {.callout-important title="Corpus Hygiene, Provenance & Reproducibility Guards"}
+1. **License & Brand Cleansing (`img_ee_logo` Replacement):** Public benchmarks frequently break downstream compliance when researchers quietly include proprietary test photos or corporate trademarks copied from internal suites. In the upstream `gdal-autotest2` `example_grid`, slot `(12, 3)` held `img_ee_logo`. Rather than shipping a restricted logo or breaking the 101-panel slot geometry, `Assets.logo` in `make_synthetic_grid.py` draws an equivalent crisp `512x512` RGBA vector globe/terrain emblem with hard antialiased edges and alpha transparency (`(0, 0, 0, 0)` exterior), preserving both spatial complexity and strict `CC0-1.0` redistributability.
+2. **Sentinel & `NaN` Quarantine Rules:** Notice `register_panel()` in `make_synthetic_grid.py` enforces `if result.nodata_mask is not None and not spec.uses_nodata: raise ValueError(...)` and explicitly checks `np.all(np.isfinite(vals))` for Rows `0`–`12` and `14`–`16`. Why? If a bug leaks an accidental `NaN` or `-9999` into a terrain or slope panel, every lossless and lossy compressor benchmark on that row silently measures sentinel error handling instead of continuous signal compression. Keeping `NoData` strictly quarantined inside Row `13` (`nodata`) ensures clean causal attribution!
+3. **Resampling & Overflow Traps in `--full` Conversion:** When mapping `float64` synthetic fields to `uint8` (`[0, 250]`, reserving `255` for `NoData`) and `int16` (`[-1000, +1000]`, reserving `-9999`), clamping `[-1000, +1000]` *before* casting prevents silent two's-complement wraparound on `int16` or accidental collision between valid maximum data (`250` or `+1000`) and reserved `NoData` sentinels (`255` / `-9999`). Similarly, Row `14` (`quant_ieee754_subnormal`) bypasses `[-1000, +1000]` normalization via `raw_float64` when writing `float32`/`float64` rasters so genuine IEEE-754 subnormals (`1e-42` and `1e-315`) and signed `-0.0` survive intact into the GeoTIFF bitstream.
+4. **Manifest Tamper Detection:** Calling `verify_corpus_manifest(manifest_path, require_all_15=True)` verifies file existence, exact byte length, container `file_sha256`, and presence of every category `1..15` before `bench/harness/runner.py` records any production benchmark CSV/Parquet row—eliminating corrupted partial downloads or stale cache reuse across branch switches.
+:::
+
+## Try It Yourself {#sec-ch24-try-it}
+
+The companion module [`code/ch24/corpus_audit_demo.py`](../../code/ch24/corpus_audit_demo.py) and its tests [`code/ch24/test_ch24.py`](../../code/ch24/test_ch24.py) run directly against `bench.corpus.make_synthetic_grid` in under two seconds:
+
+```bash
+.venv/bin/python code/ch24/corpus_audit_demo.py
+.venv/bin/pytest -v code/ch24
+```
+
+You can also regenerate and SHA-256 verify a full `--profile=small` benchmark corpus into a temporary directory (`/tmp/corpus_smoke`) without altering `bench/cache/` using the CLI entrypoints:
+
+```bash
+.venv/bin/python -m bench.corpus.make_synthetic_grid --output_dir /tmp/corpus_smoke/synthetic_grid --profile small
+.venv/bin/python -m bench.corpus.make_domain_datasets --output_dir /tmp/corpus_smoke --profile small
+.venv/bin/python -m bench.corpus.manifest --corpus_dir /tmp/corpus_smoke --profile small
+.venv/bin/python -m bench.corpus.manifest --corpus_dir /tmp/corpus_smoke --verify
+```
+
+Inspect `/tmp/corpus_smoke/corpus_manifest.json` afterward to compare every dataset's `raw_bytes`, `bytes`, `file_sha256`, and `data_sha256` directly against the `--profile=full` figures reported in @tbl-ch24-15-domains.
+
+## Key Takeaways {#sec-ch24-takeaways}
+
+* **Never benchmark on continuous-tone `uint8` photographs alone:** Kodak-style photo suites hide `29+ dB` `4:2:0` subsampling failures on saturated UI/cartographic stripes, mask `2.6x` `float64` byte-shuffle predictor sensitivity, and ignore `NoData` `NaN` poisoning, wrapped InSAR phase cuts, `complex64` SAR Gaussian echoes, and `1`-bit CAD plans.
+* **Extend `example_grid` orthogonally (`101 = 83 + 18` panels across `7` dtypes + `1` 3D cube):** Adding Rows `14`–`16` (`quant_predictor`, `noise_extended`, `compression_stress`) atop Kurt Schwehr's `83`-panel `Rows 0`–`13` preserves `100`-px guard isolation and `32`-px overview alignment (`6848 x 19232` full, `2240 x 6176` small) while covering `uint8`, `int16`, `float32`, `float64`, `complex64`, `uint8_rgb`, `uint16_spectral`, and 3D spatiotemporal cubes.
+* **Cover all `15` production domains (`71` total datasets, `5.61 GiB` raw):** Combining diagnostic synthetic grids (`8` files) with `63` datasets across all `15` domain categories and `10` bundled `< 10 MiB` CC0/Public-Domain anchors (`data/samples/`) guarantees balanced coverage without license lock-in or Git bloat.
+* **Isolate PRNGs per dataset ID and separate `data_sha256` from `file_sha256`:** Keying `PCG64` via `SeedSequence([559677208, crc32(dataset_id)])` ensures inserting new probes never perturbs existing pixels, while normalizing against `raw_bytes` eliminates container-compression accounting bugs.
+* **Always sweep tile/array sizes (`64`..`1024+` px):** Small crops inflate DEFLATE bitrate (`+0.845 bpp` / `+15.7%` at `64x64` vs. `1024x1024`) and stay inside L1/L2 CPU cache, masking DRAM bandwidth limits relevant to multi-megabyte GeoTIFF and Zarr archives.
+
+## Exercises {#sec-ch24-exercises}
+
+### Novice
+
+1. **Grid Coordinate Arithmetic:** Using the `Layout` formula $(x_0, y_0) = (100 + c \cdot \text{pitch},\; 100 + r \cdot \text{pitch})$, compute the exact pixel origin and inclusive bounding box of panel `nodata_coastline` (`row=13, col=4`) under both `--profile=small` (`panel_px=256`) and `--profile=full` (`panel_px=1024`).
+2. **Manifest Integrity Audit:** Modify `code/ch24/corpus_audit_demo.py` to count the total `raw_bytes` and `dtype` breakdown of `03_scientific_dtypes` vs. `14_ocean_flow_hycom` directly from `bench/cache/full_corpus/corpus_manifest.json` (when present) and verify `raw_bytes == prod(shape) * itemsize`.
+
+### Intermediate
+
+3. **Chroma Subsampling Diagnostic:** Extend `chroma_trap_comparison()` in `code/ch24/corpus_audit_demo.py` to test `WebP` lossy (`4:2:0`) and `PNG` lossless alongside `JPEG 4:4:4` and `4:2:0` on `stress_chroma_subpixel` and `img_text_google_aa`. At what bits/pixel does `PNG` beat lossy `4:2:0` in *both* file size and zero distortion on crisp `1`-px color stripes?
+4. **Window Saturation Sweep:** Extend `tile_size_sweep()` to replace `zlib` (`32 KiB` window) with `zstd` across $N \in \{64, 128, 256, 512, 1024, 2048\}$ on both smooth terrain and `stress_repeating_tiles`. At what $N$ does each compressor reach asymptotic `bpp` within `1%`?
+
+### Expert
+
+5. **Designing Row `17` Without Breaking Determinism:** Design a 6-panel Row `17` (`nodata_float_extended`) testing `NaN` payloads (quiet vs. signaling `NaN` bit patterns), `+Inf`/`-Inf` spikes, decimal price-tick quantization (`0.01` steps in `float64`), Hilbert-sorted vs. row-major sparse grids, and mixed integer-float channels. Implement its generators with `panel_rng(DEFAULT_SEED, panel_id)` and prove empirically that Rows `0`–`16` keep identical `data_sha256` digests.
+6. **Out-of-Core Streaming Manifest Verification:** Standard `hashlib.sha256(path.read_bytes())` fails or swaps when a multi-terabyte dataset exceeds host RAM. Analyze `_sha256_gdal_raster()` in `make_synthetic_grid.py` (which streams `512`-row strips) and generalize it to stream arbitrary `4D` Zarr/HDF5 chunks in bounded `< 64 MiB` RAM while remaining invariant to chunk-size layout changes.
+
+## References {#sec-ch24-sources}
+
+Primary historical, algorithmic, and open-data corpus sources cited in this chapter—spanning Kurt Schwehr's original `example_grid` announcement [@ch24_schwehr_blog] and `gdal-autotest2` implementation [@ch24_schwehr_repo], photographic suites [@ch24_kodak; @ch24_ponomarenko2015], open scientific collections [@ch24_skimage; @ch24_shepp1974; @ch24_usgs_landsat; @ch24_esa_sentinel2; @ch24_cop_dem; @ch24_hycom; @ch24_fits_samples; @ch24_tcia], and PRNG/hashing standards [@ch24_oneill2014; @ch24_rfc6234]—are listed below:
+
+::: {#refs}
+:::

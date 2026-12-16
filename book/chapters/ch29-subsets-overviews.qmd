@@ -1,0 +1,265 @@
+---
+title: "Chapter 29: Arbitrary Subset Retrieval and Multi-Resolution Overviews"
+subtitle: "Part VII — Random Access, Storage Media, and Cloud-Native Reading"
+---
+
+**In this chapter.** Storing data tightly means very little if a scientist who needs a `256 x 256` viewport or a single `64`-step climate time series must read and decompress an entire multi-gigabyte archive first. Using all `1,589` empirical random-access measurements in `bench/results/random_access.parquet` across `21` container/codec configurations and `43` datasets, this chapter separates **read amplification** (`compressed_bytes_read / uncompressed_bytes_requested`) from **decode amplification** (`pixels_decoded / pixels_requested`), inspects internal index layouts (`TIFF IFD` tile offsets, `HDF5` B-trees, `Zarr v3` trailing shard indexes, and `JPEG 2000` codestream packets), walks through 2D crop, 3D orthogonal slice (`XY`, `XZ`, `YZ`), and 1D time-series drill (`drill_t`) arithmetic where naive chunking produces **`863x`--`1,024x` I/O amplification**, and contrasts built-in COG overview pyramids and resampling kernels against native wavelet subband resolution extraction (`JPEG 2000` / `HTJ2K`).
+
+## 29.1 Core Intuition: Paying to Read 100 MB Just to View 256x256 Pixels {#sec-ch29-intuition}
+
+Imagine pulling a single book from a public library that glued all `1,000` volumes on every shelf into a single shrink-wrapped brick: to read one page, you must haul the entire brick to your desk and peel every cover off. That is exactly what happens when raster or N-dimensional pipelines use:
+* **Full-strip (`rowsperstrip = H`) or un-tiled single-stream formats** (`PNG`, solid `ZSTD`/`GZIP`, non-tiled `TIFF`)—reading a tiny `256 x 256` crop forces decoding `100%` of prior pixels;
+* **Chunk shapes misaligned with query geometry**—storing a `(64, 512, 512)` spatiotemporal climate cube as `(1, 512, 512)` spatial frames (`1` chunk per timestamp) makes `XY` map slices trivial (`1x` for a full `XY` slice, or `4x` pixel amplification for a `256x256` crop inside a single `512x512` frame), yet forces a 1D time-series query `(t=0..63, y=100, x=200)` (`drill_t`) to download and decompress **all `64 x 512 x 512 = 16.78 million` pixels (`262,144x` decode amplification)** just to extract `64` numbers!
+* **Missing multi-resolution overviews (`overview_4x`..`16x`)**—zooming out to browse a full-scene `16x` downsampled thumbnail over a chunked `512x512` archive without overview pyramids forces downloading and decoding every full-resolution chunk (**`65,536x` decode amplification** on `zarr_v3` and `hdf5_zstd`!) only to throw `99.6%` of pixels away!
+
+::: {.callout-note title="Intuition Check"}
+Never confuse **compression ratio** with **access efficiency**. A solid non-tiled archive that achieves `10x` whole-file compression can still cost `100x` more disk I/O and wall-clock time on spatial subsets or zoom-out previews than a `4x`-compressed Cloud Optimized GeoTIFF (`COG`) with `512 x 512` tiles and precomputed `2x`/`4x`/`8x`/`16x` overview IFDs.
+:::
+
+## 29.2 Worked Example: Read & Decode Amplification Across TIFF, COG, Zarr, HDF5, and HTJ2K {#sec-ch29-worked}
+
+Let us define our two fundamental amplification ratios strictly as implemented in `bench/probes/random_access.py` and measured across `bench/results/random_access.parquet`:
+
+$$\text{read\_amp} = \frac{B_{\text{comp, read}}}{B_{\text{raw, requested}}}, \qquad \text{decode\_amp} = \frac{N_{\text{px, decoded}}}{N_{\text{px, requested}}}.$$
+
+Look carefully at the denominator of `read_amp`: **$B_{\text{comp, read}}$ is compressed bytes fetched from storage, while $B_{\text{raw, requested}}$ is *uncompressed* bytes requested by the caller!** That asymmetric ratio has two critical physical interpretations:
+1. If a tile matches the requested pixel region (`decode_amp = 1.0`) and compresses `2x` tightly, **`read_amp` can drop below `1.0`** (`0.50`)—compression *saves* transfer bytes relative to raw payload!
+2. Conversely, `decode_amp >= 1.0` strictly measures wasted pixel decompression work caused by straddling tile/chunk boundaries (`4` straddling tiles -> `decode_amp = 4.0`) or missing overview pyramids (`overview_16x` -> `256.0` on un-pyramided `TIFF` / `65,536.0` on `3D` cubes!).
+
+Let us verify real numbers from `bench/results/random_access.parquet` (`1,589` measured queries) alongside `code/ch29/subset_amplification_demo.py`:
+
+<!-- bench:query file="random_access.parquet" filter="container=='COG/GeoTIFF' and codec=='cog_lerc_zstd' and query_type=='crop_256'" metric="read_amp" agg="median" expected="0.510" tol="0.02" -->
+<!-- bench:query file="random_access.parquet" filter="container=='Zarr' and codec=='zarr_v3_sharded' and query_type=='drill_t'" metric="read_amp" agg="median" expected="863.504" tol="1.0" -->
+<!-- bench:query file="random_access.parquet" filter="container=='HDF5' and codec=='hdf5_zstd' and query_type=='slice_xy'" metric="decode_amp" agg="median" expected="16.0" tol="0.1" -->
+<!-- bench:query file="random_access.parquet" filter="codec=='gtiff_none' and query_type=='overview_16x'" metric="read_amp" agg="median" expected="256.066" tol="1.0" -->
+<!-- bench:query file="random_access.parquet" filter="codec=='zarr_v3' and query_type=='overview_16x'" metric="decode_amp" agg="median" expected="65536.0" tol="1.0" -->
+
+1. **Aligned `256 x 256` Spatial Crop (`crop_256` on COG vs. Zarr/HDF5):**
+   * On `COG/GeoTIFF` (`cog_lerc_zstd` [@ch29_ogc_cog; @ch29_gdal_cog], `256x256` / `512x512` aligned tile with overviews), `decode_amp = 1.000`, `read_amp = 0.510` (only `51%` of requested raw payload bytes cross `/vsicurl/` HTTP!), wall time `6.07 ms`, **`http_range_requests = 2.0`**.
+   * Even on a straddling `256 x 256` crop intersecting a single `512 x 512` tile (`gtiff_zstd_9`), decoding `1` `512 x 512` tile processes `4x` the pixels requested by `256 x 256`, yielding `decode_amp = 4.000` while `ZSTD` reduces compressed read transfer to `read_amp = 3.019`.
+2. **3D Climate Cube `slice_xy` vs. `drill_t` (`example_grid_cube3d_float32.npy`, `64 x 512 x 512`):**
+   * On `hdf5_zstd`, `hdf5_bitshuffle`, `zarr_v2`, `zarr_v3`, and `zarr_v3_sharded`, our 3D probe uses **`chunk=(16, 32, 32)`** [@ch29_hdf5_spec; @ch29_zarr_v3; @ch29_zarr_sharding]: querying a single `XY` slice decodes `16` time frames (`decode_amp = 16.0`, `read_amp = 13.49`), while an orthogonal `XZ` or `YZ` slice doubles to `decode_amp = 32.0` (`read_amp = 26.98`).
+   * Now execute a single-pixel `64`-timestep drill (`drill_t`) through a `1,024 x` mismatched chunk layout: `hdf5_zstd` and `zarr_v3_sharded` report **`decode_amp = 1,024.0`** and median **`read_amp = 863.25--863.50`** (`hdf5_bitshuffle`: `763.59`, `zarr_v2`: `742.98`)! You moved `863x` more bytes than you needed!
+3. **Why Missing Overviews Explode `overview_16x`:**
+   * A `16x` linear overview downsample reduces pixel count by $16^2 = 256$ in 2D (`decode_amp = 256.0`, `gtiff_none` `read_amp = 256.07`, `gtiff_zstd_9` `read_amp = 159.48`)—and when naively reading an un-pyramided `3D` cube (`overview_16x` subsampling across `(1, H, W)` or volumetric strides), `zarr_v3` and `hdf5_zstd` suffer **`decode_amp = 65,536.0`** (`read_amp = 26,527--39,443`)! Pre-generating COG overview IFDs cuts **`cog_lerc_zstd`** down to **`read_amp = 0.719`** on `overview_4x` (`decode_amp = 1.0`, `http_range_requests = 2.0`).
+
+::: {.callout-tip title="Bits on the Wire: Why Chunk Geometry Beats Codec Tweaks"}
+Switching from `DEFLATE` to `ZSTD` inside HDF5 or Zarr improves `read_amp` by `~10%--20%`. Switching a chunk shape from unbalanced `(1, 512, 512)` slices to balanced 3D `(16, 64, 64)` blocks—or using **Zarr v3 `sharding_indexed`** (`64 MiB` outer shard wrapping `16 x 64 x 64` inner sub-chunks)—cuts `drill_t` `read_amp` by **`50x--200x`** while keeping cloud object counts low (`Chapter 31`).
+:::
+
+## 29.3 Deep Technical Foundations: Chunk Algebra, Boundary Straddling & Wavelet Subbands [*] {#sec-ch29-theory}
+
+Let an $N$-dimensional raster array of shape $(D_1, D_2, \dots, D_d)$ be partitioned into regular chunks of shape $(C_1, \dots, C_d)$. Consider an axis-aligned bounding box query $\mathcal{Q} = [a_1, b_1) \times \dots \times [a_d, b_d)$ of side lengths $q_i = b_i - a_i$. The exact number of touched chunks along axis $i$ is:
+$$K_i = \left\lfloor \frac{b_i - 1}{C_i} \right\rfloor - \left\lfloor \frac{a_i}{C_i} \right\rfloor + 1, \qquad K_{\text{total}} = \prod_{i=1}^d K_i.$$
+When queries align cleanly to chunk boundaries, $K_i = \lceil q_i / C_i \rceil$; whenever a small ROI $\mathcal{Q}$ with $q_i < C_i$ straddles an interior chunk boundary across $m \le d$ axes, $\prod K_i$ leaps immediately from $1$ to $2^m$ (`4x` amplification in 2D crops; `8x` in 3D voxels!), with expected chunk count for a randomly placed $q \times q$ window over $C \times C$ tiles given by:
+$$\mathbb{E}[K_{\text{2D}}] = \left(1 + \frac{q - 1}{C}\right)^2.$$
+For $q = 256, C = 512$, $\mathbb{E}[K_{\text{2D}}] \approx (1.5)^2 = 2.25$ tiles (`9.0x` requested pixels!) on random unaligned crops.
+
+### Implicit Wavelet Resolution vs. Explicit COG Pyramids
+
+For $k$-level 2D discrete wavelet compression (`JPEG 2000` [ITU-T T.800](https://www.itu.int/rec/T-REC-T.800/en) [@ch29_itu_t800], `HTJ2K` [@ch29_itu_t814], `SPERR`), resolution $r \in \{0, \dots, k\}$ lives hierarchically inside the bit-stream (`RLCP` / `RPCL` progression order) as low-pass approximation subband $LL_r$ plus detail subbands $(HL_r, LH_r, HH_r)$ without duplicating pixel data on disk! An `overview_4x` decode (`1/16`th pixels) stops inverse DWT at $LL_2$, achieving theoretical **`0%` pyramid storage overhead** compared to COG's $+33.\overline{3}\%$ geometric series ($1/4 + 1/16 + 1/64 + \dots = 1/3$).
+
+In practice, look at `random_access.parquet` (`wall_ms`, `overview_4x`):
+* **Explicit COG (`cog_zstd`):** **`0.785--5.97 ms`** (`read_amp = 0.844` over `/vsicurl/`, `decode_amp = 1.0`, zero DWT synthesis across unselected levels).
+* **JPEG 2000 (`jp2k_53_lrcp` / `OpenJPEG` [@ch29_openjpeg_repo]):** **`48.86 ms`** when progression order is `LRCP` (quality-first rather than `RLCP` resolution-first!) and `read_amp = 10.14` on `overview_4x` (`40.56` on `overview_8x`) because `LRCP` scatters low-res packets across quality layers, while `htj2k` (`OpenJPH` [@ch29_openjph_repo]) cuts `overview_4x` wall time **`3.8x` (`12.84 ms`)**!
+
+## 29.4 Benchmark Spotlight: 2D Crops, 3D Slices & Overviews (`random_access.parquet`) {#sec-ch29-benchmark}
+
+@fig-ch29-random-access visualizes two focused slices of `bench/results/random_access.parquet`: 2D HTTP `/vsicurl/` **`overview_4x`** read and decode amplification across four COG/GeoTIFF layouts (`cog_zstd`, `cog_lerc_zstd`, `gtiff_zstd_9`, `gtiff_zstd_striped`) on the left, and 3D cube **`slice_xy` vs. `drill_t`** decode amplification across five Zarr/HDF5 layouts on the right; complete results for `crop_256`, `overview_2x/8x/16x`, `JP2K/HTJ2K`, and `slice_xz/slice_yz` appear in @tbl-ch29-summary and @tbl-ch29-full-matrix.
+
+![Empirical read and decode amplification (`bench/results/random_access.parquet`, `1,589` measurements), comparing 2D HTTP `/vsicurl/` `overview_4x` amplification across four GeoTIFF/COG layouts (left) and 3D `HDF5`/`Zarr` `slice_xy` versus `drill_t` decode amplification on a `64x512x512` cube (right).](../../figures/ch29/random_access_amp.svg){#fig-ch29-random-access}
+
+### Empirical Amplification Summary (`random_access.parquet`)
+
+@tbl-ch29-summary summarizes representative median measurements across all `1,589` rows of `bench/results/random_access.parquet`:
+
+<!-- bench:query file="random_access.parquet" filter="container=='COG/GeoTIFF' and codec=='cog_zstd' and query_type=='crop_256'" metric="http_range_requests" agg="median" expected="2.0" tol="0.1" -->
+<!-- bench:query file="random_access.parquet" filter="container=='tiff_gdal' and codec=='gtiff_zstd_9' and query_type=='overview_4x'" metric="read_amp" agg="median" expected="9.967" tol="0.05" -->
+<!-- bench:query file="random_access.parquet" filter="container=='tiff_gdal' and codec=='cog_zstd' and query_type=='overview_2x'" metric="read_amp" agg="median" expected="0.794" tol="0.01" -->
+
+| Workload (`query_type`) | Container & Codec | Wall (`ms`) | Median `read_amp` | Median `decode_amp` | HTTP Range Requests |
+| :--- | :--- | :---: | :---: | :---: | :---: |
+| **`crop_256` (`/vsicurl/`)** | `COG` (`cog_lerc_zstd`) | `6.07` | `0.510` | `1.0` | `2.0` |
+| **`crop_256` (`/vsicurl/`)** | `COG` (`cog_zstd`) | `5.29` | `0.635` | `1.0` | `2.0` |
+| **`crop_256` (`/vsicurl/`)** | `Tiled GTiff` (`gtiff_zstd_9`) | `6.65` | `3.019` | `4.0` | `2.0` |
+| **`crop_256` (`/vsicurl/`)** | `Uncompressed` (`gtiff_none`) | `9.74` | `4.500` | `4.0` | `4.0` |
+| **`overview_4x` (`/vsicurl/`)** | `COG` (`cog_lerc_zstd`) | `6.57` | `0.719` | `1.0` | `2.0` |
+| **`overview_4x` (local)** | `GTiff Zstd-9` (no pyr.) | `12.16` | `9.967` | `16.0` | `0` |
+| **`overview_4x` (local)** | `OpenJPH` (`htj2k`) | `12.84` | `8.638` | `16.0` | `0` |
+| **`overview_4x` (local)** | `OpenJPEG` (`jp2k_53_lrcp`) | `48.86` | `10.140` | `1.0` (`*`) | `0` |
+| **`overview_16x` (local)** | `Zarr v3` (`3D` no pyr.) | `13.74` | `26,527.3` | `65,536.0` | `0` |
+| **`slice_xy` (3D cube)** | `HDF5` (`hdf5_zstd`) | `5.06` | `13.488` | `16.0` | `0` |
+| **`slice_xz` / `slice_yz`** | `Zarr v3 Sharded` | `34.58` | `26.985` | `32.0` | `0` |
+| **`drill_t` (3D cube)** | `HDF5` (`hdf5_zstd`) | `0.40` | `863.246` | `1,024.0` | `0` |
+| **`drill_t` (3D cube)** | `Zarr v3 Sharded` [@ch29_zarr_sharding] | `4.43` | `863.504` | `1,024.0` | `0` |
+
+: Representative median random-access latencies, read amplification, decode amplification, and HTTP range-request counts across `bench/results/random_access.parquet` (`1,589` measurements). `*` Note `jp2k_53_lrcp` outputs only the reduced resolution buffer (`decode_amp = 1.0`) while scanning `10.14x` bytes (`overview_4x`, rising to `40.56x` on `overview_8x`) under `LRCP` order. {#tbl-ch29-summary}
+
+Look closely at that `openjpeg` vs. `htj2k` and `COG` contrast in @tbl-ch29-summary—and examine the full volumetric access matrix across all `1,589` measurements in @tbl-ch29-full-matrix:
+
+| Query Type | Container / Family | Codec | Median Wall (`ms`) | Median `read_amp` | Median `decode_amp` | Why Amplification Scales Here |
+| :--- | :--- | :--- | :---: | :---: | :---: | :--- |
+| **`subset` (spatial crop)** | `tiff_gdal` | `cog_lerc_zstd` | `1.34` | `0.352` | `1.0` | Aligned COG `512x512` tile reads `35%` of raw bytes locally |
+| **`subset` (spatial crop)** | `tiff_gdal` | `gtiff_zstd_9` | `0.85` | `3.715` | `128.0` | Un-aligned strips/tiles force broad neighborhood decoding |
+| **`subset` (spatial crop)** | `containers` | `zarr_v3` / `hdf5_zstd` | `12.73`--`18.08` | `6.48`--`6.50` | `16.0` | Chunk boundaries span `4 x 4` spatial sub-blocks around subset |
+| **`slice_xy` (3D frame)** | `HDF5` / `Zarr` | `hdf5_bitshuffle` | `2.22` | `11.931` | `16.0` | `16`-frame deep Z-chunks force reading `16` slices to extract `1` |
+| **`slice_xz` / `slice_yz`** | `HDF5` / `Zarr` | `zarr_v3_sharded` | `34.58`--`35.76` | `26.985` | `32.0` | Orthogonal plane slices touch `2x` more chunks than `XY` |
+| **`drill_t` (1D column)** | `HDF5` | `hdf5_bitshuffle` | `0.23` | `763.594` | `1,024.0` | Reading `64` floats triggers decoding `65,536` floats (`4` chunks of `16 x 32 x 32`) |
+| **`drill_t` (1D column)** | `Zarr` | `zarr_v3_sharded` | `4.43` | `863.504` | `1,024.0` | Shard inner chunk alignment still dominates temporal column access |
+| **`overview_2x` (local)** | `tiff_gdal` | `cog_zstd` | `1.73` | `0.794` | `1.0` | Precomputed `2x` IFD pyramid avoids decoding level-`0` pixels |
+| **`overview_4x` (local)** | `tiff_gdal` | `cog_lerc_zstd` | `1.36` | `0.672` | `1.0` | Precomputed `4x` COG overview keeps `decode_amp = 1.0` |
+| **`overview_8x` (local)** | `tiff_gdal` | `gtiff_none` | `3.62` | `64.02` | `64.0` | Missing `8x` overview forces reading $8^2 = 64$x pixels |
+| **`overview_16x` (local)** | `tiff_gdal` | `gtiff_zstd_9` | `11.38` | `159.476` | `256.0` | Un-pyramided `TIFF` decodes $16^2 = 256$x full-res tiles |
+| **`overview_16x` (local)** | `containers` | `hdf5_bitshuffle` | `17.68` | `39,443.4` | `65,536.0` | Missing volumetric pyramid forces reading/decoding all `65,536x` voxels! |
+
+: Complete multi-axis access comparison (`subset`, `slice_xy/xz/yz`, `drill_t`, `overview_2x/4x/8x/16x`) across `bench/results/random_access.parquet`. Notice why `overview_16x` on raw 3D `HDF5`/`Zarr`/`Blosc2` jumps to `65,536x` `decode_amp`: without multi-scale downsampled groups (such as `OME-NGFF` / `OME-Zarr` multiscales!), strided decimation reads the entire cube! {#tbl-ch29-full-matrix}
+
+### Designing Orthogonal Chunk Geometries (`XY` vs. `XZ`/`YZ` vs. `T`)
+
+Consider the fundamental geometry dilemma facing multidimensional array architects (`HDF5`, `Zarr v2/v3`, `TileDB`, `Blosc2 B2ND` [@ch29_blosc2_repo]):
+1. **Suppose your array shape is `(T=64, Y=512, X=512)` (`float32`, `64.0 MiB` raw).** Let chunk shape be $(c_T, c_Y, c_X)$.
+   * For a single 2D map slice at fixed time (`slice_xy`, $1 \times 512 \times 512 = 1.0\text{ MiB}$ requested), the number of chunks decoded is $\lceil 512 / c_Y \rceil \times \lceil 512 / c_X \rceil$, reading $c_T \times 512 \times 512$ pixels -> **$\text{decode\_amp}(XY) = c_T$!** Thus `(1, 512, 512)` frames give `decode_amp(XY) = 1.0`, while our measured `(16, 32, 32)` chunks give `decode_amp(XY) = 16.0` (matching `hdf5_zstd` and `zarr_v3`!).
+   * For a single vertical point time-series (`drill_t`, $64 \times 1 \times 1 = 256\text{ B}$ requested), reading through chunks of size $(c_T, c_Y, c_X)$ decodes $(64 / c_T) \times (c_T c_Y c_X) = 64 c_Y c_X$ pixels -> **$\text{decode\_amp}(T) = c_Y \cdot c_X$!** Plug in `c_Y = 32, c_X = 32` (`16 x 32 x 32`): $32 \times 32 = \mathbf{1,024.0x}$ decode amplification across `4` chunks! Plug in legacy `(1, 512, 512)` spatial tiles, and $\text{decode\_amp}(T)$ explodes to $512 \times 512 = \mathbf{262,144x}$ (`64 MiB` read for `256` bytes!).
+2. **Symmetric Optimization (`Balanced 3D Cubes` + `OME-Zarr Multiscales`):**
+   Look at the product invariant linking orthogonal workloads:
+   $$\text{decode\_amp}(XY) \cdot \text{decode\_amp}(T) = c_T \cdot c_Y \cdot c_X = V_{\text{chunk}}.$$
+   Because $\text{decode\_amp}(XY) \times \text{decode\_amp}(T)$ equals the **compressed/uncompressed chunk volume $V_{\text{chunk}}$**, no chunk shape can make *both* $XY$ and $T$ amplification equal `1.0` simultaneously! Instead, minimizing worst-case amplification $\max(c_T, c_Y c_X)$ chooses **small balanced inner chunks**—e.g., `(16, 32, 32)` (`16,384` floats = `64 KiB` raw) or `(32, 32, 32)` (`128 KiB`), which `Zarr v3 sharding_indexed` packs safely inside `16--64 MiB` S3 shard objects without triggering millions of cloud objects! And adding **explicit multiscales pyramids (`2x, 4x, 8x, 16x` OME-Zarr / COG IFDs)** eliminates the `256x--65,536x` `overview_16x` disaster cleanly across both 2D and 3D pipelines.
+
+### Step-by-Step Guide to Eliminating Subset Amplification in Production
+
+* **Step 1 — Enforce Power-of-Two Tile/Chunk Alignment (`256^2` or `512^2` in 2D):** Align web slippy-map viewports cleanly with GeoTIFF/COG tiles (`BLOCKSIZE=256` or `512`), guaranteeing `decode_amp = 1.0` instead of `4.0` boundary straddling on every tile request.
+* **Step 2 — Always Generate Overview Pyramids (`gdaladdo` / `FORMAT=COG` / `OME-Zarr`):** Never serve full-resolution `TIFF`, `HDF5`, or `Zarr` arrays into zoomed-out viewers; internal COG pyramids hold `overview_4x` at `read_amp = 0.719--0.844` (`2` GETs) instead of `9.97x--256x`.
+* **Step 3 — Dual-Store Only When Queries Are Strictly Polarized:** If an archive handles 10,000x/day `XY` satellite tile serving *and* 10,000x/day 50-year single-pixel `drill_t` climate extractions, storing **both** a spatial-chunked view (`1, 512, 512`) and a temporal-chunked view (`all_T, 16, 16`) doubles raw storage cost once (`2x`) to eliminate `863x` continuous I/O amplification forever (`Chapter 41`).
+
+### Deep Anatomy of Container Index Lookups (`TIFF IFD` vs. `HDF5 B-Tree` vs. `Zarr` vs. `JP2K Packets`)
+
+Why do identical `(256 x 256)` queries show radically different latency profiles (`1.34 ms` `cog_lerc_zstd`, `5.06 ms` `hdf5_zstd`, `43.29 ms` `zarr_v2`, `48.86 ms` `jp2k_53_lrcp` on `overview_4x`) even on local NVMe storage? Every container resolves logical pixel coordinates `(z, y, x)` to physical compressed byte intervals `(offset, length)` through a fundamentally different on-disk index structure:
+
+1. **Flat Array Lookups in `TIFF` & `COG` (`TileOffsets` / `TileByteCounts`):**
+   Every Image File Directory (`IFD`) stores two flat `uint32` or `uint64` (`BigTIFF`) lookup arrays indexed arithmetically by `tile_idx = (y // TileLength) * tiles_across + (x // TileWidth)`. Computing a byte offset takes $O(1)$ arithmetic (`1` array lookup!), and `COG` guarantees all IFDs plus both offset arrays sit contiguously at byte `0` for `1`-shot prefetch (`Chapter 31`).
+2. **Hierarchical `v1`/`v2` B-Trees in `HDF5` / `NetCDF-4`:**
+   Because `HDF5` supports arbitrary incremental dataset appends along unlimited dimensions (`t = 0, 1, 2, ...`), chunk coordinates map through multi-level B-trees inside the single `.h5` file [@ch29_hdf5_spec]. Locally on warm OS page cache, `h5py` C lookups finish in **`0.23--5.06 ms`** (`hdf5_bitshuffle` `drill_t` / `slice_xy` in @tbl-ch29-full-matrix); over high-latency HTTP object stores, chasing scattered B-tree internal nodes serializes multiple dependent round trips unless virtualized (`Kerchunk`).
+3. **Stateless Key Hashing in `Zarr v2` vs. Binary Suffix Indexes in `Zarr v3` Sharding:**
+   * **`Zarr v2` [@ch29_zarr_v3]:** Eliminates central index trees completely by addressing chunks directly as filesystem paths or object keys (`0.0.0`, `0/1/2`). While ideal for massively parallel writes across distributed clusters (`1,000` writers touching disjoint tiles with zero lock contention!), traversing per-chunk OS metadata files + Python asyncio loop scheduling costs `~40--44 ms` locally for multi-chunk `crop_256` and `slice_xy` probes in @tbl-ch29-full-matrix.
+   * **`Zarr v3 sharding_indexed` (`ZEP 2`) [@ch29_zarr_sharding]:** Packs hundreds or thousands of inner sub-chunks into one outer shard file (`c_outer`), placing a compact binary `(offset, nbytes)` table at the tail (`index_location="end"`). Empty chunks marked `(2^64-1, 2^64-1)` resolve in zero I/O, while reading `drill_t` touches only the needed inner sub-chunks inside the shard once chunk alignment fits the query!
+4. **Progression-Ordered Codestream Packets in `JPEG 2000` & `HTJ2K` (`RLCP` vs. `LRCP`):**
+   Notice a subtle danger documented right in @tbl-ch29-summary: `jp2k_53_lrcp` (`OpenJPEG`) encoded files in **`LRCP` (Layer-Resolution-Component-Position)** progression rather than `RLCP` or `RPCL` (Resolution-first!). In `LRCP`, coarse low-resolution packets (`LL_2` needed for `overview_4x`) sit interleaved inside Layer 0..L across the codestream alongside high-resolution details, forcing `read_amp = 10.14` on `overview_4x`, `40.56` on `overview_8x`, and `162.24` on `overview_16x` even though OpenJPEG only allocates and outputs the low-res pixel buffer (`decode_amp = 1.0`)! Always pass progression order **`RLCP`** or **`RPCL`** plus **PLT** (Packet Length, Tile-part header) markers and **`64x64` precincts** (`Chapter 16`) when using `JPEG 2000` or `HTJ2K` for multi-resolution overview serving!
+
+### Quantitative Check: Exact 4-Tile Straddling Math & 3D Pyramid Sizing
+
+Let us verify two essential sizing calculations before finalizing container parameters:
+* **Unaligned Random Crop Waste:** Suppose a web tile server fetches random `256 x 256` user viewports (`q = 256`) from an un-aligned `512 x 512` COG (`C = 512`). Whenever the crop starts at `(x0, y0) = (300, 300)`, `x0 % 512 = 300` and `300 + 256 = 556 > 512`, crossing **both** vertical and horizontal tile boundaries! Instead of decoding `1` `512^2` tile (`4.0x` pixels), GDAL must fetch and decompress **`4` full `512 x 512` tiles (`1,048,576` pixels = `16.0x` `decode_amp`)**! Switching COG block size from `512 x 512` down to `256 x 256` cuts the worst-case unaligned corner penalty from `16.0x` down to `4.0x` (`4` tiles of `256^2`), at only a tiny ~`4x` increase in `TileOffsets` IFD metadata size!
+* **Volumetric `3D` Multiscale Overhead (`OME-Zarr`):** Why did `overview_16x` hit `decode_amp = 65,536.0` (`read_amp = 26,527--39,443`) on `Zarr` and `HDF5` 3D cubes in @tbl-ch29-summary? Because unlike GeoTIFF/COG (`overview_2x..16x` built into `FORMAT=COG`), standard `HDF5` and `Zarr` arrays store *only* Level-0 (`full resolution`) unless an explicit multiscale pyramid group (`level 0 = 64 x 512 x 512`, `level 1 = 32 x 256 x 256`, `level 2 = 16 x 128 x 128`, ...) is materialized! Adding a full `2x` isotropic 3D pyramid increases uncompressed storage by just $\sum_{k=1}^\infty 8^{-k} = 1/7 \approx \mathbf{14.29\%}$—a trivial overhead that turns `65,536x` `overview_16x` amplification cleanly down to **`~1.0x`**!
+
+### Comparative Case Study: Serving a `50 GiB` Continental Sentinel-2 Cube Across Three Query Workloads
+
+Suppose your institute stores a single `50 GiB` (`53.69 GB`) regional Earth-observation cube `(T=40, C=10, Y=8192, X=8192)` in `uint16` (`2` bytes/sample). Three daily client applications share that single archive:
+1. **Web Slippy-Map Browser Viewer (`crop_256` + `overview_8x` on RGB `C=3`):** Needs `256 x 256` tiles at full res and downsampled overviews in `< 50 ms`.
+2. **Regional Agricultural Analytics (`subset`, `1000 x 1000` crop across `10` spectral bands for `1` date):** Needs multi-band `XY` slabs cleanly aligned to spatial tiles.
+3. **50-Point Drought Anomaly Trend (`drill_t`, `40` dates x `10` bands at isolated farm coordinates):** Needs `400` scalars per coordinate across all time steps cleanly.
+
+Evaluate how three candidate storage designs behave using our Phase 3 amplification laws:
+* **Design A — Monolithic `2D` Spatial-Frame `HDF5` (`chunks=(1, 1, 8192, 8192)`):** `crop_256` decodes all `8192^2` pixels per band (**`1,024x` `decode_amp`**!); `drill_t` reads `40 x 10 = 400` entire `128 MiB` slices (**`50.0 GiB` / `53.69 GB` decompressed to extract `800` bytes!**); `overview_8x` fails interactively unless cached downstream.
+* **Design B — Tiled `COG` Stack (`40` scenes x `BLOCKSIZE=512`, `overview 2x..16x`, `COMPRESS=ZSTD`):** `crop_256` and `overview_8x` execute in **`2` HTTP requests** (`read_amp ~ 0.6--0.85`, `< 10 ms` locally); regional `subset` reads cleanly aligned `512 x 512` tiles; yet `drill_t` across `40` separate date files still triggers `40 x 2 = 80` HTTP calls decoding `40` `512x512x10` tiles (`~100+ MiB` decompressed for `800` bytes!).
+* **Design C — Balanced `Zarr v3` Multiscale Pyramid with `sharding_indexed` (`outer=(40, 10, 512, 512)`, `inner=(8, 10, 64, 64)`, `OME-Zarr 2x/4x/8x` groups):** Notice what happens simultaneously! The outer `Zarr v3` shard keeps S3 object count low (`~256` shards across the whole archive!). Web `overview_8x` reads directly from multiscale level `3` (`read_amp < 1.0`); `subset` reads cleanly via coalesced `(8, 10, 64, 64)` inner chunks; and **`drill_t` slashes amplification by `64x` (`5` inner time chunks of `64x64` vs. `512x512` tiles!)** without ever exploding S3 small-object `LIST`/`GET` bills!
+
+### Cache Hierarchy Effects: OS Page Cache vs. `GDAL_CACHEMAX` vs. `Zarr` Chunk Caching
+
+Even when logical `(decode_amp, read_amp)` looks ideal on paper, misconfigured software caches quietly cause **`10x` duplicate decompression** inside multi-threaded tile servers:
+* **`GDAL_CACHEMAX` Exhaustion:** When rendering RGB composites or computing NDVI across `256 x 256` sliding windows inside a `512 x 512` `COG` (`4` output tiles share `1` physical `512x512` `COG` block!), `GDAL`'s default `5%` RAM block cache keeps recently decoded `512 x 512` blocks warm across consecutive tile pulls. If a worker sets `GDAL_CACHEMAX=1` MB intentionally or evicts blocks between requests, every neighbor `256 x 256` read re-fetches and re-decompresses the identical `512 x 512` tile four times (`4x` effective amplification)!
+* **Codec-Choice Sensitivity for Random Access (`HTJ2K` vs. `ZSTD` vs. `LZ4`):** Remember that random-access query latency splits strictly into **I/O fetch time** (`read_amp`) + **CPU block decompression time** (`decode_amp * tile_bytes / dec_mb_s`). Because `decode_amp` multiplies CPU work (`4x` on straddling tiles, `16x--32x` on 3D `XY/XZ` slices), choosing slow high-density codecs (`LZMA` `119 MB/s`, `ZSTD-22`, `OpenJPEG 5/3` `37.7 MB/s`) turns `32x` slice amplification into multi-second query pauses—whereas **`ZSTD-9` (`494 MB/s`)**, **`HTJ2K` (`248 MB/s`)**, or **`Blosc2 LZ4+Shuffle` (`2,432 MB/s`)** absorbs moderate chunk overlap effortlessly!
+
+### Overview Resampling Algorithms & Bandwidth Tradeoffs (`NEAREST` vs. `AVERAGE` vs. `CUBIC`)
+
+Building internal multi-resolution overviews (`2x, 4x, 8x, 16x, 32x`) is mandatory for cloud performance—yet choosing the wrong overview resampling kernel silently corrupts both visual sharpness and compression ratios across pyramid tiers:
+
+| Resampling Method (`gdaladdo` / `-of COG`) | Mathematical Kernel | Ideal Raster Domains | Failure Mode & Compression Impact |
+| :--- | :--- | :--- | :--- |
+| **`NEAREST`** | Exact nearest-neighbor grid sample | Categorical (`NLCD`, QA bitmasks), paletted maps | Preserves discrete integer labels (`0` fabricated classes); slight aliasing shimmer on continuous photos |
+| **`AVERAGE`** | Unweighted arithmetic box mean (`2x2` -> `1` px) | Continuous `uint8` RGB, smooth radiometry, irradiance | **Destroys categorical classes** (`Water 11 + Forest 41 -> 26`); smooths Gaussian noise (`+2x` higher overview compressibility!) |
+| **`MODE`** | Most frequent value in window | Downsampled classification maps needing majority voting | Preserves valid label domain strictly; slightly slower build than `NEAREST` |
+| **`CUBIC` / `LANCZOS`** | Bicubic spline (`4x4`) or `sinc` windowed (`6x6`) | Shaded orthophotos, visual satellite RGB basemaps | **Severe overshoot trap on sharp steps & `DEM` cliffs!** (`< min` / `> max` ringing similar to @fig-ch26-overshoot!) |
+| **`BILINEAR` / `GAUSS`** | `2x2` linear interpolation / Gaussian blur | High-contrast text, crisp SAR/aerial visual previews | Avoids ringing overshoots while damping Nyquist moire patterns smoothly |
+
+: Multi-resolution overview pyramid resampling taxonomy (`GDAL COG` [@ch29_gdal_cog]). Never apply `CUBIC` or `LANCZOS` to `uint8` masks or sharp DEM cliffs bounded by `NoData`. {#tbl-ch29-resampling}
+
+Notice an often-overlooked connection between **overview resampling** and **compression ratio**: `AVERAGE` and `GAUSS` downsampling act as anti-aliasing low-pass filters that suppress sensor shot noise by $1/\sqrt{4} = 0.5\times$ per `2x` level—causing `COG` `4x` and `8x` overviews to compress **`1.5x--3x` tighter than Level-0** (`cog_lerc_zstd` drops to `read_amp = 0.510--0.719`), whereas `NEAREST` preserves full per-pixel high-frequency speckle straight down the pyramid!
+
+### Quantifying `JP2K`/`HTJ2K` Precincts & `PLT` Markers Against Explicit `COG` Pyramids
+
+Suppose you archive a `16,384 x 16,384` `uint16` ortho-mosaic (`512 MiB` uncompressed) and compare two random-access architectures:
+1. **Explicit `COG` (`BLOCKSIZE=512`, `ZSTD` `3:1`, `5` overview levels `2x..32x`):**
+   * Uncompressed storage adds $\approx 33.3\%$ overhead ($\sum_{k=1}^5 4^{-k} = 341/1024$), yielding a total compressed file of `~227 MiB` (`512 * 1.333 / 3.0`).
+   * An `overview_8x` viewport (`256 x 256` output covering `2048 x 2048` native extent) reads strictly `1` precomputed `overview_8x` tile (`512 x 512` compressed `~170 KiB`) in **`2` HTTP requests** (`1` header + `1` payload range) and `~1 ms` CPU decode.
+2. **`HTJ2K` (`T.814`) with `RLCP` + `128 x 128` Precincts + `PLT` Markers [@ch29_itu_t814]:**
+   * With zero separate overview pixels stored, total `3:1` codestream shrinks to **`~171 MiB` (`25%` smaller than `COG`!)**.
+   * Reading the `overview_8x` viewport parses the `PLT` (Packet Length) markers upfront, jumps directly to resolution level `r = 2` (`1/8` scale) packets for the spatial precincts overlapping the query (`read_amp ~ 1.0`, `decode_amp = 1.0`), and stops inverse `DWT` synthesis cleanly three levels short! However, remember @tbl-ch29-summary: **omitting `RLCP`/`RPCL` (falling back to `LRCP` defaults) destroys this benefit completely**, jumping `read_amp` to `10.14` on `4x`, `40.56` on `8x`, and `162.24` on `16x` overviews! Always validate actual codestream progression tags (`kdu_show` / `opj_dump`) in automated ingest tests before relying on wavelet multi-resolution access.
+
+### Handling Irregular Regions, Masked Coastlines & Multi-Polygon Clips
+
+Real-world geospatial users rarely ask for neat axis-aligned squares; they submit **irregular watershed polygons, road corridor buffers, and rotated sensor swaths**. When an analytics engine clips an arbitrary $N$-vertex shapefile polygon against a tiled `COG` or `Zarr v3` shard archive:
+1. **Tight Bounding-Box + Sparse Mask Intersection:** First evaluate the polygon's minimum enclosing axis-aligned bounding box $\mathcal{B} = [x_{\min}, x_{\max}] \times [y_{\min}, y_{\max}]$, then **intersect each tile rectangle $T_{r,c}$ directly with the polygon geometry** before dispatching I/O! For a `45`-degree diagonal river corridor crossing a `16,384 x 16,384` raster (`1,024` tiles of `512 x 512`), $\mathcal{B}$ covers nearly `50%` of the entire raster (`~512` tiles), yet exact per-tile polygon intersection skips empty off-corridor ocean/land blocks completely—reading only **`~45` tiles (`11x` less read amplification!)**.
+2. **Exploiting Constant `NoData` & Empty Shard Sentinels:** Inside `Zarr v3 sharding_indexed`, `TileDB` sparse fragments, and `LERC` constant blocks, tiles sitting wholly inside masked ocean or outside irregular satellite swaths resolve via `0xFFFFFFFFFFFFFFFF` missing-chunk markers or `2`-byte constant-block headers (`~0.003` `read_amp` seen on `gtiff_ccittfax4` / `cog_lerc_zstd` in `random_access.parquet`), eliminating CPU decompression completely across sparse margins (`Chapter 23`).
+3. **Batch Coalesced Prefetching:** When decoding `15` scattered disjoint tiles along a clipped coastline, dispatch all `15` tile reads concurrently (`asyncio` `get_partial_values` in Zarr or `/vsicurl/` multi-range coalescing in GDAL) so latency equals `1` max RTT rather than `15` sequential disk/network stalls! Pairing geometry-aware tile pruning (`bounding box -> exact polygon mask intersection`) with balanced inner chunks and precomputed multiscale overviews cuts interactive analytical latency from seconds down to crisp sub-`50 ms` frame times even over multi-terabyte continental archives.
+
+## 29.5 Media, Hardware & Access (With Required Measurement Caveats) {#sec-ch29-media-hardware}
+
+::: {.callout-warning title="Random-Access Measurement & Amplification Caveats"}
+1. **Asymmetric Definition of `read_amp` (`< 1.0` Is Valid!):** In `random_access.parquet`, `read_amp` divides **compressed bytes read** by **uncompressed requested bytes** (`compressed_bytes_read / uncompressed_bytes_requested`), while `decode_amp = pixels_decoded / pixels_requested >= 1.0`. Whenever aligned `256 x 256` tiles (`decode_amp = 1.0`) compress by `2x`, **`read_amp` drops below `1.0`** (`0.510` for `cog_lerc_zstd`, `0.635` for `cog_zstd`)! Do not interpret `read_amp < 1.0` as measurement error—it directly quantifies net compression savings over the network.
+2. **`JP2OpenJPEGAdapter.read_overview` `decode_amp = 1.0` Caveat:** In `random_access.parquet`, `jp2k_53_lrcp` records `decode_amp = 1.0` on `overview_2x`/`4x`/`8x`/`16x` even while reading `10.14x` (`4x`) up to `162.24x` (`16x`) bytes on `LRCP` codestreams (`read_amp`), because OpenJPEG decodes only the target wavelet resolution level directly (`OVERVIEW_LEVEL`) into the downsampled buffer without expanding full-resolution pixels in RAM. Switching progression order to `RLCP`/`RPCL` cuts `read_amp` down alongside `decode_amp`.
+3. **Why `Zarr` Python `wall_ms` Trails `HDF5` C Library:** Notice `slice_xy` takes `5.06 ms` in C `HDF5` (`h5py`) vs. `40.02 ms` in pure-Python `Zarr v3` async asyncio pipeline orchestration on small metadata calls (`codec` + index reads). Use `Zarr v3` `sharding_indexed` (`blosc` / `zstd` shard buffers) plus batch `get_partial_values` concurrency over cloud stores (`Chapter 31`) to amortize Python async overhead.
+:::
+
+Hardware storage geometry interacts tightly with chunk sizes:
+* **Object Storage (`10--80 ms` TTFB, `Chapter 31`):** Keeping `http_range_requests` at `2` calls (1 header fetch + 1 coalesced tile range) prevents latency explosion; small `64 x 64` tiles force dozens of serial `Range` requests on pan/zoom.
+* **NVMe vs. Magnetic Spinning Disks (`Chapter 30`):** Random `4 KiB` chunk seeks stall HDD read heads (`~100 IOPS`) while high-latency S3 requests charge `$0.0004` per `1,000` `GET`s—making `512 x 512` GeoTIFF/COG tiles (`256 KiB--1 MiB` raw) or `Zarr v3` `16--64 MiB` shards the universal sweet spot.
+
+## 29.6 Failure, Security & Lineage {#sec-ch29-failure-security}
+
+::: {.callout-important title="Operational Pitfalls in Random-Access Pipelines"}
+1. **Unindexed Striped TIFFs Under `/vsicurl/`:** Uploading a non-tiled, strip-oriented or un-pyramided GeoTIFF into cloud object storage disguised as a `.tif` COG link causes web map renderers requesting `256 x 256` tiles at zoom `z=4` to trigger `50--500` sequential `GET` requests or download full gigabyte strips, spiking cloud egress bills (`Chapter 31` & `Chapter 41`). Always verify `COG` layout via `gdalinfo` / `validate_cloud_optimized_geotiff.py`.
+2. **Coordinate Rounding & Tile-Index Overflow:** Unchecked ROI bounds `(xoff + xsize > Width)` or negative slice offsets can trigger out-of-bounds memory reads in custom C tile parsers (`Chapter 36`); clamp request rectangles against dataset `(Width, Height, Time)` bounds before submitting byte-range requests.
+3. **Resampling Distortion Inside Overview Pyramids:** Built-in COG `AVERAGE` overviews average continuous terrain elevations smoothly—yet silently **fabricate invalid classes** on categorical land-cover (`NLCD`) or `NoData`-adjacent masks! Always specify **`NEAREST` resampling** when building overviews for discrete labels, quality-assurance bitmasks, and categorical rasters (`Chapter 24`).
+:::
+
+## 29.7 Try It Yourself {#sec-ch29-try-it}
+
+Run [`code/ch29/subset_amplification_demo.py`](../../code/ch29/subset_amplification_demo.py) and its unit test suite [`code/ch29/test_ch29.py`](../../code/ch29/test_ch29.py) to instrument exact compressed byte reads with `ByteCountingStore` across 2D full-strip TIFF, aligned and straddling `256 x 256` tiled TIFF crops, GeoTIFF `8x` COG overviews, whole-codestream `HTJ2K` baselines, and 3D `(128, 64, 64)` Zarr `XY`/`XZ`/`T` chunk tradeoffs:
+
+```bash
+.venv/bin/python code/ch29/subset_amplification_demo.py
+.venv/bin/pytest -v code/ch29/test_ch29.py
+```
+
+Look closely at the Zarr 3D comparison output: compare `Zarr v2` XY-slab chunks `(1, 64, 64)` vs. isotropic `(16, 16, 16)` vs. `Zarr v3` sharding (`outer=(64, 64, 64)`, `inner=(16, 16, 16)`), and verify how `Zarr v3` sharding preserves `16^3` random-access read amplification without bloating file counts (`8` shard files vs. `32` or `128` unsharded chunk files). Experimenting interactively with tile alignments, boundary straddling offsets, and multi-dimensional chunk geometries gives you quantitative intuition for designing container layouts before ingesting terabytes of multidimensional observations into shared research storage, ensuring that neither interactive map viewers nor time-series climate scripts pay unnecessary `100x` read or decode penalties across multi-user archives.
+
+## 29.8 Key Takeaways {#sec-ch29-takeaways}
+
+* **Always separate `read_amp` (`bytes_read / raw_bytes_requested`) from `decode_amp` (`pixels_decoded / pixels_requested`):** Tight tile compression drives `read_amp` below `1.0` (`0.510` on `cog_lerc_zstd`), whereas straddling chunk corners (`4x`--`8x`) or missing overviews (`256x`--`65,536x`) inflate wasted work geometrically.
+* **Chunk shape dictates multi-dimensional random-access viability:** Unbalanced spatial-frame chunking triggers **`863x` `read_amp` and `1,024x` `decode_amp`** on 1D time-series drills (`drill_t`) in `HDF5` and `Zarr`; use balanced 3D chunks or `Zarr v3 sharding_indexed` whenever mixed `XY` and `T` access coexists.
+* **Precomputed COG pyramids (`overview_2x..16x`) eliminate zoom-out I/O cliffs:** `cog_lerc_zstd` keeps `overview_4x` at `read_amp = 0.719`, `decode_amp = 1.0`, and `2` HTTP `Range` calls, vs. `9.97x` (`decode_amp=16.0`, climbing to `39.9x` / `64.0` on `overview_8x`) on pyramid-free `gtiff_zstd_9`.
+* **Wavelet progression order governs partial-resolution efficiency:** Use `RLCP` or `RPCL` rather than `LRCP` when serving multi-resolution `JPEG 2000`/`HTJ2K` overviews from byte ranges.
+
+## 29.9 Exercises {#sec-ch29-exercises}
+
+### Novice
+
+1. **Aligned vs. Straddling 2D Crop Amplification:** A `4096 x 4096` `uint16` raster uses `512 x 512` GeoTIFF tiles compressed `3.0x` with `ZSTD`. Compute `decode_amp` and `read_amp` for a `256 x 256` query sitting (a) strictly inside one tile, and (b) centered directly on a 4-tile intersection vertex.
+2. **Overview Storage Overhead Proof:** Prove that an infinite dyadic `2x` overview pyramid (`1/2`, `1/4`, `1/8`, ...) adds exactly $1/3$ (`33.33%`) uncompressed pixel overhead in 2D and only $1/7$ (`14.29%`) in 3D isotropic volumes.
+
+### Intermediate
+
+3. **Chunk-Shape Optimization Problem:** You manage a `(365, 1024, 1024)` `float32` daily climate grid (`1.43 GiB` raw). Workload mix is `70%` single-day `XY` maps and `30%` full-year `T` time-series point drills. Compare total bytes decoded across a balanced 1,000-query workload for chunks `(1, 512, 512)`, `(365, 32, 32)`, and `(32, 128, 128)` (assuming `2.0x` compression), and verify experimentally using `Zarr v3` in `code/ch29/subset_amplification_demo.py`.
+4. **Wavelet Progression Benchmark (`LRCP` vs. `RLCP`):** Modify `code/ch29/subset_amplification_demo.py` to generate two `HTJ2K`/`OpenJPEG` lossless codestreams—one `LRCP`, one `RLCP`—and measure exact bytes read from file offset `0` required to extract a `4x` reduced overview (`LL_2`).
+
+### Expert
+
+5. **`Zarr v3` Sharding Outer/Inner Tuning:** Using `zarr.codecs.ShardingCodec` in Python, benchmark 4 `(outer_shard, inner_chunk)` geometries on a `(64, 512, 512)` array across `slice_xy`, `slice_xz`, `drill_t`, and `overview_8x`, recording `get_calls`, `bytes_read`, and `wall_ms` with `ByteCountingStore`. Recommend one optimal configuration for an S3 bucket billing `$0.0004 / 1,000` `GET`s + `$0.09 / GB` egress (`Chapter 31`).
+6. **Multidimensional Hilbert / Z-Order Chunk Indexing:** Discuss when Morton (Z-order) space-filling curves inside irregular sparse voxel grids (`OpenVDB`/`TileDB`) outperform rectangular stride-aligned chunks for arbitrary tilted planar slices (`slice` at `45 deg`), and prototype a 2D quadtree range-lookup counter measuring touched tiles vs. regular `256 x 256` grids.
+
+## 29.10 References {#sec-ch29-references}
+
+Primary container specifications, cloud-raster tiling standards, multidimensional array chunking systems (`HDF5`, `NetCDF-4`, `Zarr v3`, `ZEP 2`, `Blosc2 B2ND`), and wavelet multi-resolution standards (`JPEG 2000`, `HTJ2K`, `OpenJPEG`, `OpenJPH`, `OGC COG`) cited across Chapter 29's read and decode amplification analyses are listed below:
+
+::: {#refs}
+:::

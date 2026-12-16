@@ -1,0 +1,272 @@
+---
+title: "Chapter 25: Lossless and Near-Lossless Benchmark Analysis"
+subtitle: "Part VI — Empirical Benchmark Design, Evaluation, and Language Impacts"
+---
+
+**In this chapter.** Lossless compression never changes a single pixel bit, yet choosing the wrong lossless codec routinely costs 10x in storage footprint or 50x in decode CPU time. Using the deterministic Phase 3 dataset measured across 80 codecs and 50 diverse arrays (`bench/results/bench_results.parquet`, 3,736 rows total and 1,750 single-threaded lossless rows), this chapter teaches Track A--E readers how to read speed-versus-ratio Pareto frontiers without getting fooled by data-type mixes, thread-count confusion, or container overhead. We start with an intuitive buyer's-dilemma framing, work through concrete `uint8`, `int16`, and `float32` winner tables by hand, formalize multi-objective Pareto dominance and Amdahl thread scaling, examine predictor and shuffle gains across IEEE-754 floating-point layouts, and surface hard empirical caveats (worker-process memory accounting, disabled `perf` counters, and compression-level diminishing returns) so production teams select the right lossless codec from measured evidence.
+
+## 25.1 Core Intuition: Reading Speed-vs-Ratio Pareto Frontiers {#sec-ch25-intuition}
+
+Imagine you manage an environmental satellite archive ingesting 50 terabytes per week across cloud object storage and local compute nodes. Three engineers walk into your office on Monday morning, each holding a single benchmark slide claiming they found the "best lossless compressor":
+
+* **Engineer 1 (Ratio-Only)** shows a test on `1`-bit CAD line drawings where `GTiff CCITT Group 4` achieved **367:1** compression (`0.022 bpp`). She argues you should convert your entire archive to CCITT fax compression.
+* **Engineer 2 (Throughput-Only)** shows `Blosc2 LZ4 + Noshuffle` decoding a `float32` array at **3,541 MB/s**---more than three times faster than reading an uncompressed GeoTIFF strip (`gtiff_none`, `1,187 MB/s`) because smaller compressed buffers fit cleanly inside L3 cache.
+* **Engineer 3 (Real-World Multi-Type)** shows that `LZ4 Noshuffle` gets **1.000x** compression (`32.000 bpp`, literally zero reduction!) on smooth `float32` terrain fields, while `CCITT4` refuses to run on anything except strict `{0, 1}` binary arrays.
+
+Every one of those claims is simultaneously true and deeply misleading if taken out of context. A single scalar "compression winner" does not exist in lossless compression for two structural reasons:
+
+1. **Multi-Objective Tradeoff Space (Pareto Dominance):** Every lossless codec maps an input array to a triple `(compressed_ratio, encode_MB_s, decode_MB_s)`. Codec $A$ *Pareto-dominates* codec $B$ on a given metric slice only if $A$ is at least as good as $B$ on all axes and strictly better on at least one. Across real deployments, optimizing for cold-archive storage cost maximizes `ratio`, optimizing for ML training or tiling servers maximizes `decode_MB_s`, and optimizing for real-time satellite downlinks or sensor ring buffers maximizes `encode_MB_s`.
+2. **Hard Data-Type & Domain Conditioning:** Codecs exploit completely different physical structures. A 2D vertical line-edge run coder (`CCITT Group 4`) achieves 367:1 on black-and-white blueprints yet errors out on floating-point elevation grids. A byte-oriented dictionary (`LZ4`) collapses repeating `uint8` UI tiles (`25x`+) yet gets fooled completely by raw IEEE-754 mantissa jitter unless a byte-shuffle or bit-shuffle preconditioner rearranges exponent bits into contiguous streams first.
+
+::: {.callout-note title="Intuition Check"}
+If you remember only one rule before reading any benchmark scatter plot, remember **Pareto orthogonality**: never combine bi-level masks (`bool`), natural `uint8` pixels, `float32` physical arrays, and multi-thread runs (`4T`) on the same speed-vs-ratio scatter plot without filtering. Stratifying by `(dtype, threads)` first turns an illegible cloud of dots into crystal-clear architectural frontiers.
+:::
+
+## 25.2 Worked Example: Fastest-at-Ratio Winners per Dtype {#sec-ch25-worked}
+
+Let us work step by step through concrete measurements from `bench/results/bench_results.parquet` (profile `full`, `run_id = 20261216T014044Z_5362d8c0`). Before touching a chart, recall how the harness selects its `--profile=full` evaluation slice (also detailed in @sec-ch24-methodology): while `bench/cache/full_corpus/corpus_manifest.json` materializes `71` datasets (`5.61 GiB` uncompressed), `bench/harness/runner.py` deterministically selects up to `8` datasets from `00_synthetic_grid` plus up to `3` representative datasets per domain category (`01..15`), yielding **`50` datasets covering 100% of all 15 categories**. Across those 50 datasets, single-threaded (`threads == 1`) lossless evaluation produces **1,750 measured rows across 62 codecs**.
+
+Suppose you need to recommend one default lossless codec for each of four production pipelines in the exact same infrastructure (`uint8` basemaps, `int16` elevation DEMs, `float32` ocean/weather cubes, and `complex64` radar/wavefields). Let us compute the storage ratio, decode time for a `100 MB` tile (`raw_bytes = 1e8`), and total encode time from the measured single-thread (`1T`) medians:
+
+<!-- bench:query file="bench_results.parquet" filter="codec=='gtiff_zstd_9' and threads==1" metric="ratio" agg="median" expected="4.415" tol="0.01" -->
+<!-- bench:query file="bench_results.parquet" filter="codec=='blosc2_zstd_bitshuffle' and threads==1 and dtype=='float32'" metric="ratio" agg="median" expected="1.523" tol="0.01" -->
+<!-- bench:query file="bench_results.parquet" filter="codec=='blosc2_lz4_shuffle' and threads==1 and dtype=='float32'" metric="dec_mb_s" agg="median" expected="2413.9" tol="1.0" -->
+<!-- bench:query file="bench_results.parquet" filter="codec=='pcodec' and threads==1 and dtype=='float32'" metric="ratio" agg="median" expected="1.737" tol="0.01" -->
+
+1. **`uint8` Maps, UI & Categorical Tiles (`796` rows, `56` codecs):**
+   * *Archive Champion (`webp_lossless`):* Median ratio **`99.90x`** (`0.080 bpp`), encode **`12.64 MB/s`**, decode **`870.71 MB/s`**. A `100 MB` UI/map raster shrinks to **`1.00 MB`**, taking **`7.91 s`** to encode and just **`0.115 s`** to decode! Note why `webp_lossless` appears only on `9` `uint8`/RGB datasets: WebP (`VP8L`, [libwebp](https://github.com/webmproject/libwebp)) strictly targets 8-bit RGB/RGBA imagery and rejects scientific float/int16 cubes.
+   * *Interactive / Geospatial TIFF Workhorse (`png_filter4` vs. `gtiff_zstd_9`):* Across all `14` supported `uint8` GeoTIFF/image datasets, `png_filter4` (Paeth adaptive predictor + RFC 1951 DEFLATE [@ch25_rfc2083; @ch25_rfc1951]) reaches **`40.48x`** median ratio, whereas `gtiff_zstd_9` spans **`18` datasets** (including multi-band stacks) at **`25.03x`**. Across all `47` supported datasets overall, `gtiff_zstd_9` holds a median ratio of **`4.415x`**.
+2. **`int16` Elevation & Medical Volumes (`167` rows, `41` codecs):**
+   * *Dense Scientific Predictor (`pcodec` vs. `htj2k` vs. `blosc2_lz4_shuffle`):* Reversible `htj2k` ([ITU-T T.814](https://www.itu.int/rec/T-REC-T.814/en) [@ch25_itu_t814]) reaches **`7.97x`** median ratio (`CCSDS 122.0` reference **`6.08x`**), while `pcodec` ([Pcodec](https://github.com/pcodec/pcodec) [@ch25_pcodec_repo]) hits **`4.42x`** on arbitrary integer matrices. Meanwhile, when compute throughput dominates over disk space, `blosc2_lz4_shuffle` hits **`2,747.1 MB/s`** decode---reading and uncompressing `100 MB` of `int16` terrain in **`36 ms`** on one CPU core!
+3. **`float32` Climate, Seismic & Astronomical Grids (`470` rows, `37` codecs):**
+   * *Why `LZ4 Noshuffle` Collapses (`1.000x`):* Running `blosc2_lz4_noshuffle` across `15` `float32` arrays produces a median ratio of **`1.000x`** (`32.000 bpp`). Even though `LZ4` scans at **`3,541.4 MB/s`**, adjacent floats differ every 4th byte (`[S+E7, E1+M22..16, M15..8, M7..0]`), breaking byte-aligned LZ77 matches.
+   * *Restoring Structure via Shuffle + Numerical Binning:* Turning on byte-shuffle inside `blosc2_lz4_shuffle` immediately lifts ratio to **`1.368x`** (`23.393 bpp`) at **`2,413.9 MB/s`** decode. Switching the backend from LZ4 to Zstandard + bitshuffle (`blosc2_zstd_bitshuffle`, `RFC 8878` [@ch25_rfc8878] + `c-blosc2` [@ch25_blosc2_repo]) lifts `float32` median ratio to **`1.523x`** (`21.017 bpp`) at **`1,378.7 MB/s`** decode. Finally, `pcodec` (`Pco` numerical binning + 4-way interleaved `tANS` [@ch25_pcodec_repo]) pushes `float32` median ratio further to **`1.737x`** (`18.468 bpp`) while keeping decode speed above **`1,124 MB/s`**. (Specialized FITS byte-shuffled `fits_gzip_2` achieves `2.99x` on the subset of astronomy/float tiles where it applies, though at slower `DEFLATE` speeds.)
+4. **`complex64` SAR SLC & Spectral Wavefields (`32` rows, `23` codecs):**
+   * `blosc2_zstd_bitshuffle` leads (`3.56x` median across supported structured + synthetic complex tiles, though on pure Gaussian SAR I/Q echoes ratio approaches `~1.0x`), closely followed by `gtiff_zstd_9` (`3.50x`) and `zarr_v3_sharded` (`3.35x`).
+
+::: {.callout-tip title="Bits on the Wire: Why `PREDICTOR` and Shuffle Are Never Free"}
+Why did `blosc2_lz4_noshuffle` decode `float32` arrays at `3,541 MB/s` while `blosc2_lz4_bitshuffle` decoded at `1,930 MB/s`? Every byte-level or bit-level preconditioner (`TIFF PREDICTOR=2`, `PREDICTOR=3`, `Blosc SHUFFLE`, `BITSHUFFLE`) injects an extra linear memory pass over all $N$ bytes *after* entropy decoding! When compression ratio exceeds `1.4x`, saving compressed I/O + entropy branches pays back the SIMD shuffle cost; when data is near-incompressible white noise (`ratio ~ 1.0x`), shuffling burns pure CPU cycles for zero space gain.
+:::
+
+## 25.3 Deep Technical Foundations: Pareto Dominance, Predictors & Parallel Amdahl Limits [*] {#sec-ch25-theory}
+
+Let $\mathcal{C}$ denote the finite set of lossless codecs evaluated on slice $S = (\text{dtype}, \text{domain}, \text{threads})$. Each execution returns an empirical vector $\mathbf{v}(c) = (R(c),\, v_{\text{enc}}(c),\, v_{\text{dec}}(c))$ consisting of compression ratio $R = B_{\text{raw}} / B_{\text{comp}}$ and decimal throughput rates $v = (B_{\text{raw}} / 10^6) / t_{\text{med}}$ in $\text{MB/s}$ (never mixed with IEC $\text{MiB/s}$). Note carefully why `bench/harness/runner.py` summarizes runtime using **median and Interquartile Range (IQR)** over repeated warmup + timed iterations: OS page-fault jitter or background interrupts create heavily right-skewed latency tails that distort arithmetic means, whereas sample medians isolate steady-state L2/L3/DRAM kernel performance.
+
+### Two-Dimensional Speed-vs-Ratio Pareto Frontier
+
+Focusing on read-heavy analytical pipelines (`Ratio` vs. `Decode Throughput`), codec $c^\star \in \mathcal{C}$ lies on the non-dominated **Pareto frontier** $\mathcal{P}(S)$ if and only if there exists no competing codec $c' \in \mathcal{C}$ such that:
+$$R(c') \ge R(c^\star) \quad \text{and} \quad v_{\text{dec}}(c') \ge v_{\text{dec}}(c^\star),$$
+with strict inequality on at least one coordinate. Plotting $(v_{\text{dec}}, R)$ on log-log axes transforms constant-time-times-space tradeoffs into straight diagonal contours and immediately exposes **strictly dominated codecs**—implementations that are *both* larger on disk and slower to decode than an available drop-in replacement.
+
+In our `--profile=full` GeoTIFF ecosystem measurements (`1T` across all `40–47` shared TIFF-compatible datasets):
+* **`gtiff_packbits`** (`0.992x` median ratio, `736.0 MB/s` decode) is **strictly dominated** simultaneously by `gtiff_none` (`1.000x`, `925.4 MB/s`) on uncompressed speed *and* by `gtiff_zstd_1` (`3.754x`, `518.2 MB/s`) on storage ratio!
+* **`gtiff_lzw`** (`1.623x` ratio, `83.8 MB/s` enc, `288.3 MB/s` dec) is **strictly dominated** by `gtiff_zstd_1` (`3.754x` ratio, `329.9 MB/s` enc, `518.2 MB/s` dec) on every single axis (`ratio`, `encode`, and `decode`)!
+* **`gtiff_deflate`** (`3.352x` ratio, `72.5 MB/s` enc, `334.6 MB/s` dec) is outperformed by `gtiff_zstd_9` (`4.415x` ratio, `160.0 MB/s` enc, `494.5 MB/s` dec) across all three measured metrics, surviving mainly where legacy GIS readers lack Zstandard (`TIFF COMPRESSION=50000`) support.
+
+### Amdahl's Law & Paired Thread-Scaling Measurement
+
+For multi-core CPUs running at $T$ threads ($T = 4$ vs. $T = 1$), idealized speedup follows Amdahl's Law:
+$$S(T) = \frac{1}{(1 - p_{\text{par}}) + \frac{p_{\text{par}}}{T} + \tau_{\text{sync}}(T)},$$
+where $p_{\text{par}} \in [0, 1]$ is the fraction of codec execution partitioned across independent tiles/chunks (`GDAL NUM_THREADS=4`, `Blosc2 nthreads=4`, `libjxl` worker pool) and $\tau_{\text{sync}}(T)$ captures thread-pool wakeups, mutex contention, and GDAL global raster buffer assembly overhead.
+
+Crucially, computing an aggregate ratio of medians (`median(T4) / median(T1)`) across mismatched dataset subsets creates severe selection bias if a codec only completed `4T` on faster/larger tiles or if `mode_cfg` JSON strings embed `"threads": 4`. In `figures/make_figures.py` (`_plot_thread_scaling()`), we eliminate this pitfall by stripping `"threads"` from `mode_cfg` and inner-joining on `(dataset_id, codec, mode_base)` *before* computing per-pair ratios $v_4 / v_1$ and taking the paired median!
+
+## 25.4 Benchmark Spotlight: Complete Lossless Empirical Findings {#sec-ch25-benchmark}
+
+@fig-ch25-lossless-pareto displays a pooled single-threaded (`threads == 1`, `mode == lossless`) scatter overview of median encode throughput (`enc_mb_s`) versus median compression ratio across the top `18` broad-coverage lossless codecs (`n_ds >= 10`); see @tbl-ch25-general-1t and @tbl-ch25-float32-blosc for per-dtype (`uint8`, `int16`, `uint16`, `float32`) stratification and decode speeds.
+
+![Pooled single-threaded lossless compression ratio versus median encode throughput (`bench/results/bench_results.parquet`, `--profile=full`, `threads=1`) across the top `18` broad-coverage codecs (`n_ds >= 10`). Stratification by data type and decode speeds appear in @tbl-ch25-general-1t and @tbl-ch25-float32-blosc.](../../figures/ch25/lossless_pareto.svg){#fig-ch25-lossless-pareto}
+
+### Key Cross-Codec Measurements (`bench_results.parquet`, `1T`)
+
+@tbl-ch25-general-1t aggregates the key single-threaded (`threads == 1`) lossless measurements across the `--profile=full` corpus (`run_id = 20261216T014044Z_5362d8c0`), alongside representative specialist codecs:
+
+<!-- bench:query file="bench_results.parquet" filter="codec=='gtiff_ccittfax4' and threads==1" metric="ratio" agg="median" expected="367.181" tol="0.05" -->
+<!-- bench:query file="bench_results.parquet" filter="codec=='png_filter4' and threads==1 and dtype=='uint8'" metric="ratio" agg="median" expected="40.482" tol="0.05" -->
+<!-- bench:query file="bench_results.parquet" filter="codec=='gtiff_zstd_9' and threads==1 and dtype=='uint8'" metric="ratio" agg="median" expected="25.028" tol="0.05" -->
+<!-- bench:query file="bench_results.parquet" filter="codec=='qoi' and threads==1" metric="enc_mb_s" agg="median" expected="991.19" tol="0.5" -->
+<!-- bench:query file="bench_results.parquet" filter="codec=='blosc2_lz4_noshuffle' and threads==1 and dtype=='float32'" metric="ratio" agg="median" expected="1.000" tol="0.005" -->
+
+| Codec | Supported Rows ($n$) | Median Ratio (`x`) | Median `bpp` | Encode (`MB/s`) | Decode (`MB/s`) | Architectural Role |
+| :--- | :---: | :---: | :---: | :---: | :---: | :--- |
+| **`gtiff_ccittfax4`** | `1` (`bool`) | `367.181` | `0.022` | `437.57` | `1,456.73` | Specialist 1-bit bi-level CAD/doc T.6 fax [@ch25_itu_t6] |
+| **`webp_lossless`** | `9` (`uint8`) | `99.896` | `0.080` | `12.64` | `870.71` | Asymmetric web UI/RGB archive (`VP8L` [@ch25_libwebp_repo]) |
+| **`png_filter4`** | `16` (`uint8`/16) | `36.044` | `0.222` | `155.81` | `446.71` | Portable filtered raster (`RFC 2083` [@ch25_rfc2083]) |
+| **`qoi`** | `10` (`uint8` RGB/A) | `19.950` | `0.402` | `991.19` | `1,333.00` | Ultra-simple fast symmetric RGB/RGBA [@ch25_qoi_repo] |
+| **`jpegls`** | `15` | `19.229` | `0.416` | `251.23` | `370.45` | `LOCO-I` medical/continuous-tone [@ch25_itu_t87] |
+| **`jxl_modular`** | `22` | `9.075` | `0.882` | `9.32` | `43.96` | Highest-density continuous-tone modular (`libjxl` [@ch25_libjxl_repo]) |
+| **`jp2k_53_lrcp`** | `23` | `5.948` | `1.345` | `34.49` | `37.74` | Progressive wavelet reversible `5/3` DWT |
+| **`gtiff_lzma`** | `35` | `5.197` | `4.019` | `4.24` | `118.74` | Maximum dictionary cold-archive TIFF (`78x` slower enc than Zstd-1; `76x` matched) |
+| **`gtiff_zstd_9`** | `47` | `4.415` | `6.214` | `159.97` | `494.47` | Balanced geospatial TIFF default [@ch25_gdal_gtiff; @ch25_rfc8878] |
+| **`gtiff_zstd_22`** | `35` | `3.981` | `4.681` | `2.23` | `438.73` | Ultra-slow `ZSTD` level 22 (`72x` slower enc than lvl 9 on matched slices) |
+| **`gtiff_zstd_1`** | `47` | `3.754` | `7.290` | `329.86` | `518.15` | Fast streaming GeoTIFF ingest (`2x` enc speed of lvl 9) |
+| **`gtiff_deflate`** | `47` | `3.352` | `7.045` | `72.54` | `334.62` | Legacy zlib GeoTIFF baseline |
+| **`blosc2_zstd_shuffle`** | `43` | `3.186` | `6.419` | `113.12` | `1,691.09` | High-speed byte-shuffled array cache [@ch25_blosc2_repo] |
+| **`blosc2_zstd_bitshuffle`** | `50` | `2.919` | `6.085` | `139.01` | `1,492.60` | Universal all-50-dataset scientific array container |
+| **`htj2k`** | `27` | `2.702` | `5.393` | `156.89` | `247.68` | Fast FBCOT wavelet (`6.6x` faster decode than OpenJPEG 5/3!) |
+| **`pcodec`** | `28` | `2.395` | `12.701` | `109.85` | `976.51` | Numeric bin-`tANS` specialist (`1.737x` leader on `float32` [@ch25_pcodec_repo]) |
+| **`blosc2_lz4_shuffle`** | `43` | `2.321` | `8.002` | `760.26` | `2,432.40` | DRAM-bandwidth-class SIMD shuffle + LZ4 |
+| **`gtiff_lzw`** | `47` | `1.623` | `9.293` | `83.78` | `288.26` | Legacy TIFF (`PREDICTOR` helps; strictly beaten by `zstd_1` [@ch25_tiff6]) |
+| **`gtiff_none`** | `47` | `1.000` | `16.003` | `542.79` | `925.39` | Uncompressed GeoTIFF strip/tile baseline |
+| **`gtiff_packbits`** | `40` | `0.992` | `16.122` | `186.38` | `735.97` | Dominated baseline RLE (actually expands median array by `0.8%`!) |
+
+: Representative single-threaded (`threads == 1`) lossless performance across `--profile=full` (`bench/results/bench_results.parquet`). Note row counts `n` differ because codecs support different `(dtype, band)` contracts, so always compare codecs on matched dtypes (`float32` vs. `uint8`). {#tbl-ch25-general-1t}
+
+Look closely at three non-obvious discoveries in @tbl-ch25-general-1t and the `domain` aggregates:
+
+1. **The Domain Entropy Dynamic Range Exceeds `130x`:** Across all 15 corpus domains, lossless median ratio spans from **`1.075x`** on `01_noise_suite` and **`1.110x`** on `05_geophysical_insar` wrapped phase up to **`15.83x`** on `08_ui_screenshots`, **`28.41x`** on `13_vector_roads`, **`46.08x`** on `12_maps_charts_weather`, and **`147.07x`** on `11_cad_blueprints`. Reporting a single global "compression ratio" without domain breakdown is meaningless!
+2. **`ZSTD` Level 9 Beats Level 22 on Throughput by `72x`:** Notice how `gtiff_zstd_9` (`47` datasets, median `4.415x`) spans the broader dataset cohort including larger tiles, while on matched arrays **`gtiff_zstd_22`** (`35` datasets) trades a **`71.7x` encoding wall-clock penalty** (`2.23 MB/s` vs. `159.97 MB/s`) for minor archival size trimming while decoding at virtually identical speed (`438.73 MB/s` vs. `494.47 MB/s`).
+3. **`HTJ2K` Delivers on its High-Throughput Promise:** On lossless reversible `5/3` coding (`jp2k_53_lrcp` vs. `htj2k`), `OpenJPH` (`htj2k` [@ch25_itu_t814]) encodes **`4.5x`** faster (`156.9` vs. `34.5 MB/s`) and decodes **`6.6x`** faster (`247.7` vs. `37.7 MB/s`) than classical EBCOT `OpenJPEG`.
+
+### Complete 15-Domain & Floating-Point Preconditioner Breakdown (`1T`)
+
+Why do lossless rankings invert so dramatically between synthetic UI frames and scientific arrays? @tbl-ch25-float32-blosc isolates all nine `Blosc2` preconditioner-plus-codec combinations alongside `pcodec`, `gtiff_zstd_9`, `zarr_v3_sharded`, and `gtiff_none` strictly across matched `float32` single-threaded runs (`bench_results.parquet`):
+
+| `float32` Codec (`1T`) | Rows ($n$) | Median Ratio (`x`) | Median `bpv` | Encode (`MB/s`) | Decode (`MB/s`) | Preconditioner Mechanism |
+| :--- | :---: | :---: | :---: | :---: | :---: | :--- |
+| **`pcodec`** [@ch25_pcodec_repo] | `16` | `1.737` | `18.468` | `121.42` | `1,124.25` | Bin-histogram numerical splitting + interleaved `tANS` |
+| **`blosc2_zstd_bitshuffle`** [@ch25_blosc2_repo] | `16` | `1.523` | `21.017` | `143.17` | `1,378.65` | Bit-plane transpose across 32-bit lanes + `Zstd` |
+| **`blosc2_zstd_shuffle`** | `15` | `1.521` | `21.043` | `90.82` | `1,809.42` | SIMD `4`-byte lane transpose + `Zstd` (`1.31x` faster dec!) |
+| **`blosc2_zlib_shuffle`** | `15` | `1.505` | `21.262` | `64.55` | `758.61` | SIMD byte-shuffle + `zlib` (`DEFLATE`) |
+| **`blosc2_zlib_bitshuffle`** | `15` | `1.498` | `21.366` | `60.18` | `878.86` | Bit-shuffle + `zlib` (`DEFLATE`) |
+| **`blosc2_lz4_bitshuffle`** | `16` | `1.419` | `22.571` | `685.90` | `1,930.35` | Bit-shuffle + ultra-fast `LZ4` |
+| **`blosc2_lz4_shuffle`** | `15` | `1.368` | `23.393` | `709.17` | `2,413.92` | SIMD byte-shuffle + `LZ4` (`3.5x` faster enc than Zstd) |
+| **`zarr_v3_sharded`** | `16` | `1.200` | `26.674` | `75.28` | `392.77` | `Zarr v3` outer shard wrapper overhead on small inner chunks |
+| **`blosc2_zstd_noshuffle`** | `15` | `1.146` | `27.926` | `215.48` | `862.26` | Raw unshuffled bytes + `Zstd` (loses `25%` size!) |
+| **`blosc2_zlib_noshuffle`** | `15` | `1.145` | `27.954` | `48.88` | `314.72` | Raw unshuffled bytes + `zlib` |
+| **`gtiff_zstd_9`** (`PREDICTOR=3`) | `13` | `1.136` | `28.157` | `196.21` | `535.96` | GeoTIFF floating-point byte transpose (`512x512` tiles) |
+| **`blosc2_lz4_noshuffle`** | `15` | `1.000` | `32.000` | `764.16` | `3,541.41` | **Zero compression** (`1.000x`): raw IEEE-754 mantissa jitter breaks byte LZ77 |
+| **`gtiff_none`** | `13` | `1.000` | `32.003` | `723.16` | `1,186.52` | Uncompressed GeoTIFF tile baseline |
+
+: Complete single-threaded (`threads == 1`) `float32` preconditioner comparison across all matching arrays in `bench/results/bench_results.parquet`. Notice that byte-shuffle + `Zstd` (`1,809 MB/s` dec) out-decodes bit-shuffle + `Zstd` (`1,379 MB/s` dec) at practically identical compression ratio (`1.521x` vs. `1.523x`)! {#tbl-ch25-float32-blosc}
+
+Look at three immediate engineering insights buried in @tbl-ch25-float32-blosc:
+1. **Byte-Shuffle Often Beats Bit-Shuffle on `float32` Decode Throughput (`+31%`) at Virtually Identical Ratio:** `blosc2_zstd_shuffle` compresses `float32` arrays to **`1.521x` (`21.043 bpv`)** and decodes at **`1,809.4 MB/s`**, whereas `blosc2_zstd_bitshuffle` gains only `+0.026 bpv` (`1.523x`, `21.017 bpv`) while costing **`-430 MB/s`** on decode (`1,378.7 MB/s`)! Unless arrays exhibit strong sub-byte bit-level sparsity (like boolean flags packed into integers or near-constant high mantissa bits), SIMD `PSHUFB`/`VPSHUFB` byte transposition captures the IEEE-754 sign+exponent correlation cleanly with fewer bit-transpose instructions.
+2. **Never Pair Raw `LZ4` (`noshuffle`) With Unshuffled Floating-Point Arrays:** Look at `blosc2_lz4_noshuffle`: `1.000x` ratio at `3,541 MB/s`. Storing raw arrays unshuffled wastes CPU cycles invoking `LZ4` probes for literally zero byte savings, whereas enabling `shuffle` yields `1.368x` (`27%` smaller arrays) while still decoding at `2.41 GB/s`!
+3. **`Pcodec` (`pco`) Captures Numeric Magnitude Physics Beyond Byte-Shuffling:** Because `Pcodec` [@ch25_pcodec_repo] converts IEEE-754 `float32` payloads into order-preserving integers, bins values around empirical quantiles, and codes residual offsets via interleaved `tANS`, it compresses smooth climate/DEM/ocean fields (`float32` `1.737x`, `uint16` `2.17x`, `int16` `4.42x`) far tighter than general byte compressors (`Zstd` `1.52x`, `gtiff_zstd_9` `1.14x`) while still decoding faster than `1.1 GB/s`.
+
+Next, @tbl-ch25-domains summarizes median single-threaded lossless ratio, encode throughput, and decode throughput across all `16` corpus categories (`00_synthetic_grid` plus `01_noise_suite` through `15_medical_imaging`) inside `bench_results.parquet`:
+
+| Corpus Category | Median Lossless Ratio (`x`) | Median Encode (`MB/s`) | Median Decode (`MB/s`) | Dominant Compression Physics |
+| :--- | :---: | :---: | :---: | :--- |
+| **`11_cad_blueprints`** | `147.065` | `212.43` | `576.69` | Sparse bi-level runs & sharp CAD primitives (`CCITT4`, `Zstd`, `PNG`) |
+| **`12_maps_charts_weather`** | `46.079` | `108.26` | `301.69` | Indexed palette labels, flat fills, radar transparency regions |
+| **`13_vector_roads`** | `28.413` | `82.87` | `275.67` | Thin road masks & background uniform zeros |
+| **`08_ui_screenshots`** | `15.831` | `150.68` | `354.55` | Flat UI chrome, crisp typography, repeating sprite rectangles |
+| **`09_rendered_cgi`** | `14.258` | `101.43` | `318.87` | Smooth Phong/Gouraud shading gradients + background alpha |
+| **`00_synthetic_grid`** | `4.974` | `160.24` | `733.51` | Balanced mix of 101 stress regimes across 7 dtypes + 3D cube |
+| **`06_astronomy_fits`** | `3.208` | `86.10` | `488.97` | Smooth low-flux Poisson sky + isolated bright point sources |
+| **`03_scientific_dtypes`** | `2.454` | `86.29` | `481.37` | Multi-dtype mathematical wavefields + subnormal bit patterns |
+| **`14_ocean_flow_hycom`** | `2.376` | `129.49` | `1,044.32` | Masked `4D` ocean arrays (land-mask `NaN` chunks collapse cleanly!) |
+| **`15_medical_imaging`** | `1.929` | `59.39` | `266.67` | Smooth 12/16-bit CT/MRI tissue planes + sharp bone edges |
+| **`04_elevation_dem`** | `1.751` | `77.89` | `396.48` | Continuous terrain slopes (`PREDICTOR=2/3` & `Pcodec` sensitive) |
+| **`10_temporal_sequences`** | `1.582` | `57.48` | `237.49` | Mixed correlation ($\rho = 0.0..0.99$) volumetric frame stacks |
+| **`02_spectral_cubes`** | `1.359` | `68.85` | `311.52` | `224`-band radiance noise floor + inter-band correlation |
+| **`07_ortho_oblique_sar`** | `1.193` | `53.21` | `231.33` | High-entropy urban aerial texture + Gaussian `complex64` SLC echoes |
+| **`05_geophysical_insar`** | `1.110` | `119.47` | `482.99` | Wrapped $2\pi$ phase discontinuities defeating linear predictors |
+| **`01_noise_suite`** | `1.075` | `47.79` | `243.07` | Incompressible stochastic noise (`white`/`Poisson`/`speckle`) |
+
+: Median single-threaded (`1T`) lossless behavior across all 16 benchmark categories (`bench/results/bench_results.parquet`). Notice how `14_ocean_flow_hycom` achieves the highest median decode speed (`1,044.32 MB/s`) because dense land-mask `NaN` blocks decompress via fast constant-run loops! {#tbl-ch25-domains}
+
+Look closely at the bottom three scientific domains in @tbl-ch25-domains: `01_noise_suite` (`1.075x`), `05_geophysical_insar` (`1.110x`), and `07_ortho_oblique_sar` (`1.193x`). Notice why **`05_geophysical_insar`** barely compresses (`1.110x` lossless!) even though terrain interferograms look visually smooth within single fringes: whenever wrapped phase jumps discontinuously across the $+\pi \to -\pi$ branch cut, spatial finite predictors (`PREDICTOR=2/3`, Paeth, LOCO-I) compute massive $\pm 2\pi$ spike residuals instead of smooth phase increments, flooding entropy tables with uniform floating-point noise! Compressing interferograms losslessly above `1.1x` requires either **unwrapping phase prior to compression** or routing through quantized integer differences modulo $2\pi$ (`Chapter 18` & `Chapter 22`). Conversely, on `06_astronomy_fits` (`3.208x`) and `04_elevation_dem` (`1.751x`), integer quantization and smooth regional autocorrelation preserve substantial lossless predictability (`CCSDS 121.0`, `FITS RICE_1`, `Pcodec`, `HTJ2K 5/3`)—provided no unmitigated sensor Gaussian noise floor dominates the least significant mantissa bits (`BitRound`, `Chapter 22`).
+
+### Selecting Your Optimal Lossless Stack by Operational Constraint
+
+Summarizing the empirical `--profile=full` evidence across all `1,750` lossless `1T` runs yields four clean engineering decision rules (`Chapter 40`):
+
+* **Need maximum archival density on bi-level maps/CAD (`bool`):** Use **`gtiff_ccittfax4`** (`367.2x` median, `1,457 MB/s` decode) inside TIFF/PDF, or `JBIG2` lossless outside GeoTIFF.
+* **Need maximum lossless web/UI density (`uint8` RGBA/RGB):** Choose **`webp_lossless`** (`99.9x` median on UI/map rasters, `871 MB/s` fast decode) or **`jxl_modular`** (`9.08x` across broader photographic/16-bit raster types when higher bit depths are required), falling back to **`png_filter4`** (`36.0x` median, `447 MB/s` decode) for universal browser/tool compatibility and **`qoi`** (`19.95x`, `991 MB/s` encode, `312` LOC) for zero-latency embedded framebuffers.
+* **Need balanced cloud-native geospatial GeoTIFF/COG (`uint8`/`int16`/`uint16`/`float32`):** Standardize on **`gtiff_zstd_9`** (`4.42x` overall median, `160 MB/s` enc, `494 MB/s` dec) with `PREDICTOR=2` (integers) or `PREDICTOR=3` (floats), dropping down to **`gtiff_zstd_1`** (`330 MB/s` enc) for streaming telemetry ingest—and never pay the `72x` encoding penalty of `gtiff_zstd_22` (`2.23 MB/s`) unless writing a cold write-once vault.
+* **Need multi-GB/s in-memory or scientific array throughput (`float32`/`float64`/`complex64`):** Use **`blosc2_lz4_shuffle`** (`2,414 MB/s` decode, `1.37x` ratio) for hot DRAM/L3 compute loops, **`blosc2_zstd_shuffle`** (`1,809 MB/s` decode, `1.52x` ratio) for balanced storage/compute, or **`pcodec`** (`1.74x` float32, `1,124 MB/s` decode) whenever numeric scientific density matters most.
+
+### Deep Walkthrough: Why Integer and Floating-Point Predictors Diverge Across `uint8`, `int16`, and `float64`
+
+To build strong intuition for why *identical* entropy engines (`DEFLATE`, `Zstd`, `LZ4`) vary by `2x--10x` across neighboring datasets, trace how raw sample representations transform before entropy coding:
+
+1. **Uncompressed `float64` Subnormals & Smooth Exponentials (`example_grid_float64`):** IEEE-754 double precision spreads `1` sign bit, `11` exponent bits, and `52` fractional significand bits across `8` bytes per value (`little-endian` in `x86_64`, so byte `0` holds the lowest mantissa noise bits while byte `7` holds sign + top `7` exponent bits!). Without byte shuffling or `PREDICTOR=3`, adjacent array elements step across `8`-byte strides whose least significant bytes bounce pseudorandomly, hiding spatial correlation from sliding-window LZ77 matchers (`blosc2_lz4_noshuffle` stays near `1.0x`). Turning on `PREDICTOR=3` in GeoTIFF (`gtiff_zstd_9`: `5.99x` median across `float64`, `gtiff_lerc_zstd`: `5.94x`) or `BITSHUFFLE` in `Blosc2` (`blosc2_zstd_bitshuffle`: `5.72x` at `2,459 MB/s` decode) groups all sign+exponent bytes (`byte 7` and `byte 6`) consecutively before differencing—collapsing constant or slowly varying exponent bands into long `0x00` runs while isolating residual mantissa entropy into its own high-entropy tail streams!
+2. **Signed `int16` Topography & Two's-Complement Bias:** On `16`-bit signed elevation models and medical CT slices (`int16`, `167` measured rows), smooth gradients produce tiny positive and negative deltas (`-3, -2, -1, 0, +1, +2, +3`). Raw byte-level LZ77 sees completely different two's-complement high bytes (`0xFF` for negative `-1` vs. `0x00` for positive `+1`!). Dedicated numeric codecs avoid this trap cleanly: `JPEG-LS` (`LOCO-I`) maps signed residuals via **Rice zigzag folding** (`0 -> 0, -1 -> 1, +1 -> 2, -2 -> 3, ...`) into small non-negative integers coded by adaptive Golomb-Rice trees (`19.23x` overall median), `HTJ2K` (`7.97x` on `int16`) applies reversible integer `CDF 5/3` lifting in sign-magnitude representation, and `Pcodec` (`4.42x` on `int16`) computes order-preserving modular offsets inside narrow value bins!
+3. **Why `uint32`, `int32`, and `int8` Reveal Unused Upper-Byte Redundancy:** Look at our measured single-threaded medians on integer grids (`bench_results.parquet`): `int8` reaches `32.84x` (`blosc2_zstd_noshuffle`), `int32` hits `6.30x` (`blosc2_zstd_noshuffle`) / `6.24x` (`gtiff_lzma`), and `uint32` reaches `7.35x` (`gtiff_lzma`) / `7.08x` (`blosc2_zstd_shuffle`). Why do `32`-bit integer arrays compress **`4x--7x`** even without exotic wavelets? Real physical measurements stored in `int32`/`uint32` containers rarely span full `32`-bit dynamic ranges (`[-2^31, +2^31-1]`), leaving `2` or `3` upper bytes per element constant (`0x00` or `0xFF`)—which byte-shuffle + `Zstd`/`LZMA` squeezes down to near-zero overhead immediately.
+4. **Why Container Framing Overhead Matters on `256 x 256` vs. `1024 x 1024` Tiles:** Whenever chunk size falls below `64 KiB`, static container headers (TIFF IFD offset arrays, `Zarr v3` shard lookup indexes, `PNG` `IHDR`/`IDAT` CRC trailers, `Pcodec` page-bin metadata) shift from `< 0.1%` overhead up to `1%--5%` of total payload, while preventing dictionary windows (`ZSTD` default `128 KiB--8 MiB`, `DEFLATE` `32 KiB`) from observing long-range 2D row-to-row repetitions (`Chapter 24`). Always verify lossless codec choices on **production chunk dimensions**, never solely on whole-file memory arrays.
+
+### Reconciling Decode Speed Outliers (`gtiff_none` vs. `Blosc2 LZ4`)
+
+Why did `blosc2_lz4_noshuffle` (`3,541 MB/s` on `float32`, `5,556 MB/s` on `bool`) and `blosc2_lz4_shuffle` (`2,414 MB/s` on `float32`, `5,701 MB/s` on `bool`) run **`2x--5x` faster than reading uncompressed `gtiff_none` (`1,187 MB/s` on `float32`, `925 MB/s` overall)**? Three architectural factors explain that counterintuitive speedup cleanly:
+* First, **`gtiff_none`** routes pixels through `GDAL`'s `GTiff` driver, performing GeoTIFF header parsing, band-to-strip/tile buffer translation, GDAL block cache management, and disk filesystem syscalls (`~925--1,187 MB/s`).
+* Second, **`Blosc2`** decodes directly inside memory across tight L2-cache-sized `256 KiB` super-chunks (`c-blosc2` [@ch25_blosc2_repo]) with zero filesystem metadata traversal per tile.
+* Third, on compressible data (`bool`, `int16`, `uint8`), copying `100x` smaller compressed buffers into L2 cache before emitting uncompressed words inside fast vector registers saves DRAM bandwidth relative to fetching uncompressed bytes from main RAM (`Chapter 30` & `Chapter 32`).
+
+### Paired Multi-Thread Scaling (`T4 / T1`)
+
+@fig-ch25-thread-scaling plots paired median encode speedup (`threads == 4` divided by `threads == 1` matched strictly per `(dataset_id, codec, mode_base)`) across the codecs supporting native worker threads in `MULTI_THREAD_CODECS`.
+
+![Paired `4`-thread versus `1`-thread encode speedup (`median(T4 / T1)`) matched per `(dataset_id, codec, mode_base)` across the multi-threaded adapters (`bench/results/bench_results.parquet`). Decode speedups (`0.93x--1.03x`) are reported directly from `bench_results.parquet` in the prose below.](../../figures/ch25/thread_scaling.svg){#fig-ch25-thread-scaling}
+
+<!-- bench:query file="bench_results.parquet" filter="codec=='jxl_modular' and threads==1" metric="enc_mb_s" agg="median" expected="9.323" tol="0.1" -->
+<!-- bench:query file="bench_results.parquet" filter="codec=='jxl_modular' and threads==4" metric="enc_mb_s" agg="median" expected="46.492" tol="0.5" -->
+
+Comparing @fig-ch25-thread-scaling's encode bars against decode throughput in `bench_results.parquet` reveals a sharp **Encode vs. Decode Asymmetry**:
+* **Encode scales smoothly (`1.38x--3.28x` at 4 cores):** Compute-heavy multi-stage encoders scale best (`jxl_modular` paired median **`3.28x`**, `zfp_accuracy` **`2.82x`**, `blosc2_zstd_bitshuffle` **`2.80x`**, `gtiff_deflate` **`2.73x`**, `jxl_vardct` **`2.67x`**). Meanwhile `sperr` (`0.99x`) and `svt_av1` (`1.02x`) exhibit near-flat scaling on tile sizes fitting `256^2`--`1024^2` because OpenMP/thread-pool startup overhead equals or exceeds compute work on medium tiles.
+* **Decode hovers right around `1.00x` (`0.93x--1.03x` across all 14 codecs):** Why do 4 threads barely speed up decode? Two real-world bottlenecks converge: first, `GDAL GTiff` (`NUM_THREADS=4`) historically parallelized compression at write time while reading/decompressing sequentially per strip/tile block in single-band `ReadAsArray` calls (`cog_zstd` `0.95x`, `gtiff_deflate` `0.99x`); second, fast in-memory decompressors (`blosc2_lz4_bitshuffle` at `>2 GB/s`, `0.97x`) already saturate single-socket cache/DRAM allocation bandwidth inside `1` thread, so spawning `3` extra worker threads adds synchronization latency for zero speedup!
+
+## 25.5 Media, Hardware & Access (With Required Measurement Caveats) {#sec-ch25-media-hardware}
+
+::: {.callout-warning title="Benchmark Accounting Caveats (Required When Citing Phase 3 Results)"}
+1. **Worker-Process `peak_rss_mb` (`ru_maxrss`) Caveat:** Do **not** cite `enc_peak_rss_mb` or `dec_peak_rss_mb` from `bench_results.parquet` as isolated per-codec memory consumption! Because `bench/harness/runner.py` executes multiple adapters sequentially inside pooled dataset workers via `resource.getrusage(RUSAGE_SELF).ru_maxrss / 1024` (IEC `MiB`), a worker's high-water mark stays pinned at whichever earlier heavy codec (`libjxl`, `SVT-AV1`, or `64 MiB` cube load) allocated the most pages. For clean per-codec memory footprint (`VmHWM` in IEC `MiB`), always use the subprocess-isolated measurements in **`Chapter 28` (`bench/results/lang_comparison.parquet`)**, where C (`3.16--4.10 MiB`), Rust (`3.85--4.65 MiB`), and Go (`14.48 MiB`) are measured inside fresh OS processes.
+2. **Hardware Performance Counters (`perf`) Disabled:** All `enc_cpu_ins` and `dec_cpu_ins` columns in `bench_results.parquet` are `NULL` because host kernel settings (`kernel.perf_event_paranoid`) block unprivileged `perf stat` instruction counting inside the benchmark environment.
+3. **Decimal `MB/s` & Intentionally Skipped Specialist Adapters:** Every `enc_mb_s` and `dec_mb_s` column in `bench_results.parquet` uses decimal **`10^6` bytes/s** (`raw_bytes / 1e6 / median_seconds`). Two specialist families were intentionally omitted from `--profile=full` execution: `exr_b44` (`float16`-only block compressor excluded on non-`float16` subsets / tiny slice counts) and `sar_baq`/`sar_fdbaq` (`>512 KiB` memory-loop guard in Python reference implementation).
+:::
+
+From a hardware-architecture standpoint, notice what @tbl-ch25-general-1t implies for storage media (`Chapter 30`):
+* On a **1 GbE network (`125 MB/s`) or HDD (`150 MB/s`)**, `gtiff_zstd_9` (`160 MB/s` encode, `494 MB/s` decode, `4.42x` ratio) finishes reading and decompressing a tiled DEM **over `3x` faster** in wall-clock time than reading uncompressed `gtiff_none`, because wire bandwidth is the bottleneck.
+* On a **PCIe 4.0 NVMe SSD (`5,000--7,000 MB/s`) or DDR5 host memory (`40+ GB/s`)**, `gtiff_deflate` (`335 MB/s` 1T decode) bottlenecks CPU cores 15x behind the storage device! To feed NVMe arrays without starving GPUs or analytical pipelines, engines must either select multi-GB/s codecs (`blosc2_lz4_shuffle` `2,432 MB/s`, `blosc2_zstd_shuffle` `1,691 MB/s`) or shard tile reads across parallel worker processes (`Chapter 29` and `Chapter 32`).
+
+## 25.6 Failure, Security & Lineage {#sec-ch25-failure-security}
+
+::: {.callout-important title="Security & Failure Lessons from the Lossless Corpus"}
+1. **The `float64` Subnormal & `-0.0` Preservation Test:** Bit-exact lossless compressors (`gtiff_zstd_9`, `blosc2_zstd_bitshuffle`, `pcodec`) must preserve exact IEEE-754 bit patterns—including `-0.0` (`0x80000000`) vs. `+0.0` (`0x00000000`), subnormals (`1e-42`), and distinct `NaN` payloads—rather than normalizing floats mathematically (`x == y` via NumPy would silently pass `-0.0 == +0.0`!). Always validate lossless round-trips via bytewise `np.array_equal(..., equal_nan=True)` or bitwise `view(np.uint32)` equality (`bench/harness/runner.py`).
+2. **GeoTIFF `PREDICTOR` Misconfiguration Traps:** Applying `PREDICTOR=2` (horizontal integer differencing) directly to `float32`/`float64` bytes instead of `PREDICTOR=3` (floating-point byte transposition + differencing [@ch25_libtiff_repo]) degrades compression because high-order exponent and sign byte carries cross 4-byte boundaries cleanly only when bytes are grouped first. Conversely, applying `PREDICTOR=3` to `uint8` categorical masks triggers `GDAL` fallbacks or size bloat on sharp edges.
+3. **Parser & Memory-Exhaustion Footprint:** Complexity scales attack surface (`Chapter 27` & `Chapter 36`): `qoi` (312 LOC) exposes minimal parser state compared to `libtiff` (52,998 LOC, 14 shared libs) or `libjxl` (89,728 LOC). Isolate untrusted multi-gigapixel lossless uploads inside memory-bounded workers (`GDAL_CACHEMAX`, `PNG` decompressed size caps) regardless of nominal ratio.
+:::
+
+## 25.7 Try It Yourself {#sec-ch25-try-it}
+
+Run the companion benchmark explorer [`code/ch25/lossless_bench_explorer.py`](../../code/ch25/lossless_bench_explorer.py) and its unit tests [`code/ch25/test_ch25.py`](../../code/ch25/test_ch25.py) to verify bit-exact round-trip equality and compute Pareto dominance locally across `TIFF` (`NONE`, `PACKBITS`, `LZW`, `DEFLATE`, `ZSTD` + predictors), `PNG`, `QOI`, `JXL Modular`, `Blosc2`, and `Pcodec`:
+
+```bash
+.venv/bin/python code/ch25/lossless_bench_explorer.py
+.venv/bin/pytest -v code/ch25/test_ch25.py
+```
+
+Inspect how `compute_pareto_frontier()` filters non-dominated `(dec_mb_s, ratio)` points per `dataset`, and extend `bench/results/bench_results.parquet` queries via `pandas` in Python to verify every number in @tbl-ch25-general-1t directly on your own workstation.
+
+## 25.8 Key Takeaways {#sec-ch25-takeaways}
+
+* **Never rank lossless codecs without stratifying by `(dtype, threads)`:** Bi-level `CCITT4` (`367x`), UI `WebP` (`99.9x`), and numeric `Pcodec` (`1.74x` on `float32`) solve disjoint data physics and cannot be compared on pooled corpus medians.
+* **Byte/bit-shuffle preconditions make or break floating-point lossless compression:** Unshuffled `LZ4` drops to `1.000x` on `float32`, whereas `blosc2_lz4_shuffle` delivers `1.368x` at `2,414 MB/s` and `pcodec` lifts density to `1.737x` at `>1.1 GB/s`.
+* **Modern `ZSTD` (`gtiff_zstd_1` and `gtiff_zstd_9`) strictly dominates `PackBits` and `LZW` (`TIFF` legacy):** It yields 2.3x--2.7x higher compression ratios *and* faster encode/decode speeds on matching datasets.
+* **Avoid `zstd_22` and `lzma` outside write-once cold archives:** Level `22` costs `72x` more encode time than level `9` (`2.23` vs. `160 MB/s`) with negligible real-world ratio gains; `LZMA` drops to `4.24 MB/s` encode and `119 MB/s` decode.
+* **Audit measurement methodology before quoting numbers:** Respect the worker `ru_maxrss` caveat in `bench_results.parquet` (prefer `Ch 28` subprocess `VmHWM`), verify paired `(dataset_id, codec, mode_base)` joins for thread scaling, and keep decimal `MB/s` distinct from IEC `MiB`.
+
+## 25.9 Exercises {#sec-ch25-exercises}
+
+### Novice
+
+1. **Compute Wall-Clock Archive Time:** Using @tbl-ch25-general-1t, compute the total encode and decode CPU time required to compress and later serve a `10 GB` ($10^{10}$ bytes) `float32` ocean velocity archive using (a) `gtiff_zstd_1`, (b) `gtiff_zstd_22`, and (c) `blosc2_zstd_bitshuffle` (`1.523x`, `143.2 MB/s` enc, `1,378.7 MB/s` dec on `float32`). At `$0.023 / GB-month` S3 storage cost vs. `$0.05 / vCPU-hour`, how many months of storage would `gtiff_zstd_22` need to sit untouched to break even?
+2. **Explain Dominance Elimination:** Look at `gtiff_packbits` (`0.992x`, `736.0 MB/s` dec) vs. `gtiff_none` (`1.000x`, `925.4 MB/s` dec). Why can a bytewise RLE compressor produce a ratio *below* `1.000x` on dense arrays?
+
+### Intermediate
+
+3. **Query the Real `--profile=full` Pareto Frontier:** Write a 20-line Python script reading `bench/results/bench_results.parquet` to compute the exact non-dominated Pareto frontier $\mathcal{P}(S)$ in `(dec_mb_s, ratio)` space separately for `dtype == 'int16'` and `dtype == 'uint16'` at `threads == 1`. Print which codecs win each step on the frontier and compare `htj2k` vs. `jp2k_53_lrcp` vs. `pcodec`.
+4. **Measure Shuffle Overhead on White Noise:** Extend `code/ch25/lossless_bench_explorer.py` to add a `blosc2_zstd_bitshuffle` benchmark on `noise_uint8` vs. an incompressible `noise_float32` array. Quantify the exact encode/decode `MB/s` penalty of running `BITSHUFFLE` when `ratio <= 1.01x`.
+
+### Expert
+
+5. **Paired vs. Unpaired Thread-Scaling Pitfall:** Write a script against `bench/results/bench_results.parquet` comparing `median(T4) / median(T1)` (unpaired) against `median(T4 / T1)` (paired inner join on `(dataset_id, codec, mode_base)`) across all `14` multi-thread codecs. Explain analytically why `jxl_modular` jumped from `~3.28x` paired to nearly `5x` when computed unpaired (`46.49 / 9.32` in raw group medians), and verify which large/small dataset shapes shifted the unpaired distribution.
+6. **Subprocess-Isolated RSS Profiler:** Modify `code/ch25/lossless_bench_explorer.py` to launch each `(dataset, codec)` pair in a clean `subprocess.run` child reading `/proc/self/status` `VmHWM:`, matching the clean memory probe design of `bench/probes/lang_compare.py`. Measure true peak working-set `MiB` for `jxl_modular`, `gtiff_zstd_9`, `pcodec`, and `blosc2_zstd_bitshuffle` on a `2048 x 2048 float32` array.
+
+## 25.10 References {#sec-ch25-references}
+
+Primary specifications and upstream repositories supporting Chapter 25:
+
+::: {#refs}
+:::

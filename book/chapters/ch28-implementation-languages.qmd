@@ -1,0 +1,255 @@
+---
+title: "Chapter 28: Programming Languages for Compression Libraries — C, C++, Rust, Assembly, and Beyond"
+subtitle: "Part VI — Empirical Benchmark Design, Evaluation, and Language Impacts"
+---
+
+**In this chapter.** Algorithms specify *which* symbols and bits live on disk; programming languages decide *how fast* those bits stream through vector ALUs, *how cheaply* Python or browser clients call them across Foreign Function Interfaces (FFIs), and *whether* an adversarial file header triggers remote code execution instead of an error message. Across real raster infrastructure, compression spans thirteen distinct language tiers: C (`zlib`, `libtiff`, `zstd`, `libaec`), C++ (`GDAL`, `OpenJPH`, `SZ3`, `libjxl`), Rust (`zlib-rs`, `zune-jpeg`, `pcodec`, `rav1e`), hand-tuned assembly (`dav1d`, `ISA-L`, `libjpeg-turbo`), proof-carrying Wuffs, Fortran (`ecCodes`), Go (`klauspost/compress`), JVM (`JEP 508` Vector API), .NET (`System.Runtime.Intrinsics`), Python/Julia zero-copy wrappers, WebAssembly (`SIMD128`), GPU kernels (`CUDA`/`HIP`/`WGSL`), and RTL hardware languages (`Verilog`/`VHDL`/`HLS`). This chapter quantifies their throughput, binary footprint, bounds-checking tax, and ABI safety boundaries—backed by a live multi-language `QOI` micro-benchmark (`code/ch28/lang_microbench_demo.py`). Relevant to **Track A (Zero-to-Practitioner)**, **Track D (Systems, Hardware & Security)**, and **Track E (Full Reference)**.
+
+## 28.1 Core Intuition: How Language Semantics Govern SIMD, Safety, and FFI {#sec-ch28-intuition}
+
+When you call `zarr` or `GDAL` in Python, `geotiff.js` in a web browser, or `image::open` in a Rust cloud microservice, why do so many completely different stacks arrive at the exact same few megabytes per second—or diverge by `100x`? Four low-level language rules govern almost every compression performance and security outcome:
+
+1. **Data Layout, Pointer Aliasing, and Vectorization:** Tight transform and prediction kernels (`DCT`, `CDF 9/7`, `Paeth`, `PREDICTOR=3`, `ZFP`) execute arithmetic across contiguous pixel strips. Languages whose type systems enforce strict aliasing (`restrict` in C, exclusive `&mut [T]` borrows in Rust) or provide explicit portable vector types (`Google Highway`, `std::arch`, `.NET Vector<T>`, `JEP 508`) allow compilers to keep coefficients inside `AVX2` (`256`-bit) or `NEON` (`128`-bit) registers instead of reloading pointers after every memory store. Conversely, column-major Fortran array indexing `(i, j, k)` collides catastrophically with row-major C/Python `(k, j, i)` HDF5/Zarr chunks if callers forget stride order!
+2. **Bounds Checking vs. Compile-Time Proof vs. Memory Corruption:** Every raster parser reads attacker-controlled offsets, tile lengths, Huffman code widths, and predictor states from untrusted bytes. Unchecked pointer arithmetic in C and C++ achieves maximum scalar/SIMD velocity yet turns minor arithmetic wraparounds into remote heap overflows (`CVE-2023-4863` in `libwebp`, `CVE-2022-3970` in `libtiff`). Managed and systems-safe languages (`Rust`, `Go`, `.NET`, `JVM`, `Wasm`) insert runtime bounds checks unless the optimizer—or `Wuffs`'s refinement-type prover—statically proves indices stay inside slice length.
+3. **Bytecode/Interpreter Dispatch vs. Native Machine Code:** Compression entropy coders (`Huffman`, `rANS`, `CABAC`, `MQ-coder`, `QOI`) branch unpredictably on every single pixel or bit. Executing one branch-per-pixel inside an interpreted loop (`CPython`, pure JavaScript without JIT warmup) pays `50`–`150` CPU instructions of object boxing and bytecode dispatch per pixel—crushing throughput `100x`–`200x` below native code.
+4. **The Universal C ABI Bottleneck and GC Friction:** Almost every operating system, Python wheel, JVM JNI wrapper, and browser WebAssembly runtime exchanges array pointers through a `extern "C"` Application Binary Interface (`ABI`). Even when a codec is authored internally in C++ templates (`LERC`, `SZ3`) or Rust (`pcodec`), its public boundary exposes C structs and raw `(ptr, len)` buffers—forcing managed runtimes (`Go` CGo, `Java` JNI) to decide between paying per-call FFI scheduling/pinning overhead or rewriting hot codecs natively in Go/Java/Wasm.
+
+::: {.callout-note title="Intuition Check"}
+Think of the compression ecosystem as a multi-story building. On the ground floor sit the **ABI & Memory-Layout foundations** (`C`, `C++`, `Rust`, `Assembly`, `Wuffs`) that actually touch bits inside caches and vector registers. Above them sit **Managed & Host Orchestrators** (`Go`, `JVM`, `.NET`, `Python`, `Julia`, `Browser JS/Wasm`) that negotiate memory ownership, garbage collection, and network concurrency. At the extreme edges sit **Dedicated Compute Fabrics** (`CUDA`/`HIP`/`WGSL` GPUs and `Verilog`/`VHDL`/`HLS` silicon). Picking the wrong layer—like writing a bit-level `rANS` decoder in pure `Python` instead of `PyO3` + `Rust` or `C`—wastes two orders of magnitude of hardware capability before tuning a single compression flag.
+:::
+
+### The Compression Language Tradeoff Axes
+
+Every codec implementation trades off five engineering dimensions that rarely peak together:
+* **Zero-Cost Bounds Proof:** `Wuffs` proves safety at compile time with zero runtime checks; `Rust` checks slices at runtime only where LLVM cannot elide them (often achieving zero overhead inside iterator loops); `C`/`C++` rely on programmer discipline, AddressSanitizer, and continuous fuzzing (`OSS-Fuzz`).
+* **Register-Level Control:** `NASM`/`GAS`/ARM64 assembly locks exact vector lanes and avoids compiler register spills in branch-heavy arithmetic or Huffman decoders; C/C++/Rust intrinsics trade slight compiler-scheduling variance for cross-OS readability and easier maintenance.
+* **Binary & Dependency Footprint:** A static C/Rust binary compiles into `16 KB`–`150 KB`, whereas full C++ template libraries or static Go/Rust toolchains with runtime stdlibs span `1 MB`–`10 MB`, altering container cold-start latency in AWS Lambda and cloud workers.
+* **FFI & Buffer Ownership:** Python `Py_buffer` (`NumPy`), `.NET Span<T>`, and Rust slices allow zero-copy views across array tiles, whereas naive JNI array copies or `CGo` scheduler pins stall `4 KiB` per-tile streaming pipelines even when the underlying C codec runs at `1 GB/s`.
+* **Two-Language Maintenance Burden:** Maintaining `Python -> Cython -> C++ -> Assembly` stacks requires multi-toolchain expertise (`gcc`, `nasm`, `cmake`, `cibuildwheel`), encouraging projects like `pcodec` and `zlib-rs` to unify control flow, safe parsing, and SIMD inside one Rust crate.
+
+Notice how compiler flags alone also shift language comparisons dramatically: compiling C without `-O3` (`-O0`) drops tight pixel loops `10x`–`20x` below `-O3`, whereas enabling `-march=native` unlocks `AVX2`/`FMA`/`BMI2` instructions unavailable in generic `x86-64-v1` binary wheels. Any fair cross-language compression benchmark must therefore report exact compiler versions, optimization flags, bounds-checking guarantees, and binary sizes alongside raw megabytes per second.
+
+## 28.2 Worked Example: Cross-Language `QOI` Micro-Benchmarks (`C`, `C++`, `Rust`, `Go`, `Python`) {#sec-ch28-worked}
+
+Why is `QOI` (Quite OK Image format) an ideal microscope for comparing programming languages? Because `QOI`'s entire pixel-prediction and 64-entry running-hash state machine fits in `~90`–`110` lines of code with zero external shared libraries, zero floating-point math, and tight per-pixel data dependencies—exposing compiler codegen, bounds checks, and interpreter overhead cleanly without masking them behind `zlib` library calls.
+
+Our self-contained script [`code/ch28/lang_microbench_demo.py`](../../code/ch28/lang_microbench_demo.py) (verified by [`code/ch28/test_ch28.py`](../../code/ch28/test_ch28.py)) compiles and benchmarks an **identical `QOI` RGB24 encoder and decoder** across five locally installed toolchains (`gcc 15.2.0`, `g++ 15.2.0`, `rustc 1.96.1`, `go 1.27.4`, and `CPython 3.13`) on a deterministic `256 x 256` RGB24 buffer (`196,608` raw bytes combining smooth ramps, flat `RUN` zones, and `5%` stochastic noise). Running `.venv/bin/python code/ch28/lang_microbench_demo.py` emits bit-identical compressed output (`141,295` bytes, SHA-256 prefix `8d09bc24aee11e93`) across every single language:
+
+| Language & Compiler Flags | LOC | Binary Size | Memory Safe? | Output Parity (`SHA-256`) | Encode (`MB/s`) | Decode (`MB/s`) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`C`** (`gcc -O3`) | `94` | `16.1 KiB` | No (`malloc`/ptr) | `141,295 B` (`8d09bc24aee11e93`) | **`611.65`** | **`880.88`** |
+| **`C++`** (`g++ -O3 -std=c++20`) | `89` | `21.7 KiB` | No (`std::vector` `[]`) | `141,295 B` (`8d09bc24aee11e93`) | `565.25` | `841.72` |
+| **`Go`** (`go build`, GC) | `108` | `2,452.1 KiB` | Yes (slice checks) | `141,295 B` (`8d09bc24aee11e93`) | `459.75` | `392.72` |
+| **`Rust`** (`rustc -O`) | `104` | `9,853.4 KiB` | Yes (slice checks) | `141,295 B` (`8d09bc24aee11e93`) | `352.02` | `790.36` |
+| **`Python`** (`CPython 3.13`) | `55` | `0.0 KiB` (script) | Yes | `141,295 B` (`8d09bc24aee11e93`) | `4.03` | `5.66` |
+
+### Four Concrete Lessons Hidden Inside That Table
+
+1. **Interpreter Tax (`~150x` Ratio):** Pure `CPython` executes exact `QOI` in just `55` clean lines, yet runs at **`4.03 MB/s` encode / `5.66 MB/s` decode**—meaning `C` (`gcc -O3`) runs **`151.8x` faster** on encode and **`155.6x` faster** on decode! Even a tiny `1024 x 1024` RGB image (`3.15 MB`) takes `0.78 s` in pure Python versus `5.1 ms` in C or `3.9 ms` to decode in Rust.
+2. **Safe `Rust` Decode Matches `C`/`C++` Within `10%`:** Notice `Rust` (`rustc -O`) decodes at **`790.36 MB/s`**—within `10.3%` of unchecked `C` (`880.88 MB/s`) and `6.1%` of `C++` (`841.72 MB/s`)—while guaranteeing zero out-of-bounds memory writes on malformed `0xFE` literals or truncated runs (`0xC0..0xFD`). On encode, `Rust`'s explicit bounds check inside `out.push` and un-hoisted loop slice indexing drops encode speed (`352.02 MB/s`) until replaced with pre-sized chunk iterators or unchecked internal spans after length validation.
+3. **`C` vs. `C++` Binary Footprint & Zero-Cost Abstraction:** Idiomatic `C++20` using `std::vector<uint8_t>` and `std::array<uint32_t, 64>` produces a tiny `21.7 KiB` executable (only `5.6 KiB` larger than raw C's `16.1 KiB`!) and runs within `5%–8%` of raw `malloc` pointers. Contrast that with default unstripped `rustc` (`9,853.4 KiB` due to bundled statically linked stdlib + debug symbols) and Go (`2,452.1 KiB` carrying the Go runtime scheduler and garbage collector).
+4. **Go's Strong Encode vs. Decode Asymmetry:** Go `1.27.4` encodes at **`459.75 MB/s`** (even faster than un-tuned `Rust` here thanks to `out = append(...)` inline cap hoisting), whereas Go decode drops to `392.72 MB/s`—nearly half of Rust and C—because per-pixel bounds checks on `out[i], out[i+1], out[i+2]` inside the run-length loop stay active unless rewritten via explicit slice-reslicing hints (`_ = out[i+2]`).
+
+### Inside the Compiler Codegen: Why `C`, `Rust`, and `Go` Diverge on Identical Pixels
+
+Inspecting how those four native compilers lower the `QOI` state machine illuminates subtle performance and correctness differences that textbook complexity tables omit:
+* **Unsigned Wrapping vs. Signed UB:** In `C`, subtracting two `uint8_t` channels `(r - pr)` promotes to `int`, and casting to `int8_t` relies on two's-complement wraparound that becomes compiler-sensitive if intermediate signed arithmetic ever overflows `int`. In `Rust`, `.wrapping_sub(pr) as i8 as i32` states wraparound semantics unambiguously at zero runtime cost; in `Go`, `int(int8(r - pr))` guarantees modular 8-bit truncation identically across every architecture (`amd64`, `arm64`, `riscv64`).
+* **Allocation Amortization & Escape Analysis:** Notice `C` calls `malloc(n * 2)` once up front, `C++` calls `comp.reserve(n * 2)`, and `Rust` calls `Vec::with_capacity(raw.len() * 2)`. Even with pre-reserved capacity, `Rust`'s `out.push(...)` emits a conditional branch checking `len == cap` on every single emitted opcode unless callers write directly into a pre-sized `&mut [u8]` slice (`out.chunks_exact_mut`) or prove upper bounds statically as `Wuffs` does.
+* **Branch Prediction vs. Vectorization:** Unlike `PREDICTOR=3` byte-plane shuffling—which compiles straight into branchless `AVX2` vector shifts—every pixel of `QOI` chooses dynamically among five opcodes (`INDEX`, `DIFF`, `LUMA`, `RUN`, `RGB`), preventing wide SIMD auto-vectorization in *every* language and making single-cycle branch prediction, register pressure, and bounds-check elimination the deciding speed factors.
+
+::: {.callout-tip title="Bits on the Wire"}
+Inspect the exact bit-level output parity test directly:
+```bash
+.venv/bin/python code/ch28/lang_microbench_demo.py
+.venv/bin/pytest -v code/ch28/test_ch28.py
+```
+Because `test_ch28.py` checks `len({r.sha256_prefix for r in ok_rows}) == 1`, any subtle signed-char vs. unsigned-byte wrap bug in C/C++, Go `int8(r - pr)`, or Rust `wrapping_sub` fails CI immediately!
+:::
+
+## 28.3 Systems & SIMD Heavyweights: `C`, `C++`, `Rust`, Assembly, and `Wuffs` {#sec-ch28-systems}
+
+Production raster codecs overwhelmingly live inside five systems tiers, each dominating a distinct segment of the performance-versus-safety frontier.
+
+### `C`: The Universal ABI Standard and Codec Bedrock
+
+Almost every foundational compressor in daily use—`zlib` [@ch28_zlib], `libdeflate` [@ch28_libdeflate], `Zstandard` [@ch28_zstd], `LZ4`, `libtiff`, `libpng`, `libjpeg-turbo` [@ch28_libjpeg_turbo], `OpenJPEG`, `libaec`, `c-blosc2`, and `ZFP`—is authored in `C99`/`C11`. Comparing `zlib` against `libdeflate` reveals how much raw C API architecture shapes performance even inside the exact same language: `zlib` exposes a byte-streaming state machine (`inflate`/`deflate` with `next_in`/`avail_in`) capable of suspending at any arbitrary byte boundary, which forces conservative stateful pointer reloads, whereas `libdeflate` commits to whole-buffer `libdeflate_deflate_decompress()` calls so the inner C loop can unroll bit-buffer refills into `64`-bit registers with zero state-machine save/restore overhead. Similarly, `Zstandard` exposes a reusable `ZSTD_CCtx` / `ZSTD_DCtx` workspace struct so callers amortize hash-table allocation across millions of independent raster tiles. Three structural properties keep `C` irreplaceable after half a century:
+* **Zero Name Mangling & Stable ABI:** Every platform calling convention (`System V AMD64`, `AAPCS64`, `Win64`) defines layout directly in C primitive terms (`uint8_t*`, `size_t`, `int32_t`). A `C` shared library compiled once can be `dlopen`ed seamlessly by Python, Rust, Go, Julia, Java, or R without C++ standard-library ABI mismatches.
+* **Explicit SIMD Intrinsics (`<immintrin.h>`, `<arm_neon.h>`):** `libdeflate` and `zstd` combine portable C reference paths with target-attributed `AVX2`/`AVX-512`/`NEON` intrinsic functions dispatched at runtime via `CPUID`.
+* **Minimal Runtime Footprint:** `C` links directly against `libc` with zero garbage collector and zero exception unwinding tables, essential inside Linux kernels (`zstd` Btrfs/ZFS), embedded camera ISPs, and bootloaders.
+
+### `C++`: Templates, Multi-Dtype Science, and Portable `Highway` SIMD
+
+While `C` owns single-dtype byte codecs, **`C++17`/`C++20` dominates multi-dimensional scientific, wavelet, and visual codecs**: `GDAL` [@ch28_gdal], `Esri LERC` [@ch28_lerc], `OpenJPH` [@ch28_openjph], `SZ3`, `MGARD`, `SPERR`, `OpenEXR`, `OpenVDB`, and `libjxl`. Look at how `GDAL` uses `C++` class hierarchies (`GDALDataset`, `GDALRasterBand`, `VSILFILE` virtual filesystems) to unify `GeoTIFF`, `COG`, `HDF5`, `Zarr`, and `/vsicurl/` HTTP range readers behind a single driver contract, while `OpenJPH` leverages `C++` compile-time dispatch to select `AVX2`, `AVX-512`, `NEON`, or `WebAssembly` paths for `HTJ2K`'s `FBCOT` decoder. Three C++ language mechanisms solve compression problems `C` struggles with:
+1. **Type-Generic Inner Loops via Templates:** Writing `LERC` quantization or `SZ3` cubic-spline prediction identically across `int8`, `uint16`, `int32`, `float32`, and `float64` without duplicating eight copies of code—or paying function-pointer overhead per pixel—comes naturally via C++ templates (`template <typename T>`). The compiler specializes and vectorizes each `T` independently at compile time, letting `SZ3` swap Lorenzo, cubic-spline, and linear-regression predictors cleanly across arbitrary multidimensional strides.
+2. **Performance-Portable SIMD (`Google Highway`):** Instead of maintaining separate C++ files for `SSE4`, `AVX2`, `AVX-512`, `NEON`, `SVE`, `RVV`, and `Wasm SIMD128`, `libjxl` uses `Google Highway` [@ch28_highway] (`hn::ScalableTag`), writing `VarDCT`, `XYB` color conversion, and `ANS` entropy decoding once against an abstract vector width that compiles cleanly into native instructions across all ISAs.
+3. **The `extern "C"` Boundary Pattern:** Because C++ template instantiations, `std::string`, and `std::vector` ABI layouts break across `libstdc++`/`libc++` versions and compiler releases, mature C++ libraries like `Esri LERC` (`Lerc_c_api.h`) and `GDAL` expose flat **`extern "C"` API headers** internally backed by C++ templates, isolating internal RAII containers behind opaque handles and error codes.
+
+### `Rust`: Eliminating Memory-Corruption Classes at Native Speed
+
+`Rust` has rapidly emerged as the premier systems challenger to `C` and `C++` for new codecs and memory-safe drop-in replacements: `zlib-rs` [@ch28_zlib_rs] (memory-safe DEFLATE matching `zlib-ng`/`zlib` speeds), `zune-jpeg` / `zune-image` [@ch28_zune_image], `jxl-oxide`, `pcodec` [@ch28_pcodec] (powering fast numerical binning & interleaved `tANS`), `rav1e` [@ch28_rav1e] (AV1 encoder), and `zarrs` (`Zarr v3` sharded stores). Why does Rust transform codec engineering without requiring a garbage collector?
+* **Slices (`&[u8]`, `&mut [u8]`) Carry Explicit Length:** Passing raw `(uint8_t *buf, size_t len)` pairs separately in C invites mismatched buffer errors; Rust fat pointers pair pointer + length everywhere by construction, while its borrow checker enforces single-writer exclusivity (`&mut [T]`) so LLVM knows input and output pixel buffers never alias—enabling aggressive auto-vectorization equivalent to C `restrict`.
+* **Integer Overflow Traps in Debug & Explicit Wrapping:** In QOI or TIFF predictor arithmetic, signed wraparound is Undefined Behavior in C, whereas Rust distinguishes `wrapping_sub()` explicitly from checked arithmetic (`checked_mul` for `width * height * bpp` allocation guards) and saturating arithmetic (`saturating_add` for color clamping).
+* **`unsafe` Escape Hatch Auditing & `PyO3` / `cbindgen`:** Hot SIMD kernels in `zlib-rs`, `zune-jpeg`, and `rav1e` still use `unsafe` (`std::arch` intrinsics or linked assembly) for integer IDCT, `YCbCr`-to-RGB conversion, and longest-match LZ77 scanning, yet isolate those `unsafe` blocks cleanly behind audited `safe` outer container parsers. Meanwhile, `PyO3` [@ch28_pyo3] exposes zero-copy NumPy wheels directly (`pip install pcodec`) and `cbindgen` emits clean `C` headers for non-Rust consumers.
+
+### Hand-Tuned Assembly (`x86-64`, `ARM64`, `RISC-V RVV`)
+
+Why do flagship video and image decoders—VideoLAN's **`dav1d`** [@ch28_dav1d], `libjpeg-turbo` [@ch28_libjpeg_turbo], `x264`/`x265`, `SVT-AV1`, and Intel **`ISA-L`** [@ch28_isal]—still maintain tens of thousands of lines of raw `NASM`, `GAS`, `ARM64`, and `RISC-V` `RVV` assembly instead of trusting `gcc -O3` or C intrinsics?
+1. **Zero Register Spills Under High Vector Pressure:** An `8x8` or `32x32` inverse transform + loop filter (`CDEF`, directional intra prediction, deblocking) uses almost every `16` (`AVX2`) or `32` (`AVX-512`/`NEON`) vector register simultaneously. C compilers frequently spill intermediate vectors onto stack memory inside deeply nested loops, destroying throughput—whereas hand-written assembly guarantees exact register allocation across transposes and butterflies.
+2. **Exact Bit-Manipulation & Lookup Scheduling:** Intel `ISA-L` (`igzip`) and `dav1d` hand-schedule `BMI2` (`pdep`/`pext`/`bzhi`), `AVX-512` mask registers (`k0..k7`) and `vpconflictd`, and `ARM64` `TBL` byte shuffles to avoid execution-port bottlenecks across specific microarchitectures (`Zen 4`, `Sapphire Rapids`, `Apple M-series`, `Neoverse V2`). Even a single stalled table lookup inside a `16`-bit Huffman decoder changes cycle-per-byte latency noticeably.
+3. **Runtime `CPUID` / `HWCAP` Dispatch:** Notice `dav1d` and `libjpeg-turbo` carry clean portable C fallback routines plus `SSE2`, `AVX2`, `AVX-512ICL`, `NEON`, and `RVV` assembly targets selected once at library startup via function-pointer tables, guaranteeing both safety on legacy CPUs and peak IPC on modern silicon.
+
+### `Wuffs`: Compile-Time Proof-Carrying Codecs
+
+Google's **`Wuffs`** (*Wrangling Untrusted File Formats Safely*) [@ch28_wuffs] introduces a radically different paradigm for compression parsers (`DEFLATE`, `zlib`, `gzip`, `PNG`, `GIF`, `JPEG`, `LZ4`):
+* **How `Wuffs` Works:** Every integer variable in Wuffs carries explicit compile-time range refinements (such as `base.u32[0..=32768]` for a `DEFLATE` `32 KiB` sliding-window distance or `base.u8[0..=15]` for Huffman code bit-lengths), and every array/slice index must be **mathematically proven** by the compiler's interval arithmetic before a file compiles! Signed integer overflow, divide-by-zero, and out-of-bounds buffer indexing are compile-time errors—never runtime panics or silent Undefined Behavior.
+* **Zero New Runtime Dependencies:** `Wuffs` transpiles proven `.wuffs` modules straight into self-contained, single-file **C or C++ code** with zero bounds-check branches remaining inside hot loops—delivering `zlib`/`libpng`-beating decode speeds *and* mathematical immunity to heap overflows inside `Chromium`, `Skia`, and `C/C++` applications! Its deliberate limitation is scope: Wuffs restricts control flow and excludes floating-point/arbitrary heap graphs so static verification stays tractable, making it ideal for untrusted decoders rather than general scientific array compressors (`SZ3`/`ZFP`).
+
+## 28.4 Scientific, Managed & Web Ecosystems: `Fortran`, `Go`, `Java`/`.NET`, `Python`/`Julia`, `JS`/`Wasm` {#sec-ch28-managed-web}
+
+Outside core C/C++/Rust/Wuffs engines, massive production pipelines run inside scientific, cloud-backend, managed enterprise, and browser languages. Each layer introduces characteristic memory-layout and FFI rules.
+
+### `Fortran`: Column-Major HPC Weather & Climate Pipelines
+
+Operational numerical weather prediction (`ECMWF IFS`, `NOAA FV3`), ocean modeling (`HYCOM`, `MITgcm`), and legacy physics codes write terabytes per hour from **`Fortran`** through `ecCodes` [@ch28_eccodes] (`GRIB2` CCSDS/JPEG2000 packing) and `netcdf-fortran`.
+* **The Stride Ordering Trap:** Fortran stores arrays in **column-major** order (`A(i, j, k)` varies fastest along index `i`), whereas C, Python, `HDF5`, and `Zarr` store **row-major** (`A[k][j][i]` varies fastest along the rightmost index). Passing a `3D` Fortran weather slab `(lon, lat, level)` straight into a C predictor that expects contiguous horizontal scanlines along the last dimension without reversing dimension order turns adjacent longitudinal neighbors into long vertical column jumps (`stride = N_lon * N_lat`), ruining `PREDICTOR=2/3` locality and slowing `ZSTD`/`BLOSC2` `3x`–`10x`. Keeping dimension order canonical inside `NetCDF`/`HDF5` metadata avoids silent layout inversions, while `do concurrent` and compiler auto-vectorization handle simple Fortran scaling and packing passes cleanly.
+
+### `Go`: Cloud Backends Without `CGo` Tax
+
+In cloud-native object servers, Kubernetes sidecars, and archival ingest workers, **`klauspost/compress`** [@ch28_klauspost] implements `Zstandard`, `DEFLATE`, `Snappy`, `LZ4`, and `S2` in **pure Go plus Plan 9 Go assembly** (`avx2`/`bmi2`).
+* **Why Pure Go Beats `CGo` for Small Chunks:** Calling a C library (`libzstd.so`) from Go via `cgo` forces the Go scheduler to pin an OS thread, switch stacks from small dynamically grown goroutine stacks onto fixed C system stacks, and disable cooperative preemption—costing roughly hundreds of nanoseconds per FFI transition. On `4 KiB`–`64 KiB` S3 tiles across thousands of concurrent goroutines, pure Go + Plan 9 asm avoids `CGo` overhead completely while preserving slice bounds safety.
+* **Garbage Collector Pressure & `sync.Pool`:** A naive pure-Go encoder allocating fresh `128 KiB` LZ77 hash tables and Huffman trees per HTTP request triggers constant mark-sweep GC pauses under load; reusing encoder structs (`zstd.Encoder`) and destination buffers via `sync.Pool` holds steady-state GC overhead near zero.
+
+### `Java / JVM` and `C# / .NET`: Managed Enterprise & Vector Intrinsics
+
+Biomedical archives (`OME Bio-Formats`), meteorology (`NetCDF-Java`), and `.NET` imaging pipelines (`SixLabors.ImageSharp`) face two classic managed-VM constraints:
+1. **Unsigned Byte Friction in `Java` vs. `JEP 508` Vectorization:** Java lacks native unsigned `uint8`/`uint16` primitives, forcing `byte & 0xFF` masking everywhere in bit-stream decoders and causing byte-to-int sign-extension bugs when beginners port C Huffman tables. Consequently, high-throughput JVM pipelines routinely either wrap native C libraries (`zstd-jni`) via JNI (requiring platform-specific `.so`/`.dll` native artifacts inside JARs) or adopt OpenJDK's **`Vector API` (`JEP 508` in JDK 25)** [@ch28_jep508], which compiles `ByteVector` and `IntVector` operations straight onto host `AVX2`/`AVX-512`/`NEON` hardware registers in pure bytecode.
+2. **`.NET` Zero-Allocation `Span<T>` + `System.Runtime.Intrinsics`:** Modern `.NET` avoids both JNI pinning and heap allocations by combining managed slice safety (`Span<byte>`, `MemoryMarshal.Cast<byte, uint>`) with direct hardware intrinsics (`Avx2`, `Sse41`, and `AdvSimd` inside `System.Runtime.Intrinsics` [@ch28_dotnet_intrinsics]). Production libraries like `SixLabors.ImageSharp` and `System.IO.Compression` run vector horizontal predictors, Paeth filters, and RGBA channel swizzles directly over pinned or stack-resident `Span<byte>` buffers without triggering GC collections.
+
+### `Python` & `Julia`: High-Level Scientific Orchestrators
+
+Nobody writes a production `DEFLATE` or `ZFP` loop in pure `Python`—as Section 28.2 proved (`4.03 MB/s` vs. `611.65 MB/s` in `C`). Instead, Python achieves interactive productivity at C/Rust throughput via **`NumPy`'s C buffer protocol (`Py_buffer`)**:
+* **`imagecodecs`** [@ch28_imagecodecs], `numcodecs`, and `hdf5plugin` expose `60+` compiled C/C++/Rust/Assembly extensions (`blosc2`, `zstd`, `jpegxl`, `lerc`, `zfp`, `openjpeg`, `libaec`, `qoi`) directly via `Cython` / `CFFI` / `PyO3` [@ch28_pyo3] over contiguous `ndarray` memory pointers with zero extra pixel copies. Inside `Cython`, wrapping native codec calls inside `with nogil:` blocks releases Python's Global Interpreter Lock (`GIL`) so thread pools compress multi-chunk Zarr arrays concurrently across all CPU cores!
+* **`Julia` (`TranscodingStreams.jl` [@ch28_julia_transcoding], `CodecZlib.jl`, `Blosc.jl`)** goes one step further: Julia compiles user-written numerical filters (`float64` predictors, bit-masking) directly via `LLVM` to native SIMD machine code (`@simd`), avoiding the Python two-language barrier while seamlessly calling C shared libraries (`ccall`) for `zlib`/`zstd`/`blosc2` inside unified streaming pipelines.
+
+### `JavaScript / TypeScript / WebAssembly`: Zero-Install Browser Codecs
+
+Modern cloud-native geospatial viewers (`geotiff.js`) and zero-footprint medical PACS clients (`OHIF` / `openjphjs` [@ch28_openjphjs]) push decompression *into the client browser*, trading server CPU and egress for user browser compute:
+* **`WebAssembly 2.0` (`SIMD128`):** Standardizes 128-bit `v128` SIMD instructions (`i8x16`, `i16x8`, `f32x4`) [@ch28_wasm2] inside sandboxed linear memory, enabling Emscripten/Rust-compiled codecs like `Esri/lerc` JS/Wasm [@ch28_lerc] and `openjphjs` (`OpenJPH` compiled to Wasm) to decode `16`-bit DEM tiles and `HTJ2K` radiographs at interactive frame rates inside Chrome, Firefox, and Safari without native browser plugins!
+* **Sandboxing Advantage vs. `4 GiB` `wasm32` Ceiling:** Even if a malformed raster triggers a memory bug inside a C++ Wasm module, the browser's Wasm linear-memory sandbox traps the invalid offset *inside that module* without corrupting host OS memory—though standard `wasm32`'s `4 GiB` address ceiling caps giant whole-volume scientific cubes unless streamed tile by tile across Web Workers.
+
+## 28.5 Hardware-Adjacent Languages (`CUDA`/`HIP`/`WGSL`, `Verilog`/`VHDL`/`HLS`) and ABI/Safety Tradeoffs {#sec-ch28-gpu-hdl}
+
+At data-center (`> 1 TB/s` HBM bandwidth) and spacecraft (`< 5 W` power budget) extremes, compression outgrows CPU languages entirely.
+
+### GPU Compute Languages: `CUDA`, `HIP`, and `WGSL`
+
+GPU accelerators (`NVIDIA nvCOMP` [@ch28_nvcomp], `cuSZ`, AMD `hipCOMP-core`, and browser compute via W3C `WGSL` [@ch28_wgsl]) invert CPU language priorities:
+* **Data-Parallel Transforms Shine; Serial Entropy Stalls:** Mapping `PREDICTOR=3`, `LERC` quantization, `ZFP` fixed-rate `4x4x4` transforms, `cuSZ` Lorenzo prediction + bit-compaction, or `BC1`–`BC7`/`ASTC` block encoding across `10,000+` GPU threads scales nearly linearly with HBM memory bandwidth (`> 100 GB/s`). By contrast, sequential LZ77 hash chains or serial Huffman/CABAC decoders stall inside 32-thread SIMT warps due to warp divergence and sequential bit-pointer updates—unless algorithms explicitly partition data into batched `nvCOMP` chunks (`64 KiB`–`256 KiB` independent sub-streams) or `FBCOT`/`ANS` interleaved streams.
+* **Pointer Safety & WebGPU (`WGSL`):** `CUDA` and `HIP` kernels manipulate raw device pointers (`__global__ void`) where out-of-bounds bugs trigger silent GPU device faults or corrupt neighboring tensors, whereas `WGSL` compute shaders inside browsers enforce bounds-clamped storage buffer checks for portable GPU texture/LUT decoding across Vulkan, Metal, and Direct3D 12 backends.
+
+### RTL & High-Level Synthesis (`Verilog`, `SystemVerilog`, `VHDL`, `HLS`)
+
+In radiation-hardened Earth-observation satellites, camera ISPs, and NVMe/LTO storage controllers, engineers abandon von Neumann instruction fetch-decode loops altogether for spatial/temporal hardware pipelines:
+* **Pure RTL (`VHDL` / `Verilog` / `SystemVerilog`):** ESA's `SHyLoC 2.0` (`CCSDS 121.0` & `123.0-B`) [@ch28_shyloc2020] is authored in `VHDL` to synthesize directly onto radiation-hardened FPGAs (`RTG4`, `Virtex-5QV`) and space ASICs, processing **one sample every clock cycle** deterministically with rolling BRAM line buffers (eliminating external DRAM frame buffers) at picojoules per pixel, complete with Triple Modular Redundancy (`TMR`) state protection against single-event upsets.
+* **C++ High-Level Synthesis (`HLS`):** Frameworks such as AMD/Xilinx `Vitis_Libraries` (`data_compression` [@ch28_vitis_hls]) let hardware teams write `LZ4`, `Snappy`, `Gzip`, and `Zstd` pipelines in annotated `C++` (`#pragma HLS PIPELINE II=1`, `#pragma HLS DATAFLOW`) that compile to RTL—dramatically shortening design iteration and unit testing over raw VHDL while still meeting cycle-level FPGA timing closure (`Chapter 34`).
+
+### Designing the Safe Cross-Language Compression Stack
+
+Putting all thirteen tiers together reveals a practical architecture shared across modern storage engines (`GDAL`, `Zarr`, `Chromium`, `DuckDB`):
+1. **Keep the Wire Parser Memory-Safe:** Parse untrusted TIFF IFDs, PNG chunks, JP2 boxes, Zarr JSON headers, and bit-stream Huffman/tANS tables in `Wuffs`, safe `Rust`, or sandboxed `WebAssembly` (`wasm32`) before allocating large pixel buffers.
+2. **Expose Flat `extern "C"` Chunk Boundaries:** Even if core array algorithms live in `C++20` templates (`LERC`, `SZ3`, `OpenJPH`) or `Rust` (`pcodec`), expose chunk-level `encode(src, src_len, dst, dst_cap)` functions across `extern "C"` so `Python`, `Go`, `Julia`, `Java`, and `.NET` share one verified binary artifact without cross-language ABI fragility.
+3. **Pass Contiguous Zero-Copy Array Views:** Use `NumPy` `Py_buffer`, `C++20 std::span`, `.NET Span<T>`, or `Rust` slices to operate on whole `256x256` or `512x512` chunks in memory, amortizing FFI call overhead (`100`–`300 ns`) across megabytes of raster pixels rather than invoking foreign calls row by row.
+
+## Benchmark Spotlight {#sec-ch28-benchmark}
+
+@fig-ch28-lang-comparison visualizes our Phase 3 cross-language micro-benchmark suite (`bench/results/lang_comparison.parquet`, `run_id = 20261216T014044Z_5362d8c0`) executed across `C`, `C+SIMD`, `C++`, `Rust`, `Go`, `WebAssembly` (`Node.js`), and pure `CPython` on standardized `synthetic_rgb_ramp` payloads (`qoi_like` RGB24 and `rle_delta` byte streams). All throughput measurements use unified decimal **`MB/s` (`10^6` B/s)**, and memory footprints report subprocess-isolated Linux **`/proc/self/status` `VmHWM:`** (`peak_rss_mb` measured in IEC **`MiB`**, i.e., `VmHWM_kB / 1024`, avoiding parent worker fork inheritance).
+
+<!-- bench:query file="lang_comparison.parquet" filter="algorithm=='qoi_like' and language=='C'" metric="encode_mb_s" agg="first" expected="378.09" tol="0.2" -->
+<!-- bench:query file="lang_comparison.parquet" filter="algorithm=='qoi_like' and language=='Rust'" metric="decode_mb_s" agg="first" expected="371.86" tol="0.2" -->
+<!-- bench:query file="lang_comparison.parquet" filter="algorithm=='qoi_like' and language=='Python'" metric="encode_mb_s" agg="first" expected="6.45" tol="0.1" -->
+<!-- bench:query file="lang_comparison.parquet" filter="algorithm=='rle_delta' and language=='Rust'" metric="encode_mb_s" agg="first" expected="1356.56" tol="0.5" -->
+<!-- bench:query file="lang_comparison.parquet" filter="algorithm=='rle_delta' and language=='WebAssembly'" metric="decode_mb_s" agg="first" expected="786.88" tol="0.5" -->
+
+![Cross-language encode and decode throughput comparison (`bench/results/lang_comparison.parquet`) separated cleanly into `qoi_like` pixel-hash coding (left) and `rle_delta` byte streaming (right) across `C`, `C+SIMD`, `C++`, `Rust`, `Go`, `WebAssembly`, and `CPython` (`10^6 B/s` decimal `MB/s`).](../../figures/ch28/lang_comparison.svg){#fig-ch28-lang-comparison}
+
+@tbl-ch28-lang-bench prints all `12` measured rows directly from `bench/results/lang_comparison.parquet`:
+
+| Algorithm Kernel | Language Tier | Encode (`MB/s`) | Decode (`MB/s`) | Isolated `VmHWM` RSS (`MiB`) | Speedup vs. `Python` Encode |
+| :--- | :--- | :---: | :---: | :---: | :---: |
+| **`qoi_like`** | **`C`** (`gcc -O3`) | `378.09` | `406.17` | `3.16` | `58.6x` |
+| **`qoi_like`** | **`C++`** (`g++ -O3`) | `377.28` | `401.53` | `6.60` | `58.5x` |
+| **`qoi_like`** | **`Go`** (`gc`) | `333.25` | `361.47` | `14.48` | `51.7x` |
+| **`qoi_like`** | **`Rust`** (`rustc -O`) | `308.24` | `371.86` | `3.85` | `47.8x` |
+| **`qoi_like`** | **`Python`** (`CPython 3.13` stdlib) | `6.45` | `6.62` | `15.68` | `1.0x` |
+| **`rle_delta`** | **`Rust`** (`rustc -O`) | `1,356.56` | `1,198.22` | `4.65` | `280.1x` |
+| **`rle_delta`** | **`C+SIMD`** (`gcc -O3 -mavx2`) | `1,242.81` | `1,760.37` | `4.10` | `256.6x` |
+| **`rle_delta`** | **`C`** (`gcc -O3`) | `765.06` | `1,858.29` | `4.05` | `157.9x` |
+| **`rle_delta`** | **`C++`** (`g++ -O3`) | `661.47` | `2,374.46` | `6.61` | `136.6x` |
+| **`rle_delta`** | **`Go`** (`gc`) | `561.81` | `1,397.46` | `14.48` | `116.0x` |
+| **`rle_delta`** | **`WebAssembly`** (`Node.js wasm32`) | `528.56` | `786.88` | `62.29` | `109.1x` |
+| **`rle_delta`** | **`Python`** (`CPython 3.13` stdlib) | `4.84` | `10.12` | `16.46` | `1.0x` |
+
+: Complete Phase 3 cross-language throughput (`MB/s`) and isolated peak RSS (`VmHWM`, IEC `MiB` via `kB / 1024`) measurements (`bench/results/lang_comparison.parquet`). {#tbl-ch28-lang-bench}
+
+Three structural truths jump straight out of @tbl-ch28-lang-bench:
+1. **Compiled systems languages crush pure interpreter loops by `48x--280x` (`6.45 MB/s` vs. `378--1,357 MB/s`):** On `rle_delta`, safe **`Rust` (`1,356.6 MB/s` encode, `4.65 MiB` RSS)** and **`C+SIMD` (`1,242.8 MB/s`)** match or outperform scalar `C` (`765.1 MB/s`), while **`C++` (`2,374.5 MB/s` decode)** and `C` lead raw unrolled memory-copy loops.
+2. **`Go` (`333--361 MB/s` QOI, `562--1,397 MB/s` RLE) and `WebAssembly` (`529--787 MB/s` RLE) run at native speeds (`100x` faster than CPython)** while paying predictable runtime costs (`14.5 MiB` Go GC footprint, `62.3 MiB` Node/V8 Wasm runtime VM RSS vs. `3.16--4.65 MiB` native C/Rust!).
+3. **Subprocess-isolated `Python` `VmHWM` sits cleanly at `15.7--16.5 MiB`:** Earlier naive `fork()` probes inherited parent `numpy`/`scipy` pages (`> 200 MiB`); isolating the stdlib-only Python benchmark into a clean `subprocess.run` child establishes accurate baseline interpreter RSS alongside native `C`/`Rust`.
+
+## Media, Hardware & Access {#sec-ch28-media-hardware}
+
+* **Memory Bandwidth vs. Interpreter Overhead:** On modern `DDR5` (`40+ GB/s`) or PCIe 4.0 NVMe (`7 GB/s` sequential read), pure `CPython` pixel loops (`4–6 MB/s`) run roughly **`1,000x` slower than the storage medium itself**—making native `C`/`C++`/`Rust` codecs (`400–2,000+ MB/s`) mandatory to avoid severe CPU starvation during `GDAL`/`Zarr` ingestion. Even `4` threads of `Cython`-wrapped `C` easily saturate local NVMe bandwidth if `with nogil:` releases Python's interpreter lock cleanly around every chunk call.
+* **Cross-Language ABI Overhead (`CGo`, `JNI`, `FFI`):** Crossing FFI boundaries adds negligible overhead (`< 0.1%`) when compressing `512x512 float32` (`1 MiB`) chunks, yet becomes a dominant bottleneck on tiny `4 KiB` slices (`Zarr` micro-chunks or `1`-row TIFF strips). Favor `pure Go` (`klauspost/compress`) or vectorized batch native calls (`JEP 508`, `PyO3`, `NumPy` tile batches) whenever chunk size falls below `32 KiB`, or aggregate small tiles via `Zarr v3` sharding before passing buffers across FFI.
+* **Cross-Architecture `SIMD` Portability & Wheel Distribution:** Compiling native Python/Rust/Node wheels via `Google Highway` (`libjxl`), `Rust` runtime feature detection (`is_x86_feature_detected!`), or C `CPUID` dispatch (`libdeflate`, `dav1d`, `OpenJPH`) avoids shipping lowest-common-denominator `SSE2` binaries to modern `AVX2`/`AVX-512`/`NEON` servers while preserving binary compatibility across cloud VM families.
+* **Unstripped Debuginfo vs. Production Binary Bloat:** Notice our `rustc -O` binary measured `9,853.4 KiB` simply because `rustc` retains standard-library symbols and DWARF unwind tables by default unless built with `--release`, `-C strip=symbols`, or `opt-level = "z"`. Stripping debug sections and enabling link-time optimization (`LTO`) shrinks standalone Rust and C++ codec executables into the `100–400 KiB` range needed for edge containers and embedded firmware.
+
+## Failure, Security & Lineage {#sec-ch28-failure-security}
+
+::: {.callout-important title="Memory Safety, Compiler UB & Supply-Chain Boundaries"}
+1. **Why Most Codec CVEs Cluster in `C`/`C++`:** Manual pointer arithmetic, 32-bit `width * height * samples` integer overflow before `malloc`, and unvalidated bitstream state indices inside `C`/`C++` raster parsers (`libwebp` Huffman `CVE-2023-4863`, `libtiff`, `OpenJPEG`, `libjxl`) remain the primary attack surface for image-processing RCE and DoS (`Chapter 36`). Even an innocent single-byte off-by-one table index inside a static Huffman table becomes an arbitrary heap write in `C`, whereas `Rust`, `Go`, `.NET`, and `Wuffs` either reject compilation or panic safely without memory corruption.
+2. **Compiler Undefined Behavior (`UB`) Traps:** In `C` and `C++`, signed integer overflow during horizontal difference reconstruction (`PREDICTOR=2`, `JPEG-LS`, `QOI`) is **Undefined Behavior**—allowing aggressive `-O3` optimizers to delete overflow checks or silently miscompile signed wraparound unless arithmetic explicitly uses `uint8_t`/`uint16_t`/`uint32_t` unsigned modular operations or `-fwrapv`. `Rust` prevents silent UB cleanly with explicit `.wrapping_add()` / `.wrapping_sub()` semantics, while `Go` defines two's-complement overflow deterministically across all integer widths.
+3. **Browser & `Wuffs` Sandboxing Strategy:** When decoding untrusted user-uploaded imagery (`TIFF`, `PNG`, `JPEG`, `WebP`, `HTJ2K`), isolate untrusted C/C++ decoders inside **`Wuffs`** (compile-time proven), **`Rust`** (`zune-jpeg`, `image-rs`, `jxl-oxide`), **`seccomp`/`WebAssembly`** sandboxes, or `GDAL_DISABLE_READDIR_ON_OPEN=EMPTY_DIR` bounded sub-processes—never inside a privileged root service! Additionally, audit `unsafe` blocks inside Rust SIMD crates just as rigorously as C intrinsics so memory-safety guarantees do not quietly evaporate inside hand-written vector intrinsics.
+:::
+
+## Try It Yourself {#sec-ch28-try-it}
+
+Run the companion cross-language compiler & micro-benchmark script [`code/ch28/lang_microbench_demo.py`](../../code/ch28/lang_microbench_demo.py) and its unit suite [`code/ch28/test_ch28.py`](../../code/ch28/test_ch28.py):
+
+```bash
+.venv/bin/python code/ch28/lang_microbench_demo.py
+.venv/bin/pytest -v code/ch28/test_ch28.py
+```
+
+If `gcc`, `g++`, `rustc`, or `go` is installed on your machine, the script automatically compiles all four native binaries inside an isolated temporary directory, verifies bit-exact `SHA-256` output parity against `CPython`, and prints live `LOC`, `binary_kb`, `enc_mb_s`, and `dec_mb_s` comparisons; any missing compiler is skipped cleanly without crashing tests.
+
+## Key Takeaways {#sec-ch28-takeaways}
+
+* **`C` owns the universal FFI/ABI bedrock (`zlib`, `libtiff`, `zstd`, `libaec`), while `C++` templates + `Google Highway` drive multi-dtype scientific and wavelet libraries (`GDAL`, `LERC`, `OpenJPH`, `SZ3`, `libjxl`)**—exported safely via `extern "C"` boundaries.
+* **`Rust` (`zlib-rs`, `pcodec`, `zune-jpeg`, `rav1e`) and `Wuffs` eliminate entire memory-corruption classes** while matching unchecked `C`/`C++` decode throughput (`790 MB/s` vs. `881 MB/s` in our `QOI` benchmark) without GC pauses.
+* **Hand-written `x86-64`/`ARM64`/`RVV` assembly persists in `dav1d`, `libjpeg-turbo`, and Intel `ISA-L`** wherever compiler register spills or specialized bit-ops limit SIMD pipeline saturation.
+* **Managed runtimes (`Go`, `JVM`, `.NET`) and orchestrators (`Python`, `Julia`, `JS/Wasm`) succeed by routing hot buffers out of interpreted loops**—via pure-Go asm (`klauspost`), `JEP 508` Vector API / `System.Runtime.Intrinsics`, `NumPy Py_buffer` (`imagecodecs`, `PyO3`), LLVM vector loops, or `Wasm SIMD128` sandboxes.
+* **GPUs (`CUDA`/`HIP`/`WGSL`) and FPGAs (`VHDL`/`Verilog`/`HLS`) trade software flexibility for extreme bandwidth or cycle-deterministic `pJ/pixel` silicon**, forcing algorithms to expose independent parallel sub-streams or streaming rolling line buffers.
+
+## Exercises {#sec-ch28-exercises}
+
+### Novice
+
+1. **Speedup Accounting:** Using the `code/ch28/lang_microbench_demo.py` throughput table (`C`: `611.65 / 880.88 MB/s`, `Python`: `4.03 / 5.66 MB/s`), calculate how many CPU seconds pure `CPython` versus `C` and `Rust` need to encode and decode a `4096 x 4096` `RGB24` (`50.33 MB`) orthophoto.
+2. **Column-Major vs. Row-Major Stride:** Explain why calling `ZSTD + PREDICTOR=2` from `Fortran` on an array `A(N_x, N_y)` passed directly by pointer works well across `x`, whereas passing `A(N_z, N_y, N_x)` expecting spatial `(y, x)` contiguity scrambles predictor residuals.
+
+### Intermediate
+
+3. **Eliminating Rust Encode Bounds Overhead:** Inspect `qoi_enc` in `code/ch28/lang_microbench_demo.py`, where `Rust` achieved `790.36 MB/s` decode yet `352.02 MB/s` encode due to repeated `Vec::push` capacity checks and `rgb[i]` indexing. Rewrite `qoi_enc` using `rgb.chunks_exact(3)` plus pre-allocated fixed-size output indexing (`debug_assert!` + safe slices), re-compile with `rustc -O`, and measure the new encode `MB/s` and `binary_kb` with `strip`.
+4. **Go `sync.Pool` & Decode Slicing Hint:** Add explicit slice-length hoisting (`_ = out[i+2]`) or run-fill `copy` inside `qoiDec` in `GO_SRC`, benchmark again via `go build`, and explain why `escape analysis` and slice bounds-check elimination (`BCE`) shift Go's decode throughput.
+
+### Expert
+
+5. **Unsigned Wraparound & Compiler `-O3` UB Audit:** Write a small `8`-line C function decoding horizontal byte differences (`uint8_t` vs. `int8_t` accumulator) under `gcc -O3 -fsanitize=undefined`. Demonstrate an input byte pattern where `int8_t` signed arithmetic triggers UBSan runtime errors while `uint8_t` modular arithmetic remains 100% standard-compliant, and verify how `Rust` enforces this distinction in `qoi.rs`.
+6. **FFI Overhead Break-Even Model:** Extend `lang_microbench_demo.py` to add a `PyO3` or `ctypes` wrapper calling the `qoi.c` shared library (`gcc -O3 -shared -fPIC`) across chunk sizes $B \in \{64\text{ B}, 512\text{ B}, 4\text{ KiB}, 64\text{ KiB}, 1\text{ MiB}\}$. Plot effective throughput `MB/s` versus $B$ and compute the exact crossover chunk size where FFI dispatch latency equals `50%` of total runtime.
+
+## References {#sec-ch28-references}
+
+Primary upstream repositories, language standards, and peer-reviewed hardware implementations cited across all thirteen language tiers:
+
+::: {#refs}
+:::
