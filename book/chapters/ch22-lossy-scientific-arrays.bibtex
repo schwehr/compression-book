@@ -11,9 +11,10 @@
 }
 
 @misc{zfprepo,
-  author = {Lindstrom, Peter and Diffenderfer, James and Hittinger, Jeffrey},
+  author = {Lindstrom, Peter and {zfp contributors}},
   title  = {zfp: Compressed Numerical Arrays},
-  year   = {2024},
+  year   = {2023},
+  note   = {Version 1.0.1, released 2023-12-15},
   url    = {https://github.com/LLNL/zfp}
 }
 
@@ -101,6 +102,7 @@
   journal = {Nature Computational Science},
   year    = {2021},
   volume  = {1},
+  number  = {11},
   pages   = {713--724},
   doi     = {10.1038/s43588-021-00156-2},
   url     = {https://doi.org/10.1038/s43588-021-00156-2}
@@ -114,4 +116,61 @@
   pages     = {366--379},
   doi       = {10.1007/978-3-642-23400-2_34},
   url       = {https://doi.org/10.1007/978-3-642-23400-2_34}
+}
+
+@misc{ch22_zfpmodes,
+  author = {{zfp contributors}},
+  title  = {zfp Documentation: Compression Modes},
+  note   = {Accessed 2026-12-16},
+  url    = {https://zfp.readthedocs.io/en/latest/modes.html}
+}
+
+@misc{ch22_zfpfaq,
+  author = {{zfp contributors}},
+  title  = {zfp Documentation: Frequently Asked Questions},
+  note   = {Accessed 2026-12-16},
+  url    = {https://zfp.readthedocs.io/en/latest/faq.html}
+}
+
+@inproceedings{ch22_zhao2021interp,
+  author    = {Zhao, Kai and Di, Sheng and Dmitriev, Maxim and Tonellot, Thierry-Laurent D. and Chen, Zizhong and Cappello, Franck},
+  title     = {Optimizing Error-Bounded Lossy Compression for Scientific Data by Dynamic Spline Interpolation},
+  booktitle = {IEEE 37th International Conference on Data Engineering (ICDE)},
+  year      = {2021},
+  pages     = {1643--1654},
+  doi       = {10.1109/ICDE51399.2021.00145},
+  url       = {https://doi.org/10.1109/ICDE51399.2021.00145}
+}
+
+@misc{ch22_sz3repo,
+  author = {{SZ3 contributors}},
+  title  = {SZ3: A Modular Error-Bounded Lossy Compression Framework for Scientific Datasets},
+  note   = {Source repository; algorithms and error-bound modes in docs/advanced-guide.md and include/SZ3/utils/Config.hpp. Accessed 2026-12-16},
+  url    = {https://github.com/szcompressor/SZ3}
+}
+
+@misc{ch22_mgardrepo,
+  author = {{MGARD contributors}},
+  title  = {MGARD: MultiGrid Adaptive Reduction of Data},
+  note   = {Source repository; supported dimensions and grid types in doc/MGARD-X.md. Accessed 2026-12-16},
+  url    = {https://github.com/CODARcode/MGARD}
+}
+
+@article{ch22_zender2016bitgroom,
+  author  = {Zender, Charles S.},
+  title   = {Bit Grooming: Statistically Accurate Precision-Preserving Quantization with Compression, Evaluated in the {netCDF} Operators ({NCO}, v4.4.8+)},
+  journal = {Geoscientific Model Development},
+  year    = {2016},
+  volume  = {9},
+  number  = {9},
+  pages   = {3199--3211},
+  doi     = {10.5194/gmd-9-3199-2016},
+  url     = {https://doi.org/10.5194/gmd-9-3199-2016}
+}
+
+@misc{ch22_netcdfquantize,
+  author = {{Unidata}},
+  title  = {{netCDF-C} Documentation: Lossy Compression with Quantize},
+  note   = {Accessed 2026-12-16},
+  url    = {https://github.com/Unidata/netcdf-c/blob/main/docs/quantize.md}
 }
