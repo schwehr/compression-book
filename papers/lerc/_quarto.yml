@@ -21,6 +21,11 @@ format:
         \usepackage{amsmath}
         \usepackage{amssymb}
         \usepackage{float}
+        \usepackage{etoolbox}
+        \usepackage{microtype}
+        \usepackage{xurl}
+        \emergencystretch=2em
+        \AtBeginEnvironment{longtable}{\footnotesize\setlength{\tabcolsep}{3.5pt}}
   html:
     theme: cosmo
     toc: true

@@ -132,7 +132,7 @@ def make_fig1_corpus_overview() -> None:
         ax.set_xlabel(subtitle, fontsize=7.1, labelpad=4)
 
     fig.suptitle(
-        "Figure 1. Multi-Sensor 2048x2048 Float32 Benchmark Corpus Across Land and Underwater Environments",
+        "Multi-Sensor 2048x2048 Float32 Benchmark Corpus Across Land and Underwater Environments",
         fontsize=11.5,
         fontweight="bold",
         y=0.985,
@@ -228,7 +228,7 @@ def make_fig2_rate_distortion(df_main: pd.DataFrame) -> None:
         bbox_to_anchor=(0.5, -0.02),
     )
     fig.suptitle(
-        "Figure 2. Rate-Distortion Trade-Off Across Real-World Land and Underwater Modalities",
+        "Rate-Distortion Trade-Off Across Real-World Land and Underwater Modalities",
         fontsize=11.5,
         fontweight="bold",
         y=0.98,
@@ -325,7 +325,7 @@ def make_fig3_throughput_vs_ratio(df_main: pd.DataFrame) -> None:
     ax1.set_title("(b) Error-Bounded (~0.01 m) & Quantized Baselines")
 
     fig.suptitle(
-        "Figure 3. Compression Ratio vs. Decode Throughput Across 8-Dataset Medians",
+        "Compression Ratio vs. Decode Throughput Across 8-Dataset Medians",
         fontsize=11.5,
         fontweight="bold",
         y=0.99,
@@ -428,7 +428,7 @@ def make_fig4_level_sweep_and_versions(df_lvl: pd.DataFrame, df_ver: pd.DataFram
     ax2.legend(loc="upper left", fontsize=7.5)
 
     fig.suptitle(
-        "Figure 4. Second-Stage Compression Level Sweeps and Lerc2 Bitstream Version Gains",
+        "Second-Stage Compression Level Sweeps and Lerc2 Bitstream Version Gains",
         fontsize=11.5,
         fontweight="bold",
         y=1.08,
@@ -497,7 +497,7 @@ def make_fig5_predictor_and_threads(df_pred: pd.DataFrame, df_thr: pd.DataFrame)
     ax1.legend(loc="upper left", fontsize=7.3)
 
     fig.suptitle(
-        "Figure 5. Predictor Tag Interaction and Container Tile-Level Thread Scaling",
+        "Predictor Tag Interaction and Container Tile-Level Thread Scaling",
         fontsize=11.5,
         fontweight="bold",
         y=0.99,
@@ -569,7 +569,7 @@ def make_fig6_modality_heatmap(df_main: pd.DataFrame) -> None:
     cbar.set_label("log10(Compression Ratio)")
 
     fig.suptitle(
-        "Figure 6. Compression Ratio Matrix (x) Across 8 Real-World Land & Underwater Datasets",
+        "Compression Ratio Matrix (x) Across 8 Real-World Land & Underwater Datasets",
         fontsize=11.5,
         fontweight="bold",
         y=0.98,
