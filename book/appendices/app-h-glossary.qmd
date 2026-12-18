@@ -39,6 +39,7 @@ This [glossary](https://en.wikipedia.org/wiki/Glossary) consolidates core terms,
 - **`BER` (Bit Error Rate):** Probability per transmitted bit of inversion across noisy RF, optical, or storage channels.
 - **`bfloat16` (`bf16`):** 16-bit brain floating-point format (1 sign, 8 exponent, 7 significand bits) trading mantissa precision for full `fp32` dynamic range.
 - **`BigTIFF`:** 64-bit extension of the TIFF container (`version = 43`) lifting the classic 4 GiB offset ceiling.
+- **`BISE` (Bounded Integer Sequence Encoding):** ASTC fractional-bit packing scheme encoding radix-$3$ `trits` ($5$ values in $8$ bits) and radix-$5$ `quints` ($3$ values in $7$ bits) alongside power-of-two bits inside fixed $128$-bit texture blocks (Chapter 19).
 - **`BIL` / `BIP` / `BSQ`:** Multi-band raster memory orders: Band Interleaved by Line (`[H][B][W]`), Band Interleaved by Pixel (`[H][W][B]`), and Band Sequential (`[B][H][W]`).
 - **`binary16` / `binary32` / `binary64`:** IEEE-754 standard half-, single-, and double-precision binary floating-point formats.
 - **`Bit-Plane Coding`:** Coding integers or fixed-point transform coefficients sequentially from MSB down to LSB for embedded progressive truncation (`EBCOT`, `ZFP`).
@@ -51,6 +52,7 @@ This [glossary](https://en.wikipedia.org/wiki/Glossary) consolidates core terms,
 - **`bpp` / `bpv` / `bps`:** Bits per pixel (`bpp`), bits per voxel (`bpv`), and bits per sample (`bps`).
 - **`BRAM` (Block RAM):** Dedicated on-chip SRAM memory blocks inside FPGAs bounding streaming wavelet line-buffer heights.
 - **`Brotli` / `Snappy`:** General-purpose dictionary codecs: high-density web stream compressor (`Brotli`, RFC 7932) and ultra-fast low-ratio compressor (`Snappy`).
+- **`BTC` / `Color Cell Compression`:** Block Truncation Coding (1979) and Color Cell Compression (1986), fixed-rate two-level block VQ ancestors of `S3TC` and `ASTC` (Chapter 19).
 - **`BT.601` / `BT.709` / `BT.2020` / `BT.2100`:** ITU-R colorimetry and HDR (`PQ`/`HLG`) standards defining luma/chroma matrices and dynamic range curves.
 - **`Butteraugli`:** Google/JPEG XL psychovisual error metric modeling spatial masking, opponent color pathways, and high-frequency ringing visibility.
 - **`BWT` ([Burrows–Wheeler Transform](https://en.wikipedia.org/wiki/Burrows%E2%80%93Wheeler_transform)):** Reversible block permutation sorting cyclic rotations lexicographically so locally similar contexts cluster together (`bzip2`).
@@ -78,6 +80,7 @@ This [glossary](https://en.wikipedia.org/wiki/Glossary) consolidates core terms,
 - **`Compressed Sensing`:** Acquiring sparse signals via $m \ll N$ incoherent random linear measurements reconstructed by $\ell_1$ minimization under Restricted Isometry (`RIP`).
 - **`Context Mixing`:** Blending predictions from dozens of specialized context models (order-$k$, match, sparse, LSTM) to drive an arithmetic coder (`PAQ`).
 - **`CRC-32` / `CRC32C`:** 32-bit [cyclic redundancy checks](https://en.wikipedia.org/wiki/Cyclic_redundancy_check) (`CRC-32` in `PNG`/`ZIP`, Castagnoli `CRC32C` in `Zarr v3` shard indexes).
+- **`Crunch` (`crnlib` / `.CRN`):** Public-domain RDO DXTn texture supercompressor and fast `.CRN`/clustered-`.DDS` transcoder created by Richard Geldreich, direct predecessor to `Basis Universal` (Chapter 19).
 - **`CSF` (Contrast Sensitivity Function):** Human visual bandpass sensitivity curve peaking near $2$–$5\text{ cycles/degree}$ and falling off sharply at high spatial frequencies.
 - **`CTW` (Context Tree Weighting):** Universal lossless Bayesian mixture over bounded-depth binary context trees using sequential Krichevsky–Trofimov (`KT`) probability estimators (@sec-ch07-ctw).
 - **`CUDA` / `cuSZ` / `cuZFP` / `nvCOMP`:** NVIDIA GPU compute ecosystem and GPU-accelerated compression libraries (`cuSZ`, `cuZFP`, `nvCOMP`).
@@ -103,11 +106,13 @@ This [glossary](https://en.wikipedia.org/wiki/Glossary) consolidates core terms,
 ## E–F {#sec-app-h-e}
 
 - **`EBCOT` / `FBCOT`:** Embedded Block Coding with Optimized Truncation (`JPEG 2000` bit-plane arithmetic tier) and Fast Block Coding with Optimized Truncation (`HTJ2K`).
+- **`EAC` (Ericsson Alpha Compression):** Single- and dual-channel $11$-bit unsigned/signed (`R11`/`RG11`) and $8$-bit alpha block format paired with `ETC2` in OpenGL ES 3.0 and OpenGL 4.3 (Chapter 19).
 - **`ECC` (Error-Correcting Code):** Forward redundancy (`Reed–Solomon`, `LDPC`, `Fountain`) enabling recovery from media bit flips or packet erasure.
 - **`ECW` (Enhanced Compression Wavelet):** Geospatial wavelet format enabling selective inverse spatial streaming.
 - **`Elias Codes` ($\gamma$, $\delta$):** Parameter-free universal prefix codes mapping arbitrary positive integers $n \ge 1$ via unary length prefixes and binary offsets (@sec-ch06-universal-codes).
 - **`ENL` (Equivalent Number of Looks):** SAR speckle smoothness estimator $(\mu/\sigma)^2$ sensitive to lossy spatial smoothing bias.
 - **`Entropy Rate` ($H_\infty$):** Limiting per-symbol conditional entropy $\lim_{n\to\infty} H(X_n \mid X_1,\dots,X_{n-1})$ of a stationary stochastic process [@app_h_cover2006].
+- **`ETC1` / `ETC2`:** Ericsson Texture Compression $4\times 4$ (`64`-bit RGB / `128`-bit RGBA) mobile standards; `ETC2` repurposes arithmetically invalid `ETC1` differential overflows into `T`, `H`, and `Planar` modes (Chapter 19).
 - **`EZW` (Embedded Zerotree Wavelets):** Shapiro's embedded bit-plane coder predicting cross-scale wavelet insignificance trees (`ZTR`, `IZ`) prior to `SPIHT` and `EBCOT` (@sec-ch16-ezw-spiht).
 - **`FEC` (Forward Error Correction):** Adding parity symbols prior to noisy channel transmission (`CCSDS`, `LDPC`, `UEP`).
 - **`FELICS`:** Fast, Efficient, Lossless Image Compression System (Howard & Vitter 1993) used in spaceborne FPGA payloads such as Mars Reconnaissance Orbiter `HiRISE`.
@@ -131,6 +136,7 @@ This [glossary](https://en.wikipedia.org/wiki/Glossary) consolidates core terms,
 - **`Gorilla`:** High-speed floating-point time-series XOR lossless encoder storing variable-length leading/trailing zero runs.
 - **`GPUDirect Storage`:** Direct NVMe-to-GPU VRAM DMA data path bypassing host CPU bounce buffers during high-throughput compressed tensor loading.
 - **`GRIB2` (`WMO FM 92`):** World Meteorological Organization operational meteorological container packing 2D fields via grid-point, `CCSDS AEC`, or `JPEG 2000` templates.
+- **`H-ETC2`:** CPU–GPU hybrid `ETC2` texture encoder (Lee & Nah 2023) pairing fast SIMD `etcpak` CPU passes with `Betsy` GPU shader refinement of error-sorted blocks (distinct from ETC2's bitstream `H`-mode; Chapters 19 and 33).
 - **`Harmonic Inpainting`:** Replacing `NaN`/`NoData` masked cells (such as coastal land masks) with a smooth Laplacian interpolation $\nabla^2 u = 0$ prior to continuous wavelet/spline transforms (`SZ3`, `ZFP`, `SPERR`) so boundary cliffs do not trigger Gibbs ringing.
 - **`HDR` (High Dynamic Range):** Imagery exceeding standard SDR peak white ($100\text{ cd/m}^2$), coded with `PQ`, `HLG`, or scene-linear `float16`/`float32` (`OpenEXR`).
 - **`HEALPix` / `H3` / `S2`:** Hierarchical Equal-Area spherical and hexagonal/quadrilateral Discrete Global Grid Systems (`DGGS`) indexing planetary data without polar rectangular singularities.
@@ -197,6 +203,7 @@ This [glossary](https://en.wikipedia.org/wiki/Glossary) consolidates core terms,
 - **`NEON` / `SVE2` / `RVV`:** ARM (`NEON`, Scalable Vector Extension `SVE2`) and RISC-V Vector (`RVV`) hardware SIMD instruction sets.
 - **`NetCDF-4` / `HDF4` / `HDF5`:** Self-describing scientific hierarchical array containers supporting chunked `DEFLATE`, `SZIP`, `Bitshuffle`, `ZFP`, and `SZ3` filters.
 - **`NITF 2.1` (`MIL-STD-2500C`):** Defense and intelligence geospatial imagery container wrapping `JPEG 2000` (`NPJE`/`EPJE` profiles) and `JPEG`.
+- **`NTC` (Neural Texture Compression):** NVIDIA random-access material texture codec jointly compressing multi-channel PBR maps and mipmap chains into latent grids decoded per texel by a tiny MLP (Chapter 43).
 - **`NVENC` / `NVDEC` / `QAT` / `NXU`:** Dedicated hardware compression accelerators: NVIDIA video codecs (`NVENC`/`NVDEC`), Intel QuickAssist (`QAT`), and IBM Nest Accelerator Unit (`NXU`).
 - **`OAIS` (`ISO 14721` / `CCSDS 650.0-M-2`):** Open Archival Information System preservation architecture defining `SIP`, `AIP`, and `DIP` archival packages.
 - **`OKLab`:** Modern perceptual color space (`M1` + cube root + `M2`) correcting `CIELAB` blue-purple hue nonlinearity.
@@ -219,6 +226,7 @@ This [glossary](https://en.wikipedia.org/wiki/Glossary) consolidates core terms,
 - **`PQ` (`SMPTE ST 2084`):** Perceptual Quantizer absolute luminance transfer curve spanning $0.0001$ to $10{,}000\text{ cd/m}^2$.
 - **`Project Silica`:** Microsoft Research archival storage that writes voxels into glass plates with a femtosecond laser across hundreds of layers (`4.8 TB` in a `120 mm` square, `2 mm` thick plate; also demonstrated in borosilicate glass, where accelerated ageing suggests lifetimes above $10{,}000$ years) [@app_h_silica2026].
 - **`PSD` (Power Spectral Density):** Spatial frequency distribution diagnosing ringing, high-frequency smoothing, and periodic grid aliasing.
+- **`PVRTC` / `PVRTC2`:** PowerVR Texture Compression ($4$ and $2\text{ bpp}$ RGB/ARGB) representing textures via two bilinearly upscaled low-frequency color signals and per-texel modulation weights (`PVRTC2` adds `NPOT` and hard-transition flag `H`; Chapter 19).
 - **`QMF` (Quadrature Mirror Filter):** Two-channel subband analysis/synthesis filter bank designed for aliasing cancellation and perfect reconstruction (@sec-ch09-qmf).
 - **`QoI` (Quantity of Interest):** Downstream physical metric or derived functional (`KE`, vorticity, integrated flux) explicitly error-bounded during compression.
 - **`QOI` (Quite OK Image):** Minimalist single-pass lossless RGB/RGBA codec combining a 64-entry running pixel hash with run-length, diff, and luma opcodes.
@@ -234,6 +242,7 @@ This [glossary](https://en.wikipedia.org/wiki/Glossary) consolidates core terms,
 - **`RLE` (Run-Length Encoding):** Replacing consecutive identical symbols (`PackBits`, `RLE` masks) with `(count, value)` pairs.
 - **`RPCL` / `LRCP` / `RLCP`:** JPEG 2000 progression orders interleaving Resolution, Position, Component, and Quality Layer packets [@app_h_t800].
 - **`S-102`:** `IHO` Bathymetric Surface product specification; an `HDF5` profile carrying depth (positive down) and uncertainty bands (Chapter 12).
+- **`S3TC` (`DXT1`–`DXT5`):** S3 Graphics' $4\times 4$-texel block texture compression formats (`BC1`–`BC3` in Direct3D) whose foundational `US5956431A` and `US6775417B2` patents expired in 2017–2018 (Chapters 19 and 39).
 - **`SAM` / `SID`:** Spectral Angle Mapper and Spectral Information Divergence comparing hyperspectral pixel vectors independently of illumination scale.
 - **`SAR` ([Synthetic Aperture Radar](https://en.wikipedia.org/wiki/Synthetic-aperture_radar)):** Active coherent microwave imaging storing unfocused raw I/Q echoes (`BAQ`/`FDBAQ`) or detected/SLC backscatter.
 - **`Shannon Lower Bound` (`SLB`):** Universal MSE lower bound $h(X) - \frac{1}{2}\log_2(2\pi e D)$ tight for Gaussian sources.
@@ -256,6 +265,7 @@ This [glossary](https://en.wikipedia.org/wiki/Glossary) consolidates core terms,
 
 - **`TBW` / `WAF`:** SSD endurance rating in Terabytes Written (`TBW`) and Flash Translation Layer Write Amplification Factor (`WAF`), improved by inline or chunk compression.
 - **`TCO` (Total Cost of Ownership):** Unified lifecycle financial and energy cost combining storage residency, egress transfer, API `GET`/`PUT` volume, and encode/decode compute.
+- **`Texture Supercompression`:** Secondary lossless or RDO coding layered over fixed-rate GPU texture blocks (`Crunch`, `KTX2`/`Basis Universal`, `GST`, `BCPack`) to shrink disk/network payloads before fast CPU or GPU transcoding to hardware blocks (Chapters 19 and 33).
 - **`TCQ` (Trellis Coded Quantization):** Quantizer pairing expanded scalar alphabets, Ungerboeck set partitioning, and Viterbi trellis search to capture VQ packing gain at low complexity (`JPEG 2000 Part 2`, @sec-ch04-vq-tcq).
 - **`TIFF` (`Tag 259`, `Tag 317`):** Tagged Image File Format declaring compression scheme (`259`: `DEFLATE=8`, `ZSTD=50000`, `LERC=34887`, `LZMA=34925`) and predictor (`317`: `2=Horizontal`, `3=FloatingPoint`).
 - **`Transform Coding Gain` ($G_{\mathrm{TC}}$):** Ratio of arithmetic to geometric means of subband variances quantifying MSE compaction efficiency over direct PCM (@sec-ch09-coding-gain).

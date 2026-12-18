@@ -18,6 +18,7 @@ This appendix curates primary textbooks, seminal journal articles, international
 - **Duda (2013)** — *Asymmetric Numeral Systems* [@app_j_duda2013]: Introduces `rANS` and `tANS`, explaining how single-state arithmetic encoding achieves arithmetic-coding density at table-lookup CPU speeds (implemented in `Zstd` and `JPEG XL`).
 - **Calderbank, [Daubechies](https://en.wikipedia.org/wiki/Ingrid_Daubechies), Sweldens & Yeo (1998)** — *Wavelet Transforms That Map Integers to Integers* [@app_j_calderbank1998]: Establishes the lifting factorization behind reversible `CDF 5/3` lossless wavelet coding.
 - **[Taubman](https://en.wikipedia.org/wiki/David_Taubman) & Marcellin (2002)** — *JPEG2000 Image Compression Fundamentals, Standards and Practice* [@app_j_taubman2002]: Comprehensive treatise on `EBCOT`, `PCRD-opt`, `MQ` arithmetic coding, and scalable `JPEG 2000` codestreams.
+- **Beers, Agrawala & Chaddha (1996)** — *Rendering from Compressed Textures* [@app_j_beers1996]: Foundational SIGGRAPH paper defining random-access, decode-speed, and encoding-asymmetry criteria for GPU texture compression, paired with **Fenney (2003)** (`PVRTC` low-frequency modulation) [@app_j_fenney2003], **Ström & Pettersson (2007)** (`ETC2` invalid-combination modes) [@app_j_etc2_2007], and **Nystad et al. (2012)** (`ASTC` variable footprints & `BISE`) [@app_j_astc2012].
 
 ## Scientific Arrays, Quality Metrics, and Preservation {#sec-app-j-science}
 
@@ -37,6 +38,7 @@ This appendix curates primary textbooks, seminal journal articles, international
 - **`facebook/zstd`** [@app_j_zstd]: Canonical `Zstandard` reference implementation and CLI/library (`LZ77` + `FSE`/`Huffman`).
 - **`libjxl/libjxl`** [@app_j_libjxl]: Official `JPEG XL` (`ISO/IEC 18181`) encoder/decoder implementing `VarDCT`, `Modular`, `Butteraugli`, and lossless JPEG-1 transcoding.
 - **`aous72/OpenJPH`** [@app_j_openjph]: High-throughput `HTJ2K` (`ISO/IEC 15444-15` / `ITU-T T.814`) C++ codec powering modern cloud geospatial and medical `RPCL` workloads.
+- **`BinomialLLC/crunch` & `gusrlLee/HETC2`** [@app_j_crunch; @app_j_hetc2]: Public-domain `crunch`/`crnlib` DXTn RDO supercompressor (predecessor to `Basis Universal`) and Lee & Nah's CPU–GPU hybrid `ETC2` encoder built on `etcpak` and `Betsy`.
 
 ## Recommended Videos {#sec-app-j-videos}
 

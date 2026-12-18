@@ -3,7 +3,7 @@ title: "Specialized Raster Domains — Medical, Astronomy, CGI/GPU Textures, and
 subtitle: "Part IV — Major Raster Image Compression Algorithms in Use"
 ---
 
-**In this chapter.** General-purpose photography and geospatial codecs break down when confronted with specialized domain physics: a hospital PACS archive must guarantee Hounsfield Unit diagnostic fidelity and gigapixel Whole Slide Imaging (WSI) panning; an astronomical FITS pipeline must preserve unbiased Poisson photon counts buried inside noisy floating-point skies; a real-time GPU shader needs $O(1)$ hardware random access to individual texels without decompressing neighbors; and an image-sequence archive must know the exact temporal correlation threshold ($\rho = 0.5$) below which inter-frame prediction actually *hurts* compression. We begin with why domain physics overrides generic compression rules, work through runnable numerical examples for `FITS` subtractive dithering, `BC1` $4\times 4$ GPU block coding, and temporal-correlation sequence crossovers, and then examine `DICOM` Transfer Syntaxes (`HTJ2K` Supplement 235, `OME-TIFF`), `FITS 4.0` tiled compression (`RICE_1`, `GZIP_2`, `PLIO_1`, `HCOMPRESS_1`), GPU texture standards (`BC1`–`BC7`, `ASTC`, `KTX2`/`Basis Universal`, screen-content modes), and lossless/lossy sequence codecs (`FFV1`, `H.264`, `HEVC`, `AV1`, `VVC`, `Motion JP2K`). Suitable for Track A (skipping `[*]`), Track C, and Track E.
+**In this chapter.** General-purpose photography and geospatial codecs break down when confronted with specialized domain physics: a hospital PACS archive must guarantee Hounsfield Unit diagnostic fidelity and gigapixel Whole Slide Imaging (WSI) panning; an astronomical FITS pipeline must preserve unbiased Poisson photon counts buried inside noisy floating-point skies; a real-time GPU shader needs $O(1)$ hardware random access to individual texels without decompressing neighbors; and an image-sequence archive must know the exact temporal correlation threshold ($\rho = 0.5$) below which inter-frame prediction actually *hurts* compression. We begin with why domain physics overrides generic compression rules, work through runnable numerical examples for `FITS` subtractive dithering, `BC1` $4\times 4$ GPU block coding, `ETC2` invalid-combination mode dispatch, `ASTC` `BISE` bit packing, and temporal-correlation sequence crossovers, and then examine `DICOM` Transfer Syntaxes (`HTJ2K` Supplement 235, `OME-TIFF`), `FITS 4.0` tiled compression (`RICE_1`, `GZIP_2`, `PLIO_1`, `HCOMPRESS_1`), GPU texture standards (`S3TC`/`BC1`–`BC7`, `PVRTC`/`PVRTC2`, `ETC1`/`ETC2`/`EAC`, `H-ETC2`, `ASTC`, `Crunch`, `KTX2`/`Basis Universal`, screen-content modes), and lossless/lossy sequence codecs (`FFV1`, `H.264`, `HEVC`, `AV1`, `VVC`, `Motion JP2K`). Suitable for Track A (skipping `[*]`), Track C, and Track E.
 
 ## Core Intuition: Domain Physics Dictates Codec Architecture {#sec-ch19-intuition}
 
@@ -50,7 +50,12 @@ $$\mathcal{P} = \left\{ E_0,\; E_1,\; \frac{2E_0 + E_1}{3},\; \frac{E_0 + 2E_1}{
 Running our naive min/max-luminance endpoint encoder `bc1_encode_decode_4x4()` in `code/ch19/specialized_domains_demo.py` on two `4×4` patches demonstrates `BC1`'s geometric strengths and blind spots:
 
 * **Smooth collinear Gouraud ramp (`[120..144, 140..158, 160..172]`):** All 16 pixels lie near a single 1D line segment in RGB space, yielding **`RMSE = 2.34`** at `4.0 bpp` (`6:1` fixed-rate compression!).
-* **Sharp 3-color UI corner (white `[255,255,255]`, blue `[20,40,220]`, and 1 red pixel `[240,30,30]`):** Because two endpoints define only a **single straight line** in 3D RGB space, no line connecting white and blue can pass near bright red—causing catastrophic color distortion (**`RMSE = 37.86`**)! That exact failure on UI/CGI corners motivated `BC7` (multiple independent 2- and 3-line partitions per block) and Screen Content Palette modes.
+* **Sharp 3-color UI corner (white `[255,255,255]`, blue `[20,40,220]`, and 1 red pixel `[240,30,30]`):** Because two endpoints define only a **single straight line** in 3D RGB space, no line connecting white and blue can pass near bright red—causing catastrophic color distortion (**`RMSE = 37.86`**)! That exact failure on UI/CGI corners motivated `BC7` (multiple independent 2- and 3-line partitions per block), `ETC2` (`T`/`H` dual-color modes), and Screen Content Palette modes.
+
+Two companion helpers in `code/ch19/specialized_domains_demo.py` illustrate how newer GPU formats break out of `BC1`'s geometric rigidity without enlarging the fixed block word:
+
+* **`etc2_select_mode()` (`ETC2` invalid-combination dispatch):** When `diffbit = 1`, `ETC2` checks whether adding the 3-bit signed delta (`[-4, +3]`) to a 5-bit base color overflows `[0, 31]`. For example, `R = 30, dR = +3` yields `33 > 31`, so `etc2_select_mode(1, 30, 3, 15, 0, 15, 0)` immediately returns **`"T"`**—repurposing an illegal `ETC1` state to switch into a 4-color `T`-mode palette at zero extra header bits.
+* **`bise_bit_budget()` (`ASTC` fractional-bit packing):** Evaluating `bise_bit_budget(5, 2)` confirms that 5 ternary `trit` symbols (`[0, 2]`) pack tightly into **`8` bits (`1.60` bits/symbol vs. `10` naive power-of-two bits)**, close to the $5\log_2 3 \approx 7.925$-bit entropy floor; similarly, `16` weights in `[0, 5]` (`1` trit + `1` bit each) pack into **`42` bits** instead of `48` naive 3-bit slots (`12.5%` saved per weight grid inside `ASTC`'s fixed `128`-bit block).
 
 ### Image Sequences: Finding the Temporal Correlation Crossover ($\rho = 0.5$)
 
@@ -143,31 +148,85 @@ Plug in $q = 4$: $\sqrt{1 + 1 / (12 \times 16)} = \sqrt{1 + 1/192} \approx 1.002
 
 ---
 
-## CGI, Hardware GPU Textures (`BC1`–`BC7`, `ASTC`, `KTX2`), and Screen Content {#sec-ch19-cgi-gpu}
+## CGI, Hardware GPU Textures (`S3TC`, `PVRTC`, `ETC2`, `ASTC`, `Crunch`, `KTX2`), and Screen Content {#sec-ch19-cgi-gpu}
 
 Rendered Computer-Generated Imagery (CGI) and real-time graphics split into two distinct worlds:
 
 1. **Offline VFX & HDR Framebuffers (`OpenEXR`):** Ray-traced and physically based scenes (`float16` half-float / `float32` linear light) contain extreme dynamic range (`0.0` to `100,000+` specular highlights and Monte Carlo fireflies) and smooth analytical Gouraud/Phong gradients sensitive to 8-bit banding (`Ch 15`).
-2. **Real-Time GPU Texture Sampling (`BCn`, `ETC2`, `ASTC`, `KTX2`):** Inside a GPU rasterizer or ray-tracer, texture fetches occur in arbitrary randomized orders across triangle meshes and mipmaps. GPU memory controllers therefore require **fixed-rate [texture compression](https://en.wikipedia.org/wiki/Texture_compression)** [@ch19_khronos_dataformat]:
+2. **Real-Time GPU Texture Sampling (`S3TC`/`BCn`, `PVRTC`, `ETC1`/`ETC2`, `ASTC`, `KTX2`):** Inside a GPU rasterizer or ray-tracer, texture fetches occur in arbitrary randomized orders across triangle meshes and mipmaps. In their seminal 1996 SIGGRAPH paper, Beers, Agrawala, and Chaddha [@ch19_beers1996] identified the four properties separating [**texture compression**](https://en.wikipedia.org/wiki/Texture_compression) from conventional image coding: **decoding speed** (rendering directly from compressed VRAM), **$O(1)$ random access** to arbitrary texels (ruling out JPEG or variable-length entropy streams), **rate and visual quality** with rate-distortion trade-offs, and tolerance for **asymmetric encoding speed** (authoring offline once, sampling billions of times at runtime).
+
+Almost every production GPU texture format adapts fixed-rate block vector quantization descended from **Block Truncation Coding (`BTC`)** (Delp & Mitchell 1979 [@ch19_delp1979btc]) and **Color Cell Compression (`CCC`)** (Campbell et al. 1986 [@ch19_campbell1986ccc]), mapping fixed pixel footprints to fixed 64-bit or 128-bit words [@ch19_khronos_dataformat; @ch19_ms_bcn]:
 
 | Format | Block Footprint | Bytes / Block | Effective Bitrate | Channels & Precision | Key Hardware Strength |
 | :--- | :---: | :---: | :---: | :--- | :--- |
 | **`BC1` (`DXT1`)** | $4 \times 4$ | `8 B` | `4.00 bpp` | RGB (`5:6:5`) + opt. 1-bit alpha | Lowest desktop VRAM footprint; poor on multi-color sharp UI edges |
-| **`BC3` (`DXT5`)** | $4 \times 4$ | `16 B` | `8.00 bpp` | RGB (`5:6:5`) + interpolated 8-bit alpha | Legacy RGBA texture workhorse |
-| **`BC4` / `BC5`** | $4 \times 4$ | `8 B` / `16 B` | `4.00` / `8.00 bpp` | 1-ch / 2-ch (`RG`) | High-precision 1-D height/roughness (`BC4`) and tangent-space normal maps (`BC5`) |
-| **`BC6H`** | $4 \times 4$ | `16 B` | `8.00 bpp` | **Signed/unsigned `float16` HDR RGB** | Dedicated hardware HDR environment-map / lightmap compression |
+| **`BC2` (`DXT2` / `DXT3`)** | $4 \times 4$ | `16 B` | `8.00 bpp` | RGB (`5:6:5`) + explicit 4-bit/texel alpha | Sharp alpha masks (`DXT2` premultiplied, `DXT3` straight) |
+| **`BC3` (`DXT4` / `DXT5`)** | $4 \times 4$ | `16 B` | `8.00 bpp` | RGB (`5:6:5`) + interpolated 8-bit alpha | Smooth alpha gradients (`DXT4` premultiplied, `DXT5` straight) |
+| **`BC4` / `BC5` (`3Dc`)** | $4 \times 4$ | `8 B` / `16 B` | `4.00` / `8.00 bpp` | 1-ch / 2-ch (`RG`) | High-precision 1-D height/roughness (`BC4`) and tangent-space normal maps (`BC5`) |
+| **`BC6H`** | $4 \times 4$ | `16 B` | `8.00 bpp` | **Signed/unsigned `float16` HDR RGB** | Dedicated hardware HDR environment-map / lightmap compression (14 modes) |
 | **`BC7` (`BPTC`)** | $4 \times 4$ | `16 B` | `8.00 bpp` | 8-mode multi-partition RGBA8 | High visual fidelity on complex albedo & UI textures via 1–3 color lines/block |
-| **`ETC2`** | $4 \times 4$ | `8 B` / `16 B` | `4.00` / `8.00 bpp` | RGB8 / RGBA8 (planar/T/H modes) | Mandatory baseline on OpenGL ES 3.0; widely supported on mobile Vulkan |
-| **`ASTC`** | $4\times 4$ .. $12\times 12$ (14 footprints) | **`16 B` fixed** | `8.00` down to `0.89 bpp` | LDR & HDR, 1–4 channels, bounded partition search | Fine-grained rate control (`astcenc` [@ch19_arm_astc_encoder]); universal modern mobile/Apple/ARM GPU standard |
+| **`ETC1` (`iPACKMAN`)** | $4 \times 4$ | `8 B` | `4.00 bpp` | RGB8 (two $4\times 2$ or $2\times 4$ subblocks) | Early OpenGL ES / Android baseline; no native alpha |
+| **`ETC2` / `EAC`** | $4 \times 4$ | `8 B` / `16 B` | `4.00` / `8.00 bpp` | RGB8, 1-bit punchthrough, RGBA8; `R11`/`RG11` | Mandatory OpenGL ES 3.0 & OpenGL 4.3 baseline; `T`/`H`/`Planar` modes |
+| **`PVRTC1` / `PVRTC2`** | $4 \times 4$ (`4 bpp`) or $8 \times 4$ (`2 bpp`) | `8 B` | `4.00` or `2.00 bpp` | RGB & ARGB (low-freq modulation) | Extremely compact `2 bpp` RGBA; PowerVR / legacy iOS architectures |
+| **`ASTC` (`2D` / `3D`)** | $4\times 4$..$12\times 12$ (`2D`), $3^3$..$6^3$ (`3D`) | **`16 B` fixed** | `0.89–8.00` (`2D`), `0.59–4.74` (`3D`) | LDR & HDR, 1–4 channels, `BISE` packing | Fine-grained rate control (`astcenc` [@ch19_arm_astc_encoder]); universal modern mobile/Apple GPU standard |
 
-: Fixed-rate GPU hardware texture compression standards defined in the Khronos Data Format Specification [@ch19_khronos_dataformat]. {#tbl-ch19-gpu-textures}
+: Fixed-rate GPU hardware texture compression standards defined in the Khronos Data Format Specification [@ch19_khronos_dataformat] and Microsoft Direct3D 11 [@ch19_ms_bcn]. {#tbl-ch19-gpu-textures}
 
-### `KTX2` and `Basis Universal` (`ETC1S` vs. `UASTC`)
+### `S3TC` (`DXT1`–`DXT5`) and Direct3D Block Compression (`BC1`–`BC7`)
 
-No single GPU family supports every texture format natively (`BC7` dominates desktop DX12/Vulkan, whereas `ASTC`/`ETC2` dominate mobile GPUs). Shipping duplicate texture sets balloons app and web downloads. Khronos **KTX 2.0 (`KTX2`)** [@ch19_khronos_ktx2] solves this with **`Basis Universal`** [@ch19_basis_universal]:
+Introduced by S3 Graphics in 1998 for the Savage 3D accelerator (`US5956431A` [@ch19_us5956431a], continuation `US6775417B2` [@ch19_us6775417b2]) and standardized in DirectX 6.0 and OpenGL (`EXT_texture_compression_s3tc` [@ch19_khronos_s3tc]), **[`S3TC`](https://en.wikipedia.org/wiki/S3_Texture_Compression)** established the desktop `4×4` block template later expanded to `BC1`–`BC7` in Direct3D 10/11 [@ch19_ms_bcn]:
 
-* **`ETC1S`:** Encodes textures into a compact `ETC1`-compatible endpoint/selector codebook supercompressed via **`BasisLZ` (`supercompressionScheme = 1`)** (shrinking download size close to JPEG/WebP) that transcodes instantaneously at load time to `BC1`/`BC7`/`ETC2`/`ASTC` in RAM.
-* **`UASTC`:** Uses a high-quality universal `16-byte` block intermediate closely aligned with `BC7`/`ASTC` modes (optionally Zstd-supercompressed via `supercompressionScheme = 2`), trading larger download size for near-`BC7` visual fidelity on normal maps, HDR-like gradients, and sharp HUD graphics.
+* **`BC1` (`DXT1`, `64 bits`, `4 bpp`):** Stores two `RGB565` endpoints ($c_0, c_1$) and sixteen 2-bit texel selectors. Ordering $c_0 > c_1$ selects the 4-color opaque palette in @eq-ch19-bc1; ordering $c_0 \le c_1$ switches to 3 colors ($c_0, c_1, \frac{1}{2}(c_0+c_1)$) plus transparent black ($c_3$), which creates dark halos around alpha cutouts under bilinear filtering! Early NVIDIA GeForce 256–4 hardware also interpolated endpoints in 16-bit precision, causing visible gradient banding unrelated to the format itself.
+* **`BC2` (`DXT2`/`DXT3`) vs. `BC3` (`DXT4`/`DXT5`, `128 bits`, `8 bpp`):** Both prepend a 64-bit alpha block ahead of a 4-color `DXT1` block. `BC2` stores explicit 4-bit quantized alpha per texel (`DXT2` premultiplied, `DXT3` straight), preserving razor-sharp alpha steps. `BC3` encodes two 8-bit alpha endpoints ($\alpha_0, \alpha_1$) plus sixteen 3-bit indices (`DXT4` premultiplied, `DXT5` straight): $\alpha_0 > \alpha_1$ yields 6 interpolated steps ($\frac{6\alpha_0+\alpha_1}{7} \dots \frac{\alpha_0+6\alpha_1}{7}$), while $\alpha_0 \le \alpha_1$ yields 4 intermediate steps plus exact `0` and `255` endpoints for smooth gradients bounded by crisp opaque/transparent regions.
+* **`BC4` / `BC5` (`3Dc`) & Normal-Map Swizzling:** Because `DXT1`'s single `RGB565` line mangled unit tangent-space normal maps—prompting *Doom 3* (2004) to swizzle the red normal component into `DXT5`'s 8-bit alpha channel (`RxGB`)—Direct3D 10 introduced `BC4` (1-channel, `64b`, using `BC3`'s 8-level alpha block) and `BC5` (2-channel `RG`, `128b`, ATI `3Dc`) so shaders reconstruct $n_z = \sqrt{1 - n_x^2 - n_y^2}$ cleanly.
+* **`BC6H` (`float16` HDR) & `BC7` (`BPTC`):** Added in Direct3D 11 [@ch19_ms_bcn], `BC6H` packs $4\times 4$ `float16` RGB blocks into `128 bits` (`8 bpp`) across 14 modes by treating half-floats as sign-magnitude integers in delta/endpoint bit-space (preserving logarithmic spacing up to `65,504` when signs do not flip within a block), while `BC7` uses 8 partitioning modes (1–3 subsets per $4\times 4$ block) and strict bit-level conformance tolerances that eliminated the vendor-to-vendor decoder drift seen in `BC1`–`BC3`. Because S3TC patents blocked open-source Mesa builds until `US5956431A` (`2017-10-02`) and `US6775417B2` (`2018-03-16`) expired (`Chapter 39`), royalty-free mobile standards evolved along an independent track.
+
+### Ericsson Texture Compression (`ETC1`, `ETC2`, `EAC`) and Hybrid `H-ETC2`
+
+Developed at Ericsson Research as a patent-unencumbered mobile alternative to `S3TC`, **[Ericsson Texture Compression](https://en.wikipedia.org/wiki/Ericsson_Texture_Compression)** (`ETC`) targets minimal silicon area while remaining strictly backward-compatible across generations [@ch19_khronos_dataformat]:
+
+1. **`ETC1` (`iPACKMAN`, Ström & Akenine-Möller 2005 [@ch19_strom2005ipackman]; `OES_compressed_ETC1_RGB8_texture` [@ch19_khronos_etc1]):** Compresses $4\times 4$ RGB8 blocks into `64 bits` (`4 bpp`). A `flipbit` splits the block into two $4\times 2$ or $2\times 4$ subblocks. When `diffbit = 0` (`Individual` mode), each subblock carries an independent `4:4:4` base color; when `diffbit = 1` (`Differential` mode), subblock 1 carries a `5:5:5` base color $(R, G, B)$ and subblock 2 carries a 3-bit signed delta $(R_d, G_d, B_d) \in [-4, +3]^3$. Rather than interpolating two colors like `BC1`, each subblock selects one of eight hardcoded 4-entry symmetric luminance modifier tables (e.g., codeword `2` = `[-29, -9, +9, +29]`) and adds the selected offset uniformly to `(R, G, B)` before clamping to `[0, 255]`.
+2. **`ETC2` Invalid-Combination Dispatch & `EAC` (Ström & Pettersson 2007 [@ch19_strom2007etc2]):** `ETC1` suffered on diagonal color edges and smooth gradients. Rather than breaking compatibility or raising bitrate above `4 bpp`, Ström and Pettersson recognized that in `diffbit = 1` mode, sums outside `[0, 31]` are **arithmetically invalid**—and repurposed those unused bit states as a zero-overhead mode switch (@sec-ch19-worked):
+   * $R + R_d \notin [0, 31] \Rightarrow$ **`T`-mode** (4 colors `[c0, c1 + d, c1, c1 - d]` forming a T-constellation in RGB space for sharp chrominance jumps).
+   * Else $G + G_d \notin [0, 31] \Rightarrow$ **`H`-mode** (4 colors `[c0 + d, c0 - d, c1 + d, c1 - d]` forming an H-constellation for dual-tone edges).
+   * Else $B + B_d \notin [0, 31] \Rightarrow$ **`Planar` mode** (three `6:7:6` corner colors $(C_O, C_H, C_V)$ bilinearly interpolated across the block to eliminate gradient banding).
+
+   In Ström and Pettersson's tests, these three extra modes deliver roughly **`0.8–1.0 dB` higher PSNR** than `S3TC`/`ETC1` at identical `4 bpp` (*Literature-Synthesized*) [@ch19_strom2007etc2]. OpenGL ES 3.0 and OpenGL 4.3 mandate `RGB8_ETC2` (`64b`), `RGB8_PUNCHTHROUGH_ALPHA1_ETC2` (`64b`, dropping `Individual` mode to fit an opaque/transparent bit), `RGBA8_ETC2_EAC` (`128b`: 64b `ETC2` RGB + 64b `EAC` alpha), and `R11`/`RG11` **`EAC`** (11-bit unsigned/signed single- and dual-channel blocks).
+3. **Encoders and `H-ETC2` (Lee & Nah 2023 [@ch19_lee2023hetc2]):** Reference encoders (`Ericsson/ETCPACK` [@ch19_etcpack], Google `etc2comp` [@ch19_etc2comp]) trade speed for exhaustive search across `T`/`H`/`Planar` modes, whereas Bartosz Taudul's SIMD CPU encoder `etcpak` [@ch19_etcpak] prioritizes speed (`~3,338 Mpx/s` multi-threaded `ETC2` on Ryzen 9 5950X, *Literature-Synthesized*) and `Betsy` [@ch19_betsy] uses GPU shaders. **`H-ETC2`** [@ch19_lee2023hetc2; @ch19_hetc2_repo] (note: **H-ETC2** is a *CPU–GPU hybrid encoder*, distinct from ETC2's bitstream **`H`-mode**) resolves this speed–quality gap: CPU threads run modified `etcpak` heuristics while logging per-block error, sort blocks descending by error, and dispatch only the worst `10%` (`--fast`), `40%` (`--normal`), or `100%` (`--best`) blocks to GPU compute refinement (`Betsy`), matching offline `Betsy` quality at a fraction of the runtime (`Chapter 33`).
+
+### PowerVR Texture Compression (`PVRTC` and `PVRTC2`)
+
+Introduced by Simon Fenney (2003) [@ch19_fenney2003pvrtc] for Imagination Technologies' PowerVR GPUs—and mandatory across early generations of Apple iPhone/iPad hardware—**[`PVRTC`](https://en.wikipedia.org/wiki/PVRTC)** breaks completely from independent block boundaries [@ch19_khronos_dataformat; @ch19_khronos_pvrtc; @ch19_khronos_pvrtc2]:
+
+* **Low-Frequency Signal Modulation:** Instead of isolating blocks, `PVRTC` encodes **two downsampled low-frequency color signals** ($A_{\text{Low}}, B_{\text{Low}}$) plus a **full-resolution modulation signal** ($M_{\text{Sig}}$). Each `64-bit` word stores one sample of $A_{\text{Low}}$ (covering an overlapping $7\times 7$ texel influence region), one sample of $B_{\text{Low}}$, and `32` modulation bits for either $4\times 4$ texels (`4 bpp`, 2 bits/texel) or $8\times 4$ texels (`2 bpp`, 1 bit/texel with bilinear modulation reconstruction). Decoding any $2\times 2$ texel quad reads a **$2\times 2$ neighborhood of four adjacent `64-bit` words** (arranged in reflected Morton order), bilinearly upscales $A_{\text{Low}}$ and $B_{\text{Low}}$, and blends them per pixel via $M_{\text{Sig}}$—yielding native RGB and ARGB support at both `4 bpp` and `2 bpp` with tiny silicon area and zero block-boundary seams.
+* **`PVRTC2` Improvements:** Original `PVRTC1` required power-of-two textures and suffered color bleeding across sharp texture-atlas borders because $A_{\text{Low}}/B_{\text{Low}}$ bilinearly blended across adjacent words. `PVRTC2` [@ch19_khronos_pvrtc2] adds non-power-of-two (NPOT) dimensions, block-aligned sub-texturing (`4×4` at `4 bpp`, `8×4` at `2 bpp`), and replaces `PVRTC1`'s separate A/B opacity bits with a shared opacity flag (`Op`) plus a **hard-transition flag (`H`)** that disables cross-word bilinear color bleeding at sharp discontinuities.
+
+### Adaptive Scalable Texture Compression (`ASTC`)
+
+Developed by ARM and AMD and standardized by Khronos in 2012 (Nystad et al. [@ch19_nystad2012astc]), **[`ASTC`](https://en.wikipedia.org/wiki/Adaptive_scalable_texture_compression)** unifies LDR, HDR, 2D, and 3D textures into one orthogonally configurable **`128-bit` fixed block word** [@ch19_khronos_dataformat; @ch19_khronos_astc; @ch19_arm_astc_encoder]:
+
+* **14 2D & 10 3D Block Footprints:** Developers choose any 2D footprint from `4×4` (`8.00 bpp`) down to `12×12` (`0.89 bpp`) in $\sim 5\%$–$25\%$ bitrate steps—or 3D footprints from `3×3×3` (`4.74 bpp`) down to `6×6×6` (`0.59 bpp`)—without changing decompression hardware!
+* **Decoupled Weight Grids, `BISE`, Partitions & Dual-Plane Channels:** Each block separates texel dimensions from a bilinearly/trilinearly interpolated weight grid (up to 64 weights), supports 1–4 spatial partitions and void-extent constant blocks, encodes HDR endpoints pseudo-logarithmically, and packs non-power-of-two symbol alphabets cleanly via **Bounded Integer Sequence Encoding (`BISE`)** (`5` trits in `8` bits since $3^5 = 243 \le 256$; `3` quints in `7` bits since $5^3 = 125 \le 128$, @sec-ch19-worked). Uncorrelated channels (such as RGBA alpha or normal-map components) switch to **dual-plane mode**, assigning an independent weight grid to one designated channel (`L+A` with `rrrg` swizzle for 2-component normals in `astc-encoder`). While universal across modern mobile and Apple GPUs (`A8+` LDR, `A13+` full HDR), discrete desktop NVIDIA/AMD GPUs generally lack native ASTC silicon (and Intel added ASTC in Skylake before removing hardware ASTC in Gen12.5/Arc), making cross-platform transcoding essential.
+
+### Texture Supercompression (`Crunch`, `KTX2`/`Basis Universal`, `RDO`, `GST`)
+
+Fixed-rate blocks optimize VRAM random access, yet leave substantial statistical redundancy across neighboring blocks—a gap formalized by Ström and Wennersten (2011) [@ch19_strom2011super]. Two complementary techniques shrink on-disk and download footprints while preserving GPU random access at runtime:
+
+1. **`Crunch` (`BinomialLLC/crunch` `crnlib`) [@ch19_crunch_repo]:** Authored by Richard Geldreich and dedicated to the public domain, `crunch` pioneered rate-distortion-optimized (RDO) DXTn supercompression. Its encoder partitions mipmapped color, normal-map (`DXN`/`3DC`, `DXT5_xGxR`), and cubemap textures across adaptive `4×4`/`8×4`/`4×8`/`8×8` macroblocks, applies top-down endpoint clusterization and selector vector quantization (VQ) with iterative feedback, and emits either:
+   * **Clustered RDO `.DDS`:** Standard DirectX 9 `.DDS` bitstreams whose reduced-entropy blocks compress far tighter under secondary LZMA/DEFLATE archives with zero engine changes; or
+   * **Custom `.CRN`:** Canonical Huffman-coded bitstreams achieving `~1–1.25 bpp` for color textures and `~1.75–2 bpp` for normal maps while transcoding single-threaded straight to DXT1/DXT5/3DC at **`100–250 Mtexels/s`** (*Literature-Synthesized*) with random mip-level access via a standalone `~4,800`-line header (`inc/crn_decomp.h`).
+2. **`KTX2` / `Basis Universal`, RDO `BC7`, `BCPack`, and `GST`:** Building directly on `crunch`, Geldreich and Binomial co-developed **`Basis Universal`** [@ch19_basis_universal] inside Khronos **KTX 2.0 (`KTX2`)** [@ch19_khronos_ktx2] so a single download transcodes dynamically to whichever native hardware format the client GPU supports (`BC7` on desktop DX12/Vulkan vs. `ASTC`/`ETC2` on mobile GPUs):
+   * **`ETC1S` (`BasisLZ`, `supercompressionScheme = 1`):** Vector-quantizes shared `ETC1` endpoints/selectors into global codebooks for compact JPEG/WebP-scale downloads and fast transcoding.
+   * **`UASTC` (`Zstd`, `supercompressionScheme = 2`):** Uses a `16-byte` universal `ASTC`-subset intermediate aligned with `BC7`, trading larger payloads for near-`BC7` fidelity on normal maps and sharp UI textures.
+   Modern asset pipelines extend these ideas with RDO `BC7` preconditioning (`bc7enc_rdo` [@ch19_bc7enc_rdo], Oodle Texture / `bc7prep`), console hardware **`BCPack`** decompression (Xbox Series X|S), GPU-decodable supercompression (**`GST`**, Krajcevski et al. 2016 [@ch19_krajcevski2016gst]), and per-material **Random-Access Neural Texture Compression (`NTC`)** (`Chapter 43`, @sec-ch43-inr-jpegai).
+
+::: {.callout-tip title="Bits on the Wire: ETC2 Overflow Dispatch and PVRTC 64-Bit Word Layouts"}
+Verified directly from the normative Khronos Data Format Specification [@ch19_khronos_dataformat] (`etc2.txt` and `pvrtc.txt`):
+
+* **`ETC2` `RGB8` (`64` bits, `diffbit = bit 33`):** When `diffbit = 0`, `Individual` mode uses two `4:4:4` colors. When `diffbit = 1`, bits `63..59` (`R`), `58..56` (`Rd`), `55..51` (`G`), `50..48` (`Gd`), `47..43` (`B`), `42..40` (`Bd`) are tested in strict order: `R + Rd not in [0..31]` $\Rightarrow$ `T`-mode; else `G + Gd not in [0..31]` $\Rightarrow$ `H`-mode; else `B + Bd not in [0..31]` $\Rightarrow$ `Planar` mode; else `Differential` mode.
+* **`PVRTC1` `4 bpp` (`64` bits):** Bits `63..48` = `Color B` (`16` bits: `1b` opaque flag + `15b` RGB/RGBA); bits `47..33` = `Color A` (`15` bits: `1b` opaque flag + `14b` RGB/RGBA); bit `32` = modulation mode flag `M`; bits `31..0` = `2`-bit per-texel modulation weights.
+* **`PVRTC2` `4 bpp` (`64` bits):** Bit `63` = shared opacity flag `Op`; bits `62..48` = `Color B` (`15` bits); bit `47` = hard-transition flag `H` (suppresses cross-word bilinear bleed); bits `46..33` = `Color A` (`14` bits); bit `32` = `M`; bits `31..0` = modulation weights.
+:::
 
 ### Screen Content Coding (Screenshots, Game HUDs & CAD Overlays)
 
@@ -181,7 +240,7 @@ Rendered game framebuffers and desktop screens blend smooth 3D lighting with raz
 How do GPU texture blocks handle **High Dynamic Range (`float16`)** lightmaps and arbitrary fractional bit budgets without overflowing fixed `128-bit` block slots?
 
 * **`BC6H` (`float16` HDR RGB):** Encodes $4\times 4$ `float16` RGB blocks into `128 bits` (`8 bpp`) using 14 block modes (1-partition or 2-partition). Endpoints are stored as quantized `6–16`-bit integer mantissa/exponent values (often delta-encoded from the first endpoint inside the block depending on the selected mode) and interpolated in **integer half-float bit-space** before converting back to IEEE-754 `float16`—approximating logarithmic perceptual spacing across `65,504` dynamic range units without expensive per-texel multipliers.
-* **`ASTC` (`128-bit` Variable-Footprint Blocks):** Instead of restricting endpoints and texel weights to powers of two (`2`, `4`, `8`, `16` levels), [`ASTC`](https://en.wikipedia.org/wiki/Adaptive_scalable_texture_compression) introduces **Bounded Integer Sequence Encoding (`BISE`)**: packing sequences of values drawn from bases `3` (`trits`, 5 trits in 8 bits since $3^5 = 243 \le 256$) or `5` (`quints`, 3 quints in 7 bits since $5^3 = 125 \le 128$) alongside power-of-two bases! Combined with `14` standard 2D block footprints (`4×4` at `8.00 bpp` down to `12×12` at `0.89 bpp`) and dual-plane mode (for uncorrelated alpha or normal channels), `ASTC` squeezes maximum precision out of every single one of its `128` fixed hardware bits.
+* **`ASTC` (`128-bit` Variable-Footprint Blocks):** Instead of restricting endpoints and texel weights to powers of two (`2`, `4`, `8`, `16` levels), `ASTC` packs sequences drawn from bases `3` (`trits`) or `5` (`quints`) alongside power-of-two bases via `BISE`, fitting up to 64 decoupled weights, 1–4 spatial partitions, and optional dual-plane channels inside its `128` fixed hardware bits (@sec-ch19-worked).
 
 ---
 
@@ -245,15 +304,19 @@ Each specialized standard evolved directly out of hardware crises (`Appendix A`)
 
 ## Try It Yourself {#sec-ch19-try-it}
 
-The companion script [`code/ch19/specialized_domains_demo.py`](../../code/ch19/specialized_domains_demo.py) exercises `astropy.io.fits` tiled compression (`RICE_1`, `GZIP_1`, `GZIP_2`) + subtractive dithering photometry, `BC1` $4\times 4$ block compression, and the $\rho \in \{0.99, 0.80, 0.30, 0.00\}$ temporal sequence crossover, verified by [`code/ch19/test_ch19.py`](../../code/ch19/test_ch19.py):
+The companion script [`code/ch19/specialized_domains_demo.py`](../../code/ch19/specialized_domains_demo.py) exercises `astropy.io.fits` tiled compression (`RICE_1`, `GZIP_1`, `GZIP_2`) + subtractive dithering photometry, `BC1` $4\times 4$ block compression, `ETC2` invalid-combination mode dispatch (`etc2_select_mode`), `ASTC` `BISE` bit budgeting (`bise_bit_budget`), and the $\rho \in \{0.99, 0.80, 0.30, 0.00\}$ temporal sequence crossover, verified by [`code/ch19/test_ch19.py`](../../code/ch19/test_ch19.py):
 
 ```python
 from specialized_domains_demo import (
+    bise_bit_budget,
+    etc2_select_mode,
     fits_dither_photometry_demo,
     sequence_correlation_zstd_sweep,
 )
 
 print(fits_dither_photometry_demo())
+print("ETC2 mode:", etc2_select_mode(1, 30, 3, 15, 0, 15, 0))
+print("BISE 16 weights (0..5):", bise_bit_budget(16, 5))
 for row in sequence_correlation_zstd_sweep():
     print(f"rho={row['rho']:.2f} intra={row['intra_bpp']:.2f} inter={row['inter_bpp']:.2f}")
 ```
@@ -270,9 +333,9 @@ Run the unit tests locally with:
 
 * **Match the codec to domain invariants:** Clinical radiology (`DICOM`) uses `JPEG-LS` or `HTJ2K RPCL`; gigapixel pathology (`WSI`) uses tiled `OME-TIFF` or `DICOM HTJ2K`; astronomy (`FITS`) uses `RICE_1` / `GZIP_2` + subtractive dithering; GPUs require fixed-rate `BCn`/`ASTC` blocks.
 * **Subtractive dithering protects stacked astronomy photometry:** Adding and subtracting matched deterministic uniform dither across quantization breaks rounding correlation and keeps sky background noise unbiased.
-* **Fixed-rate GPU textures trade ratio for $O(1)$ addressing:** `BC1` (`4 bpp`) works on smooth 1D RGB ramps (`RMSE=2.34`) but fails on multi-color UI corners (`RMSE=37.86`), motivating multi-partition `BC7` and `ASTC`.
+* **Fixed-rate GPU textures trade ratio for $O(1)$ addressing:** `BC1` (`4 bpp`) works on smooth 1D RGB ramps (`RMSE=2.34`) but fails on multi-color UI corners (`RMSE=37.86`), motivating multi-partition `BC7`, `ETC2`'s invalid-combination `T`/`H`/`Planar` modes, `PVRTC`'s low-frequency signal modulation, and `ASTC`'s decoupled `BISE` weight grids.
 * **Respect the $\rho = 0.5$ temporal crossover:** Inter-frame video codecs (`AV1`, `HEVC`) crush intra-frame codecs on smooth motion ($\rho \ge 0.8$), but lose both efficiency and seek speed once frame-to-frame correlation drops below $\rho \approx 0.5$.
-* **Bridge heterogeneous GPU/PACS ecosystems via universal intermediate containers:** Deliver web/mobile textures in `KTX2` (`BasisLZ` `ETC1S` or `Zstd` `UASTC`) to transcode natively into `BC7`/`ASTC`, and standardize clinical streaming archives on `DICOM` Transfer Syntax `1.2.840.10008.1.2.4.202` (`HTJ2K RPCL`).
+* **Bridge heterogeneous GPU/PACS ecosystems via universal intermediate containers:** Deliver web/mobile textures in `Crunch` (`.CRN` for `DXTn`) or `KTX2` (`BasisLZ` `ETC1S` or `Zstd` `UASTC`) to transcode natively into `BC7`/`ASTC`/`ETC2`—or run GPU-decodable supercompression (`GST`) and hybrid `H-ETC2` authoring—and standardize clinical streaming archives on `DICOM` Transfer Syntax `1.2.840.10008.1.2.4.202` (`HTJ2K RPCL`).
 
 ---
 

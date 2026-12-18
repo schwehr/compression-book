@@ -10,6 +10,8 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from specialized_domains_demo import (  # noqa: E402
     bc1_encode_decode_4x4,
+    bise_bit_budget,
+    etc2_select_mode,
     fits_dither_photometry_demo,
     sequence_correlation_zstd_sweep,
 )
@@ -58,3 +60,23 @@ def test_sequence_correlation_crossover() -> None:
     # At rho=0.99 temporal delta beats raw 3D ZSTD; at rho=0.00 temporal diff increases variance and loses!
     assert rows[0]["inter_delta_zstd_bytes"] < rows[0]["raw_3d_zstd_bytes"]
     assert rows[-1]["inter_delta_zstd_bytes"] > rows[-1]["raw_3d_zstd_bytes"]
+
+
+def test_etc2_invalid_combination_dispatch() -> None:
+    assert etc2_select_mode(0, 30, 3, 30, 3, 30, 3) == "individual"
+    assert etc2_select_mode(1, 16, 2, 16, -2, 16, 1) == "differential"
+    assert etc2_select_mode(1, 30, 3, 0, -4, 0, -4) == "T"  # R overflow takes precedence
+    assert etc2_select_mode(1, 16, 0, 1, -3, 31, 3) == "H"  # G underflow precedes B overflow
+    assert etc2_select_mode(1, 16, 0, 16, 0, 30, 2) == "planar"
+
+
+def test_astc_bise_bit_budget() -> None:
+    trits = bise_bit_budget(5, 2)
+    assert trits["bise_bits"] == 8
+    assert trits["naive_pow2_bits"] == 10
+    quints = bise_bit_budget(3, 4)
+    assert quints["bise_bits"] == 7
+    assert quints["naive_pow2_bits"] == 9
+    w6 = bise_bit_budget(16, 5)
+    assert w6["bise_bits"] == 42
+    assert w6["naive_pow2_bits"] == 48

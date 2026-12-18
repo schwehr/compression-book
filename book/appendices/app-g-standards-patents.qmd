@@ -25,6 +25,8 @@ This directory indexes the normative standards, open royalty-free charters, and 
 | `OGC 21-026` | Cloud Optimized GeoTIFF (`COG` 1.0) HTTP range-request layout | [@app_g_cog] |
 | `IAU FITS 4.0` | Flexible Image Transport System + tiled image compression | [@app_g_fits] |
 | `DICOM PS3.5` | Medical imaging transfer syntaxes (`JPEG-LS`, `HTJ2K`, `RLE`) | [@app_g_dicom5] |
+| `Khronos Data Format` | GPU block-compressed textures (`BC1`--`BC7`, `ETC1`/`ETC2`/`EAC`, `PVRTC1`/`PVRTC2`, `ASTC`) | [@app_g_khronos_df] |
+| `Khronos KTX 2.0` | Supercompressed GPU texture container (`Basis Universal` `ETC1S`/`UASTC` + `Zstd`) | [@app_g_ktx2] |
 | [`CCSDS`](https://en.wikipedia.org/wiki/Consultative_Committee_for_Space_Data_Systems) `650.0-M-2` / `ISO 14721:2012` (superseded by `CCSDS 650.0-M-3`, December 2024) | Open Archival Information System (`OAIS`) preservation reference | [@app_g_oais; @app_g_oais3] |
 
 : Verified normative standards index across still image, geospatial, scientific, medical, and archival compression. {#tbl-app-g-standards}
@@ -42,13 +44,15 @@ Note the critical distinction enforced across this book: **`ITU-T T.814` is High
 | `US4814746A` | *Data compression method* (IBM `LZW` variant) | Miller & Wegman (IBM) | 1986-08-11 *(priority 1983-06-01)* | 1989-03-21 | **2006-03-21** | Parallel dictionary claim overlapping Unisys `LZW` [@app_g_us4814746] |
 | `US4905297A` | *Arithmetic coding encoder and decoder system* (IBM `Q-Coder`) | Langdon, Mitchell, Pennebaker & Rissanen (IBM) | 1988-11-18 *(continuation; parent 1986-09-15)* | 1990-02-27 | **2007-02-27** | Blocked royalty-free arithmetic mode in early `libjpeg` [@app_g_us4905297] |
 | `US5710835A` | *Storage and retrieval of large digital images* (`MrSID`) | Jonathan N. Bradley (UC / LizardTech) | 1995-11-14 | 1998-01-20 | **2015-11-14** | Locked early multi-res geospatial wavelets to proprietary SDK [@app_g_us5710835] |
+| `US5956431A` | *System and method for fixed-rate block-based image compression with inferred pixel values* (`S3TC`) | Iourcha, Nayak & Hong (S3 Inc.) | 1997-10-02 | 1999-09-21 | **2017-10-02** | Blocked native `S3TC`/`DXTn` in open-source Mesa until 2017 expiry [@app_g_us5956431a] |
 | `US6201897B1` | *Transformation and selective inverse transformation of large digital images* (`ECW`) | Stuart William Nixon (ER Mapper) | 1998-11-09 | 2001-03-13 | **2018-11-09** | Core ECW wavelet tiling patent restricting open encoders [@app_g_us6201897] |
 | `US6633688B1` | *Method system and apparatus for providing image data in client/server systems* (`ECWP`) | Nixon, Cope & Sheridan (ER Mapper) | 2000-04-28 | 2003-10-14 | **2020-04-28** | Client/server ECWP streaming protocol patent [@app_g_us6633688] |
+| `US6775417B2` | *Fixed-rate block-based image compression with inferred pixel values* (`S3TC` cont.) | Hong, Iourcha & Nayak (S3 Graphics) | 2002-01-17 *(prio 1997-10-02)* | 2004-08-10 | **2018-03-16** | Continuation extending `S3TC` protection by 165-day PTA past `US5956431A` [@app_g_us6775417b2] |
 | `US6778709B1` | *Embedded block coding with optimized truncation* (`EBCOT` / `JP2K`) | David S. Taubman (Hewlett-Packard; later Dolby) | 1999-03-12 | 2004-08-17 | **2019-03-12** | Expiration coincided with open `HTJ2K` (`ISO/IEC 15444-15`) launch [@app_g_us6778709] |
 
 : Verified US compression patent records, exact titles, inventors/assignees, and URAA-computed expirations. {#tbl-app-g-patents}
 
-Two rows are continuations, so their 20-year limb runs from the parent application and the 17-year-from-grant limb governs. `US4814746A` continues an application filed 1983-06-01, giving $\max(\text{2006-03-21}, \text{2003-06-01})$. `US4905297A` carries a certificate of correction recording it as a continuation of Ser. No. 06/907,714 filed 1986-09-15, giving $\max(\text{2007-02-27}, \text{2006-09-15})$ [@app_g_us4905297]. The "anticipated expiration" of 2008-11-18 that Google Patents displays for `US4905297A` counts 20 years from the continuation's own filing date and is not the statutory term.
+Three rows are continuations. `US4814746A` continues an application filed 1983-06-01, giving $\max(\text{2006-03-21}, \text{2003-06-01})$. `US4905297A` carries a certificate of correction recording it as a continuation of Ser. No. 06/907,714 filed 1986-09-15, giving $\max(\text{2007-02-27}, \text{2006-09-15})$ [@app_g_us4905297]. The "anticipated expiration" of 2008-11-18 that Google Patents displays for `US4905297A` counts 20 years from the continuation's own filing date and is not the statutory term. Similarly, `US6775417B2` continues `US5956431A` (1997-10-02) with a 165-day Patent Term Adjustment extending its statutory expiration from 2017-10-02 to **2018-03-16** [@app_g_us6775417b2].
 
 ## Royalty-Free Licensing Charters and Modern IPR Status {#sec-app-g-royalty-free}
 

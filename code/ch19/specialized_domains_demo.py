@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import math
 
 import imagecodecs
 import numpy as np
@@ -111,6 +112,54 @@ def bc1_encode_decode_4x4(block: np.ndarray) -> tuple[np.ndarray, float]:
     return recon, rmse
 
 
+def etc2_select_mode(diffbit: int, r: int, dr: int, g: int, dg: int, b: int, db: int) -> str:
+    """Return the normative Khronos ETC2 RGB8 block mode from differential bit and 5-bit/3-bit fields."""
+    if diffbit == 0:
+        return "individual"
+    if not (0 <= r <= 31 and 0 <= g <= 31 and 0 <= b <= 31):
+        raise ValueError("Base 5-bit color components r, g, b must lie in [0, 31]")
+    if not (-4 <= dr <= 3 and -4 <= dg <= 3 and -4 <= db <= 3):
+        raise ValueError("Signed 3-bit deltas dr, dg, db must lie in [-4, 3]")
+    if not (0 <= r + dr <= 31):
+        return "T"
+    if not (0 <= g + dg <= 31):
+        return "H"
+    if not (0 <= b + db <= 31):
+        return "planar"
+    return "differential"
+
+
+def bise_bit_budget(count: int, range_max: int) -> dict[str, float | int]:
+    """Compute exact ASTC Bounded Integer Sequence Encoding (BISE) bits for count symbols in [0, range_max]."""
+    if count <= 0 or range_max < 1:
+        raise ValueError("count must be >= 1 and range_max must be >= 1")
+    alphabet = range_max + 1
+    naive_b = math.ceil(math.log2(alphabet))
+    b = 0
+    rem = alphabet
+    while rem % 2 == 0:
+        rem //= 2
+        b += 1
+    if rem == 1:
+        bise_bits = b * count
+    elif rem == 3:
+        bise_bits = math.ceil((8 * count) / 5) + b * count
+    elif rem == 5:
+        bise_bits = math.ceil((7 * count) / 3) + b * count
+    else:
+        raise ValueError(
+            f"range_max={range_max} (alphabet={alphabet}) is not a valid ASTC BISE radix (2^b, 3*2^b, or 5*2^b)"
+        )
+    return {
+        "count": count,
+        "range_max": range_max,
+        "bise_bits": int(bise_bits),
+        "naive_pow2_bits": int(naive_b * count),
+        "entropy_floor_bits": float(count * math.log2(alphabet)),
+        "bits_per_symbol": float(bise_bits / count),
+    }
+
+
 def sequence_correlation_zstd_sweep(seed: int = 19) -> list[dict[str, float | int]]:
     """Compare per-frame ZSTD vs. inter-frame temporal delta + ZSTD across AR(1) correlation rho."""
     rng = np.random.default_rng(seed)
@@ -168,3 +217,6 @@ if __name__ == "__main__":
     print(f"BC1 4x4 RMSE: smooth_ramp={rmse_smooth:.2f}, sharp_3color_ui={rmse_edge:.2f}")
     for r in sequence_correlation_zstd_sweep():
         print(r)
+    print("ETC2 mode dispatch (R=30, dR=+3):", etc2_select_mode(1, 30, 3, 15, 0, 15, 0))
+    print("BISE 5 trits (range 0..2):", bise_bit_budget(5, 2))
+    print("BISE 16 weights (range 0..5):", bise_bit_budget(16, 5))
