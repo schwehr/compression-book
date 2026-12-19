@@ -245,6 +245,7 @@ This [glossary](https://en.wikipedia.org/wiki/Glossary) consolidates core terms,
 - **`S3TC` (`DXT1`–`DXT5`):** S3 Graphics' $4\times 4$-texel block texture compression formats (`BC1`–`BC3` in Direct3D) whose foundational `US5956431A` and `US6775417B2` patents expired in 2017–2018 (Chapters 19 and 39).
 - **`SAM` / `SID`:** Spectral Angle Mapper and Spectral Information Divergence comparing hyperspectral pixel vectors independently of illumination scale.
 - **`SAR` ([Synthetic Aperture Radar](https://en.wikipedia.org/wiki/Synthetic-aperture_radar)):** Active coherent microwave imaging storing unfocused raw I/Q echoes (`BAQ`/`FDBAQ`) or detected/SLC backscatter.
+- **`SGEG` (*Spectral Graphics Extended Group*):** Custom `JPEG XL` metadata box used by `Spectral JPEG XL` to store format revision, framebuffer indices, sampled wavelengths $\lambda_l$, normalization bounds $(d_{j,\min}, d_{j,\max})$, and original `OpenEXR` attributes (@sec-ch15-spectral-jxl).
 - **`Shannon Lower Bound` (`SLB`):** Universal MSE lower bound $h(X) - \frac{1}{2}\log_2(2\pi e D)$ tight for Gaussian sources.
 - **`Shoe-Shining`:** Tape drive backhitching mechanical wear triggered when host supply rate divided by drive compression ratio falls below minimum tape speed.
 - **`SHyLoC`:** ESA IP core family implementing `CCSDS 121.0` and `CCSDS 123.0` compression in radiation-hardened space-grade FPGAs.
@@ -254,6 +255,7 @@ This [glossary](https://en.wikipedia.org/wiki/Glossary) consolidates core terms,
 - **`SmartSSD` / `CSD`:** SNIA Computational Storage Drive integrating an embedded FPGA/SoC directly alongside flash NAND to run in-drive decompression and filtering.
 - **`SMR` (`ZBC` / `ZAC`):** Shingled Magnetic Recording hard drives requiring append-only sequential writes across zones under `ZBC`/`ZAC` command sets.
 - **`Sparse` / `COO` / `CSR` / `OpenVDB`:** Sparse matrix and hierarchical `5-4-3` volumetric grid representations storing only active non-background blocks.
+- **`Spectral JPEG XL`:** Lossy spectral-image compression scheme (Fichet & Peters, *JCGT* 2025) pairing an invertible piecewise-linear cosine transform and DC brightness normalization with per-channel `libjxl` encoding, sigmoid/dynamic `Butteraugli` distance curves, optional `1:2` AC subsampling, and `SGEG` metadata boxes (@sec-ch15-spectral-jxl).
 - **`SPERR`:** 3D wavelet `SPECK` error-bounded scientific floating-point compressor with adaptive outlier coding.
 - **`SPIHT` (Set Partitioning in Hierarchical Trees):** Embedded wavelet bit-plane coder using `LIP`/`LIS`/`LSP` spatial-orientation tree lists without mandatory arithmetic coding (@sec-ch16-ezw-spiht).
 - **`sRGB` (`IEC 61966-2-1`):** Standard display-referred RGB transfer function (~$2.2$ effective gamma with linear toe below $0.0031308$).

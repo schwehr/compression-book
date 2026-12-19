@@ -144,6 +144,10 @@ The standards above are easier to judge against what operational Earth-observati
 
 Three points follow from @tbl-ch18-eo-flight. First, the two flagship multispectral programs chose differently: Landsat 8 and 9 keep OLI data lossless with Rice coding, while Sentinel-2 accepts a small, band-tuned loss from a wavelet coder and first equalizes detector responses on board to lower the signal entropy the coder sees [@ch18_gascon2017s2]. Second, a hyperspectral payload does not imply `CCSDS 123.0`: EnMAP's documented design compresses each band on its own with a `122`-based coder [@ch18_guanter2015enmap], whereas EMIT runs a `123.0-B-2` implementation [@ch18_eon2025landsatnext]. Third, the direction of travel is toward @sec-ch18-ccsds123: the Landsat Next team selected `CCSDS 123.0-B-2` in near-lossless mode because Rice-coded lossless output would exceed the mission's downlink capacity [@ch18_eon2025landsatnext].
 
+::: {.callout-note title="Contrast: Graphics Spectral Codecs vs. Spaceborne Hyperspectral"}
+In computer graphics, **Spectral `JPEG XL`** [@ch18_fichet2025sjxl] (@sec-ch15-spectral-jxl) also decorrelates spectral bands via a piecewise-linear cosine transform before compressing DC-normalized coefficients with `libjxl` (`Butteraugli` distance curves + optional `1:2` AC subsampling), shrinking smooth visible-range (`400–700 nm`) rendering assets `10×–60×` below `ZIP`-compressed Spectral `OpenEXR` (*Literature-Synthesized*). Unlike `CCSDS 123.0-B-2` or `122.1-B-1`, however, it requires global per-band min–max normalization ($d_{j,\min}, d_{j,\max}$), targets perceptual rendering rather than pushbroom line-streaming, and provides **no guaranteed pointwise $L_\infty$ or relative radiometric error bound**—making it unsuitable as a drop-in replacement for scientific imaging-spectrometer archives.
+:::
+
 ---
 
 ## Synthetic Aperture Radar (SAR) Raw $I/Q$ Quantization (`BAQ`, `FDBAQ`, `BFPQ`, `ECBAQ`) {#sec-ch18-sar}

@@ -137,7 +137,7 @@ Expanded section-by-section blueprint for Front Matter (`FM-1`–`FM-3`), all 44
   - 15.2 Worked Example: `8×8` DCT Basis vs. `JPEG XL` Variable Blocks on Screenshots and CGI
   - 15.3 `JPEG-1` (DCT, Zig-Zag, Q-Tables, Baseline/Progressive, `4:2:0`/`4:4:4`, 12-Bit, Lossless DPCM)
   - 15.4 `JPEG XR`, `JPEG XT`, `WebP` Lossy (VP8 Intra), `HEIF`/`HEIC`, and `AVIF`
-  - 15.5 `JPEG XL` (`VarDCT`, `XYB`, `Modular` Lossless/Near-Lossless) and `OpenEXR` (`PIZ`, `PXR24`, `B44`, `DWAA`, `DWAB`)
+  - 15.5 `JPEG XL` (`VarDCT`, `XYB`, `Modular` Lossless/Near-Lossless), `OpenEXR` (`PIZ`, `PXR24`, `B44`, `DWAA`, `DWAB`), and `Spectral JPEG XL` (DC-normalized cosine moments)
 - **Ch 16: Wavelet Image Codecs — JPEG 2000, HTJ2K, ECW, and MrSID (`ch16-wavelet-codecs.qmd`)**
   - 16.1 Core Intuition: Multi-Resolution Subbands Without Block Boundaries
   - 16.2 Worked Example: `RLCP` vs. `LRCP` Progression Byte Layout and `OpenJPEG` vs. `OpenJPH` Decode Speed
@@ -343,7 +343,7 @@ Expanded section-by-section blueprint for Front Matter (`FM-1`–`FM-3`), all 44
 - **Appendix E: Printable Decision Trees & Domain Selection Playbooks (`app-e-decision-trees.qmd`)** — Printable ASCII decision flowcharts & 1-page sheets per domain.
 - **Appendix F: Security Vulnerability (CVE) Catalog & Safe-Decoding Checklist (`app-f-security-cve-catalog.qmd`)** — Verified CVE catalog + production hardening checklist.
 - **Appendix G: Standards, Specifications & Patent/IPR Directory (`app-g-standards-patents.qmd`)** — Linked standards index + patent families & expiration status.
-- **Appendix H: Glossary of Terms, Acronyms & Mathematical Notation (`app-h-glossary.qmd`)** — 253 cross-domain glossary entries with stable `#sec-app-h-<letter>` anchors.
+- **Appendix H: Glossary of Terms, Acronyms & Mathematical Notation (`app-h-glossary.qmd`)** — 255 cross-domain glossary entries with stable `#sec-app-h-<letter>` anchors.
 - **Appendix I: Command-Line & Python Engineering Cookbook (`app-i-cookbook.qmd`)** — Tested recipes for `gdal_translate`, `gdaladdo`, `tiffinfo`/`tiffdump`, `h5dump`, `zarr`, `imagecodecs`, `numcodecs`, `pcodec`, `zfpy`, `openjph`.
 - **Appendix J: Annotated Bibliography & Curated Further Reading (`app-j-bibliography.qmd`)** — Grouped textbooks, papers, standards portals, and open-source codebases (100% linked).
 - **Appendix K: Top 20 Online Courses and Top 20 Books (`app-k-courses-books.qmd`)** — Student-profile pairing guide, 20 live-verified online courses, 20 textbooks, and curriculum gap synthesis.
