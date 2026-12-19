@@ -1,6 +1,6 @@
 # Preface {.unnumbered}
 
-::: {.callout-note title="Agentically Created Book"}
+::: {.callout-note title="* Agentically Created"}
 This book—including its prose, companion code (`code/`), deterministic benchmark suite (`bench/`), and automated verification tooling (`tools/`)—was **agentically created** using AI coding agents under the direction and editorial guidance of Kurt Schwehr. Every primary specification, benchmark measurement, citation, and verification check is audited chronologically in `LEDGER.md`.
 :::
 
