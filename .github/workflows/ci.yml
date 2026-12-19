@@ -20,13 +20,22 @@ jobs:
       - name: Install system GDAL and LaTeX packages
         run: |
           sudo apt-get update
-          sudo apt-get install -y gdal-bin python3-gdal texlive-latex-recommended texlive-latex-extra lmodern
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            gdal-bin \
+            libgdal-dev \
+            texlive-latex-recommended \
+            texlive-latex-extra \
+            texlive-fonts-recommended \
+            lmodern
 
       - name: Install Python dependencies
         run: |
-          python -m venv --system-site-packages .venv
-          .venv/bin/pip install --upgrade pip
+          python -m venv .venv
+          .venv/bin/pip install --upgrade pip setuptools wheel
           .venv/bin/pip install -r requirements.txt
+          .venv/bin/pip install --no-build-isolation "GDAL[numpy]==$(gdal-config --version).*"
+          .venv/bin/python -c "import numpy; from osgeo import gdal, gdal_array; print('NumPy:', numpy.__version__, 'GDAL:', gdal.__version__)"
 
       - name: Lint with ruff
         run: .venv/bin/ruff check tools tests

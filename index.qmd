@@ -59,6 +59,12 @@ This repository follows strict truthfulness and reproducibility engineering:
 - **Measured vs. Literature-Synthesized separation:** Locally executed benchmark measurements are kept strictly distinct from literature-reported proprietary hardware figures (`FPGA`/`ASIC`/`LTO`/`SmartSSD`) and clearly labeled.
 - **Chronological audit & independent multi-model verification:** Every deliverable milestone, benchmark run, and independent multi-model technical review is recorded in `LEDGER.md` and `reviews/`.
 
+## Companion Papers {#sec-preface-papers}
+
+Standalone, peer-review-grade research papers spun out of this book live in [`papers/`](papers/README.md) and are published alongside the HTML and PDF book on GitHub Pages and in [GitHub Releases](https://github.com/schwehr/compression-book/releases):
+
+- **Limited Error Raster Compression (LERC):** *Algorithm, Ecosystem, Empirical Multi-Sensor Evaluation, and Engineering Roadmap* — [PDF](https://schwehr.github.io/compression-book/papers/lerc/lerc-compression-paper.pdf) | [HTML](https://schwehr.github.io/compression-book/papers/lerc/lerc-compression-paper.html)
+
 ## Licenses {#sec-preface-licenses}
 
 - **Prose and Figures:** [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/)

@@ -1,0 +1,106 @@
+name: Publish Book & Papers
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install LaTeX packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            texlive-latex-recommended \
+            texlive-latex-extra \
+            texlive-fonts-recommended \
+            lmodern
+
+      - name: Set up Quarto
+        uses: quarto-dev/quarto-actions/setup@v2
+
+      - name: Render book (HTML + PDF)
+        run: quarto render
+
+      - name: Render standalone papers and stage under _book/papers/
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          mkdir -p _book/papers dist-pdfs
+          cp _book/Compression-for-Raster-Images-and-Multidimensional-Matrices.pdf dist-pdfs/
+          for cfg in papers/*/_quarto.yml; do
+            dir=$(dirname "$cfg")
+            slug=$(basename "$dir")
+            echo "Rendering paper: $slug"
+            (cd "$dir" && quarto render)
+            mkdir -p "_book/papers/$slug"
+            pdfs=("$dir"/_output/*.pdf)
+            if (( ${#pdfs[@]} > 0 )); then
+              cp "${pdfs[@]}" "_book/papers/$slug/"
+              cp "${pdfs[@]}" dist-pdfs/
+            fi
+            htmls=("$dir"/_output/*.html)
+            if (( ${#htmls[@]} > 0 )); then
+              cp "${htmls[@]}" "_book/papers/$slug/"
+            fi
+          done
+          touch _book/.nojekyll
+
+      - name: Upload Pages artifact
+        if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _book
+
+      - name: Upload PDFs as release bundle artifact
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v4
+        with:
+          name: pdfs
+          path: dist-pdfs/*.pdf
+
+  deploy-pages:
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+  release-pdfs:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download PDFs
+        uses: actions/download-artifact@v4
+        with:
+          name: pdfs
+          path: dist-pdfs
+
+      - name: Attach PDFs to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist-pdfs/*.pdf
+          generate_release_notes: true
