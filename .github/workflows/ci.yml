@@ -24,6 +24,7 @@ jobs:
             build-essential \
             gdal-bin \
             libgdal-dev \
+            librsvg2-bin \
             texlive-latex-recommended \
             texlive-latex-extra \
             texlive-fonts-recommended \
