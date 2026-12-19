@@ -28,6 +28,7 @@ jobs:
             texlive-latex-recommended \
             texlive-latex-extra \
             texlive-fonts-recommended \
+            texlive-fonts-extra \
             lmodern
 
       - name: Install Python dependencies
