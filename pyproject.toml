@@ -17,6 +17,7 @@ dependencies = [
     "hdf5plugin>=7.0",
     "imagecodecs>=2025.0",
     "lizard>=1.17",
+    "matplotlib>=3.10",
     "numcodecs>=0.16",
     "numpy>=2.0",
     "pandas>=2.2",
